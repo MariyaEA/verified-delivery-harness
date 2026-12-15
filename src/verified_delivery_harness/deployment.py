@@ -136,5 +136,49 @@ class DeploymentManager:
 
             return (
                 json.loads(row["release_json"])
-                if row else None
+               if row else None
             )
+    
+    def release_for_ticket(
+        self,
+        product_id,
+        opened_at,
+    ):
+        from datetime import datetime, timezone
+
+        def parse(value):
+            dt = datetime.fromisoformat(
+                value.replace("Z", "+00:00")
+            )
+
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+
+            return dt
+
+        with self.storage.connection() as conn:
+            rows = conn.execute("""
+                SELECT release_json, activated_at
+                FROM releases
+                WHERE product_id = ?
+            """, (product_id,)).fetchall()
+
+        eligible = [
+            row for row in rows
+            if parse(row["activated_at"])
+            <= parse(opened_at)
+        ]
+
+        if not eligible:
+            return None
+
+        selected = max(
+            eligible,
+            key=lambda row: parse(
+                row["activated_at"]
+            ),
+        )
+
+        return json.loads(
+            selected["release_json"]
+        )
