@@ -34,6 +34,8 @@ for namespace in ("mcp", "httpx", "httpx2", "google", "httpcore", "httpcore2"):
 
 
 logger = logging.getLogger("relay")
+timing = logging.getLogger("relay.timing")
+timing.setLevel(logging.INFO)
 
 START_DIGEST = source_digest()
 
@@ -142,7 +144,7 @@ async def relay_call(session, name, arguments):
     return WorldClient.parse_result(result)
 
 
-async def answer(session, item):
+async def answer(session, item, received):
     started = time.monotonic()
     reply = {"message_id": item["message_id"]}
     try:
@@ -150,6 +152,7 @@ async def answer(session, item):
     except Exception as exc:  # noqa: BLE001 - isolate individual jobs and redact errors
         warn("dispatch", exc)
         reply["error"] = {"code": "dispatch_error"}
+    handled = time.monotonic()
     with storage.connection() as c:
         c.execute(
             "INSERT OR IGNORE INTO relay_outbox VALUES(?,?,NULL)",
@@ -160,33 +163,56 @@ async def answer(session, item):
                 "SELECT reply FROM relay_outbox WHERE mid=?", (item["message_id"],)
             ).fetchone()[0]
         )
-    await acknowledge(session, reply, started)
+    tool = item.get("tool", "describe")
+    timing.info(
+        "dispatch tool=%s queue_ms=%.2f handler_ms=%.2f outbox_ms=%.2f",
+        tool if tool in FACTORY_TOOLS else "other",
+        (started - received) * 1000,
+        (handled - started) * 1000,
+        (time.monotonic() - handled) * 1000,
+    )
+    await acknowledge(
+        session, reply, received, tool if tool in FACTORY_TOOLS else "other"
+    )
 
 
-async def acknowledge(session, reply, started):
+async def acknowledge(session, reply, started, tool="replay"):
     for attempt in range(3):
+        sent = time.monotonic()
         try:
             result = await relay_call(session, "endpoint_reply", reply)
+            returned = time.monotonic()
             if result.get("status") in ("accepted", "duplicate", "expired", "unknown"):
                 with storage.connection() as c:
                     c.execute(
                         "UPDATE relay_outbox SET status=? WHERE mid=?",
                         (result["status"], reply["message_id"]),
                     )
-            logger.info(
-                "Reply %s %s %.2fs",
-                reply["message_id"],
-                result.get("status"),
-                time.monotonic() - started,
+            timing.info(
+                "reply tool=%s status=%s attempt=%d transport_ms=%.2f total_ms=%.2f",
+                tool,
+                result.get("status")
+                if result.get("status")
+                in ("accepted", "duplicate", "expired", "unknown")
+                else "invalid",
+                attempt + 1,
+                (returned - sent) * 1000,
+                (returned - started) * 1000,
             )
             return
         except Exception as exc:  # noqa: BLE001 - isolate individual jobs and redact errors
+            timing.warning(
+                "reply tool=%s failed attempt=%d transport_ms=%.2f",
+                tool,
+                attempt + 1,
+                (time.monotonic() - sent) * 1000,
+            )
             warn("ack", exc)
             await asyncio.sleep(0.25 * 2**attempt)
     raise ConnectionError("Relay acknowledgement unavailable")
 
 
-async def listen(session):
+async def listen(inbox, replies):
     with storage.connection() as c:
         c.execute(
             "CREATE TABLE IF NOT EXISTS relay_outbox(mid TEXT PRIMARY KEY, reply TEXT, status TEXT)"
@@ -195,13 +221,14 @@ async def listen(session):
             "SELECT reply FROM relay_outbox WHERE status IS NULL"
         ).fetchall()
     for entry in outstanding:
-        await acknowledge(session, json.loads(entry[0]), time.monotonic())
+        await acknowledge(replies, json.loads(entry[0]), time.monotonic())
     pending = set()
     async with asyncio.TaskGroup() as group:
         while True:
             if len(pending) >= 32:
                 await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
-            response = await relay_call(session, "endpoint_inbox_next", {"wait_s": 10})
+            response = await relay_call(inbox, "endpoint_inbox_next", {"wait_s": 10})
+            received = time.monotonic()
             row = storage.original()
             if row:
                 active = traffic.deployment.active_release(row["product_id"])
@@ -220,7 +247,7 @@ async def listen(session):
                         ),
                     )
             if item := response.get("item"):
-                task = group.create_task(answer(session, item))
+                task = group.create_task(answer(replies, item, received))
                 pending.add(task)
                 task.add_done_callback(pending.discard)
 
@@ -259,7 +286,10 @@ async def poll():
                 flush=True,
             )
 
-            async with client.session() as session:
+            # One inbox consumer. A long poll must never occupy the session
+            # used by concurrent replies or replayed outbox entries.
+            async with client.session() as inbox, client.session() as replies:
+                await replies.list_tools()
                 print(
                     "Connected successfully.",
                     flush=True,
@@ -279,7 +309,7 @@ async def poll():
                     flush=True,
                 )
 
-                await listen(session)
+                await listen(inbox, replies)
 
         except Exception as exc:  # noqa: BLE001 - isolate individual jobs and redact errors
             warn("relay", exc)
