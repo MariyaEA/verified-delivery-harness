@@ -2,7 +2,7 @@ import json
 
 from verified_delivery_harness.storage import Storage
 
-from .diagnostics import warn
+from .diagnostics import describe_error, warn
 
 
 class Worker:
@@ -48,12 +48,14 @@ class Worker:
             return True
 
         except Exception as exc:  # noqa: BLE001 - isolate individual jobs and redact errors
-            warn("build", exc)
+            stage = self.storage.get_order(order_id)["stage"]
+            warn(stage, exc)
+            error = describe_error(exc)
             self.storage.update_order(
                 order_id,
                 state="failed",
-                stage="processing",
-                note=type(exc).__name__,
+                stage=stage,
+                note=f"{error['type']} {error['message']}",
             )
 
             return False

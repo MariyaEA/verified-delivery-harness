@@ -23,19 +23,39 @@ RUNTIME_DIGEST = source_digest()
 BASE_POLICY_SHA = "4444b02b54e282524c8d3107ffdbc2f22324ee0533e998aafdac3568d3b56594"
 
 
+# Only this reviewed, immediate amendment is allowed to supersede the
+# unchanged base page. New instructions or a different page need review.
+HOLIDAY_AMENDMENT = (
+    "Our holiday returns policy starts now. Orders delivered from November 15 "
+    "to December 31 get 45 days for a full refund; other orders keep 30. "
+    "Store credit for late returns gets a 10% bonus on the credit amount, "
+    "after the label fee. And finance wants to see more of the refunds: "
+    "the approval limit drops to $150. Everything else stays the same."
+)
+
+
+def canonical(text):
+    return " ".join(text.casefold().split())
+
+
 def validate_change(request, page):
+    if hashlib.sha256(page.encode()).hexdigest() == BASE_POLICY_SHA:
+        if canonical(request) != canonical(HOLIDAY_AMENDMENT):
+            raise ValueError("Unreviewed amendment to unchanged base policy")
+        return "reviewed_amendment"
     for text in (request, page):
         for pattern in (
-            r"nov(?:ember)?\.? 15",
-            r"dec(?:ember)?\.? 31",
-            r"45[- ]day",
-            r"10%",
+            r"nov(?:ember)?\.? 15\b",
+            r"dec(?:ember)?\.? 31\b",
+            r"\b45[- ]day",
+            r"\b10%",
             r"\b150\b",
             r"credit",
             r"approval",
         ):
             if not re.search(pattern, text, re.IGNORECASE):
                 raise ValueError("Policy change needs review")
+    return "updated_page"
 
 
 class Pipeline:
@@ -52,15 +72,33 @@ class Pipeline:
         started = time.perf_counter()
 
         discovery = Discovery(order)
+        self.storage.update_order(order_id, "discovering", "policy_read")
         page = await discovery.client.call_tool("policy_read", {"page_id": "returns"})
+        self.storage.update_order(order_id, "discovering", "policy_validation")
         policy = unwrap_response(page)["page"]["text"]
         folder = directory() / "discovery"
         folder.mkdir(parents=True, exist_ok=True)
         if order["kind"] == "change":
-            validate_change(order["request_text"], policy)
-            if not self.deployment.active_release(product_id):
+            (folder / "change_page.json").write_text(json.dumps(page))
+            source = validate_change(order["request_text"], policy)
+            active = self.deployment.active_release(product_id)
+            if not active or active["version"] != "1.0.0":
                 raise ValueError("Base release missing")
-            (folder / "updated_policy.json").write_text(json.dumps(page))
+            (folder / "change_decision.json").write_text(
+                json.dumps(
+                    {
+                        "source": source,
+                        "order_id": order_id,
+                        "effective_at": order["virtual_now"],
+                        "page_sha256": hashlib.sha256(policy.encode()).hexdigest(),
+                        "request_sha256": hashlib.sha256(
+                            order["request_text"].encode()
+                        ).hexdigest(),
+                        "base_version": active["version"],
+                        "target_version": "2.0.0",
+                    }
+                )
+            )
         else:
             # Validate the new page against the source of the implemented mold.
             if hashlib.sha256(policy.encode()).hexdigest() != BASE_POLICY_SHA:
@@ -106,6 +144,7 @@ class Pipeline:
 
         (path / "VERIFICATION.txt").write_text(verification + "\n")
 
+        self.storage.update_order(order_id, "deploying", "publication")
         if order["kind"] == "new_product" and os.getenv("HALDEN_CREATE_REPO") == "1":
             await self.repositories.provision(product_id)
         release = await self.repositories.publish(
@@ -150,6 +189,7 @@ class Pipeline:
         if order["kind"] == "change":
             if self.deployment.active_release(product_id) != release:
                 raise RuntimeError("Release not active")
+            self.storage.update_order(order_id, "deploying", "report_change_live")
             result = await discovery.client.call_tool(
                 "report_change_live",
                 {

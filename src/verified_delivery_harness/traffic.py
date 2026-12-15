@@ -75,7 +75,48 @@ def response(raw, field=None):
     return value
 
 
-def history_count(history):
+def ticket_response(raw, ticket_id):
+    outer = response(raw)
+    ticket = outer.get("ticket", outer)
+    if not isinstance(ticket, dict):
+        raise TypeError("Invalid World object")
+    if (
+        outer.get("ticket_id", ticket_id) != ticket_id
+        or ticket.get("id", ticket_id) != ticket_id
+        or ticket.get("ticket_id", ticket_id) != ticket_id
+        or outer.get("merged_into")
+    ):
+        raise ValueError("Mismatched ticket")
+    return {**ticket, "text": outer.get("text", ticket.get("text"))}
+
+
+def order_lines(order):
+    """World uses a line-ID mapping. Older fixtures use an array."""
+    values = order["lines"]
+    if isinstance(values, dict):
+        entries = values.items()
+    elif isinstance(values, list):
+        entries = ((None, line) for line in values)
+    else:
+        raise TypeError("Invalid line collection")
+    result = []
+    seen = set()
+    for key, line in entries:
+        if not isinstance(line, dict):
+            raise TypeError("Invalid line")
+        lid = identifier(line.get("line_id", line.get("id", key)))
+        if (key is not None and key != lid) or line.get("id", lid) != lid:
+            raise ValueError("Line identity mismatch")
+        if lid in seen:
+            raise ValueError("Duplicate lines")
+        seen.add(lid)
+        result.append({**line, "line_id": lid})
+    return result
+
+
+def history_count(history, customer=None):
+    if history.get("customer", customer) != customer or history.get("days", 90) != 90:
+        raise ValueError("Invalid history")
     total = count(history["count"])
     entries = history.get("returns")
     if entries is not None and (not isinstance(entries, list) or len(entries) > total):
@@ -261,7 +302,7 @@ async def interpret_ticket(
 ):
     ticket = identifier(payload["ticket_id"])
     with stage("ticket", "helpdesk_get_ticket"):
-        t = response(await service.get_ticket(ticket), "ticket")
+        t = ticket_response(await service.get_ticket(ticket), ticket)
         if not isinstance(t.get("text"), str) or not t["text"].strip():
             raise ValueError("Invalid ticket text")
     if (
@@ -318,7 +359,8 @@ async def interpret_ticket(
     with stage("order", "payments_get_order"):
         order = response(await service.get_order(identifier(oid)), "order")
     if (
-        order.get("order_id", oid) != oid
+        order.get("id", oid) != oid
+        or order.get("order_id", oid) != oid
         or order["customer"] != customer
         or (
             email
@@ -332,13 +374,13 @@ async def interpret_ticket(
     if flag(order["dispute_open"]):
         return simple(ticket, *HANDOFF)
     with stage("history", "helpdesk_customer_returns"):
-        recent = history_count(response(await service.customer_returns(customer, 90)))
+        recent = history_count(
+            response(await service.customer_returns(customer, 90)), customer
+        )
     if recent > 3:
         return simple(ticket, *HANDOFF)
     with stage("policy", "payments_get_order"):
-        lines = order["lines"]
-        if len({identifier(x["line_id"]) for x in lines}) != len(lines):
-            raise ValueError("Duplicate lines")
+        lines = order_lines(order)
         shipping_lines = [x for x in lines if x["line_id"] == "SHIP"]
         if len(shipping_lines) != 1:
             raise ValueError("Missing shipping line")
@@ -685,9 +727,10 @@ class Traffic(DurableJobs):
             )
             if (
                 order["customer"] != plan["customer"]
+                or order.get("id", plan["order_id"]) != plan["order_id"]
                 or order.get("order_id", plan["order_id"]) != plan["order_id"]
                 or flag(order["dispute_open"])
-                or history_count(history) > 3
+                or history_count(history, plan["customer"]) > 3
             ):
                 result = await self.execute(
                     service, p, simple(ticket, *HANDOFF), "escalated"
@@ -708,7 +751,9 @@ class Traffic(DurableJobs):
                         "SELECT 1 FROM effects WHERE key=?", (key,)
                     ).fetchone():
                         continue  # replay the exact intent after a lost response
-                (line,) = [x for x in order["lines"] if x["line_id"] == args["line_id"]]
+                (line,) = [
+                    x for x in order_lines(order) if x["line_id"] == args["line_id"]
+                ]
                 if balance(line) < dollars(args["amount"]):
                     raise ValueError("Balance changed during approval")
             result = await self.execute(service, p, plan, "approved")

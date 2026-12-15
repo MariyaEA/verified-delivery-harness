@@ -19,3 +19,11 @@ The first-attempt records above are historical. The new worktree baseline passed
 The expanded suite passed 168 tests in 6.63 seconds and Ruff passed. Regression tests use in-memory MCP streams, mocked World and Gemini responses, local SQLite, a mocked publication and change notification, and temporary local Git commits. No new live World or acceptance results are claimed.
 
 Final rerun passed 168 tests in 6.61 seconds. Ruff passed for src, tests and the build, monitoring and acceptance scripts. The copied application matched the source digest and passed 22 policy tests plus 142 other tests in 0.01 and 3.16 seconds respectively. Four recursive repository-copy checks were excluded in the nested run.
+
+## Attempt 1 change-order investigation
+
+Relay logged schema discovery completion at 21:44:34 East Africa Time and a ValueError at 21:44:36 for halden-change-1. The worker stored failed / processing and only the exception class. The original request passed the old request checks. The only returns page available during read-only diagnosis had the base SHA-256. Offline replay with that request and the saved base page reproduced the original validator failure. The new validator returned reviewed_amendment. The exact page at failure time was not persisted.
+
+At 19:11:29 UTC, the original database contained 37 ExceptionGroup records for 32 distinct tickets. None had a saved plan. Two sampled failed tickets returned order.lines as a mapping. The original processor with the installed SDK and a synthetic mapping reproduced an ExceptionGroup containing TypeError. Original leaf exceptions were not recorded.
+
+All 182 tests passed in 11.84 seconds and Ruff passed for src and tests. The 14 new checks include concurrent delivery, a delayed ticket, old approval replay, actual local Git publication to a temporary bare repository, activation ordering, and failure stages. The change test runs the copied policy and traffic suites internally to avoid recursion. World, remote GitHub visibility and notification are simulated. No production publication or World mutation occurred.
