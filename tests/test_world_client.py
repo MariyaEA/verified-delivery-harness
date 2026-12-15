@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 
 import pytest
+from mcp.types import CallToolResult, TextContent
 
 from verified_delivery_harness.world_client import (
     WorldClient,
@@ -11,8 +12,8 @@ from verified_delivery_harness.world_client import (
 
 def test_structured_response():
     result = SimpleNamespace(
-        isError=False,
-        structuredContent={"status": "success"},
+        is_error=False,
+        structured_content={"status": "success"},
     )
 
     assert WorldClient.parse_result(result) == {
@@ -22,8 +23,8 @@ def test_structured_response():
 
 def test_json_text_response():
     result = SimpleNamespace(
-        isError=False,
-        structuredContent=None,
+        is_error=False,
+        structured_content=None,
         content=[
             SimpleNamespace(
                 type="text",
@@ -39,8 +40,8 @@ def test_json_text_response():
 
 def test_plain_text_response():
     result = SimpleNamespace(
-        isError=False,
-        structuredContent=None,
+        is_error=False,
+        structured_content=None,
         content=[
             SimpleNamespace(
                 type="text",
@@ -56,8 +57,8 @@ def test_plain_text_response():
 
 def test_tool_error():
     result = SimpleNamespace(
-        isError=True,
-        structuredContent=None,
+        is_error=True,
+        structured_content=None,
         content=[],
     )
 
@@ -67,8 +68,40 @@ def test_tool_error():
 
 def test_empty_structured_response():
     result = SimpleNamespace(
-        isError=False,
-        structuredContent={},
+        is_error=False,
+        structured_content={},
     )
 
     assert WorldClient.parse_result(result) == {}
+
+
+def test_real_sdk_response():
+    result = CallToolResult(
+        content=[
+            TextContent(
+                type="text",
+                text='{"status": "success"}',
+            )
+        ],
+        structured_content={"status": "success"},
+        is_error=False,
+    )
+
+    assert WorldClient.parse_result(result) == {
+        "status": "success"
+    }
+
+
+def test_real_sdk_error():
+    result = CallToolResult(
+        content=[
+            TextContent(
+                type="text",
+                text="Operation failed",
+            )
+        ],
+        is_error=True,
+    )
+
+    with pytest.raises(WorldToolError):
+        WorldClient.parse_result(result)

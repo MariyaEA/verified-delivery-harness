@@ -61,12 +61,12 @@ class WorldClient:
                 for tool in result.tools
             )
 
-            while result.nextCursor:
+            while result.next_cursor:
                 from mcp.types import PaginatedRequestParams
 
                 result = await session.list_tools(
                     params=PaginatedRequestParams(
-                        cursor=result.nextCursor
+                        cursor=result.next_cursor
                     )
                 )
 
@@ -94,13 +94,13 @@ class WorldClient:
 
     @staticmethod
     def parse_result(result) -> Any:
-        if getattr(result, "isError", False):
+        if getattr(result, "is_error", False):
             raise WorldToolError(
                 "World tool returned an error"
             )
 
         structured = getattr(
-            result, "structuredContent", None
+            result, "structured_content", None
         )
 
         if structured is not None:
