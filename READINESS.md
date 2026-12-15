@@ -1,27 +1,40 @@
 # Last-attempt readiness
 
-**NO-GO pending integration evidence.** This is an offline audit. The final worktree had no staged product, captured tool catalog or second-run attempt logs. The historical interviews, RESULTS.md and DESIGN.md support the policy and some response shapes. The tests use simulated services. They cannot attribute the 30 exhausted tickets to a single cause or explain zero approvals.
+**Conditional GO.** Offline review of the second graded run, followed by targeted fixes. Nothing here was verified against a live World after the fixes. No World call, graded run or `mark_build_complete` was made during this review.
 
-## Before acceptance
+## Second-run evidence (read-only, `halden-reliability/data/attempts/second`)
 
-1. Use only a separately authorized, ungraded practice environment if available. Verify its phase, role permissions, sample IDs, webhook delivery and reset rules from its own documentation. Test-mode money alone grants no permission. Never reuse prior credentials or mutate graded data for practice.
-2. In a frozen order phase, historical evidence supports listing app tools and Factory reads such as view and policy_read. App policy_read previously returned a phase error. Do not assume app calls are permitted. Inspect both catalogs for explicit practice permissions. Preflight without confirmation checks the app argument names, required fields and mutation keys. Runtime also validates full payloads. Neither check establishes output compatibility.
-3. In authorized practice only, record sanitized field names, types, result codes, timings and replay flags. Verify the MCP structured or JSON text result, outer ok, data.status, data.response, ticket metadata and text, order line mapping, integer balances, parts, gift and dispute flags, and 90-day count. Confirm successful payment receipts, label fee accounting and ticket closure against independent reads. Check actual model extraction.
-4. Run the cases below on separate practice tickets. Replay each delivery and approval event. Verify one remote effect per intended step, including after a lost reply. Confirm same-key retries on a transient 503. Do not inject failures into a live graded environment.
-5. Check actual queue, handler and reply times against the Relay deadline. Verify the published SHA, source digest, running Relay heartbeat and version before acceptance. Resolve unexplained retries, partial effects and approval failures first.
+- 45 inbox entries: 10 completed, 35 exhausted after 5 attempts; 193 attempts in total.
+- All 35 exhausted tickets hit `Missing shipping line` at least once; 144 attempts failed there. 30 of the 33 orders whose shipping could be observed had no `SHIP` line.
+- Only help-desk writes succeeded (10 replies, 10 status changes). No refund, credit, replacement, label or approval call and no webhook reached the app. **The financial path has never run live.**
+- Order parsing is live-proven up to the policy step: TK-104, TK-127 and TK-132 got through line mapping, item matching, integer balances, gift and final-sale flags under the current parsing code.
+- World envelope: `{ok, data: {status, replayed, response, tool}, error, grade}`. Inner write responses carry their own `ok`: `{"ok": true, "reply_no": 1}` and `{"ok": true, "status": "with_person"}`, where `status` is ticket state.
+- Transient faults: 20 MCP timeouts (30–58 s), 15 MCP `is_error` results and 12 envelope-level read errors; every affected read later succeeded. TK-122 spent 4 attempts on envelope errors that were not retried within the attempt. One Gemini `ReadTimeout` failed a whole attempt. The `again-TK-109` failures are the final log entries and coincide with the end of the run.
+- Latency medians/maximums: `helpdesk_get_ticket` 1.3 s / 58.5 s; `payments_get_order` 0.3 s / 30.0 s. Some ticket reads succeeded after 30–48 s.
+- The captured catalog has input schemas only, no output schemas. The Factory catalog includes `practice_reset`; whether this account has a practice instance with app-tool access is unknown.
 
-| Practice case | Expected result |
-|---|---|
-| Routine 18,000 cents, no SHIP, within 30 days | Refund 17,200, paid label, signed reply and solved status |
-| Gift or elected late credit under base rules | Credit matching customer, same deduction, no cash |
-| Eligible defect with verified shipping | Replacement first, separate shipping refund and free label. Explicit stock refusal permits fallback. Missing shipping requires review |
-| Base paid 25,800 vs 25,801 cents, ordinary return | Exactly 25,000 proceeds. 25,001 waits for approval with no payment |
-| Approval decision | Fetch authoritative ID, subject, cents and decision. Recheck owner, dispute, history and balance. Pay once on approval or hand off on rejection |
-| Holiday amendment | Nov 15 through Dec 31 deliveries get 45 days, others 30. Late credit gains 10% after fee. Above 15,000 cents requires approval. Over-cap bonus goes to review. Old plans stay pinned |
+## Fixes in this review
 
-## Remaining risks
+1. **Envelope error codes** are extracted from strings, numbers and nested `error`/`code`/`response` fields. Reads retry any envelope error up to 3 times; writes retry only `503`, `service_unavailable` and `temporarily_unavailable`, always with the same idempotency key.
+2. **out_of_stock** is recognised as an envelope error, an inner `ok: false` error, an inner `status`, or an MCP `is_error` code. Only `out_of_stock` on replacement or exchange triggers the R3 fallback. Timeouts, transient errors, unknown errors and other refusals never fall back and never refund.
+3. **Payment receipts**: an explicit inner `ok: true` confirms the operation even when `status` is domain state. Refusal statuses (`failed`, `error`, `refused`, `declined`, `out_of_stock`) still override `ok: true`. Amount, order, line and customer echoes must still match.
+4. **Gemini HTTP timeouts** move to the fallback model. All model output still passes the same safety checks; null risk flags still hand off.
+5. **Shipping (approved interpretation).** `payments_get_order` documents the shipping fee as the line `SHIP`. With no `SHIP` line and no other shipping indication, shipping refund is zero. Seller-error returns proceed normally: replacement first (R3) and a free label (R5). A valid `SHIP` line is refunded separately for seller error and counts toward the R10 approval amount. Duplicate, malformed or overdrawn `SHIP` lines, top-level `shipping*` fields, or item lines that look like shipping go to a person. No shipping amount is ever inferred.
 
-- No live output schema proof. A successful envelope with an unfamiliar nonempty receipt can still pass without an echoed amount or transaction ID. Verify actual receipts before changing mandatory fields. The approval path assumes approval_id and approved or rejected status. An inner out_of_stock status currently fails closed, while an explicit service error code enables fallback.
-- Six workers each reuse one task-owned session per attempt. Three service tries across five worker attempts can reach 15 calls for a repeatedly failing step. A 30-second transport timeout, 85-second worker limit and at most 110 seconds waiting for delivery leave limited recovery time. Background completion cannot change an immutable deferred response.
-- Receipt version limits policy selection. Older opening dates may select an older policy while served_by_version reports the receipt release. Confirm that distinction with the contract. Updated policy pages are term-checked and need review for contradictions. The unchanged base page allows only the reviewed amendment.
-- Separate tickets for the same line depend on World balance enforcement. A partial payment, label or reply failure needs reconciliation. Confirm remote idempotency across sessions and confirm that labels do not charge the deducted fee twice.
+## Verified offline
+
+- 266 tests pass, including 54 regressions in `tests/test_final_review.py`. Ruff passes for `src`, `tests` and `scripts`. The generated-product copy and digest check passes. `git diff --check` is clean.
+- Every financial step generated by `financial()` validates against the historical World input schemas: refund, credit, replacement, exchange, label, approval request, reply and set_status. All amounts are integer cents.
+- Holiday activation time is the change order's own `virtual_now` (asserted in `test_change_live.py`); no run date is hard-coded. Mold 2.0.0 matches the change order: 45 days for Nov 15–Dec 31 deliveries, 10% late-credit bonus after the label fee, $150 approval limit.
+- Plans and effects are persisted per ticket and step with fixed idempotency keys. Approval plans are frozen. Owner, dispute, 90-day history and balances are rechecked before paying.
+
+## Assumptions and remaining live risks
+
+- Payment, label, replacement and approval **response shapes are unobserved**. The approval request must return `approval_id`; otherwise high-value tickets stall without paying.
+- The `approval.decided` webhook payload and type name are unobserved. The approval channel is sent as `refund-approvals` (policy text says `#refund-approvals`).
+- Item matching requires the model's description to equal a line's name, SKU or ID exactly; near-misses ask the customer.
+- Re-sent tickets replay their saved plan under the original policy rather than re-evaluating under the holiday policy.
+- R10 compares item plus shipping combined against the limit. A bonus credit above the remaining balance goes to a person.
+- A 30 s call timeout inside an 85 s attempt leaves little room when the World is slow. Six workers each open their own session per attempt.
+- Separate payment, label and reply calls are not atomic. A partial failure retries with the same keys and relies on World idempotent replay.
+- Use `practice_reset` or any practice instance only with explicit authorization and confirmation that it is not graded data.

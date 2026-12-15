@@ -487,9 +487,12 @@ async def test_real_world_missing_seller_error_shipping(desk):
 
     result = await desk.send(days=13)
 
-    assert result["status"] == "deferred"
-    assert not desk.payments()
-    assert desk.calls[-1][1]["status"] == "with_person"
+    # No SHIP line: no shipping was charged, so R3 refunds the item in full,
+    # R5 gives a free label and there is no shipping refund.
+    assert result["status"] == "handled"
+    assert desk.payments() == [("payments_refund", 18000)]
+    assert [a["free"] for n, a, _ in desk.calls if n == "payments_label"] == [True]
+    assert desk.calls[-1][1]["status"] == "solved"
 
 
 async def test_permanent_missing_balance(desk):

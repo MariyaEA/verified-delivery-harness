@@ -11,6 +11,7 @@ from mcp.shared.exceptions import MCPError
 from verified_delivery_harness.world_client import (
     WorldClient,
     WorldToolError,
+    error_code,
 )
 
 from .diagnostics import stage
@@ -33,28 +34,16 @@ class ServiceResponseError(WorldToolError):
         super().__init__(f"World service failed: {code}")
 
 
+RETRYABLE = {"503", "service_unavailable", "temporarily_unavailable"}
+
+
 def unwrap_response(result):
     if not isinstance(result, dict):
         raise ServiceResponseError("invalid_response")
 
     if result.get("ok") is not True:
-        error = result.get("error") or {}
-
-        code = (
-            error.get("code", "unknown_error")
-            if isinstance(error, dict)
-            else str(error)
-        )
-
-        raise ServiceResponseError(
-            code,
-            retryable=str(code)
-            in {
-                "503",
-                "service_unavailable",
-                "temporarily_unavailable",
-            },
-        )
+        code = error_code(result.get("error"), "unknown_error")
+        raise ServiceResponseError(code, retryable=code in RETRYABLE)
 
     data = result.get("data")
 
@@ -63,19 +52,12 @@ def unwrap_response(result):
 
     if data.get("status") != "ok":
         code = str(data.get("status", "unknown_status"))
-        for error in (data.get("error"), data.get("response")):
-            if isinstance(error, dict) and error.get("code"):
-                code = str(error["code"])
+        for source in (data.get("error"), data.get("code"), data.get("response")):
+            if found := error_code(source):
+                code = found
+                break
 
-        raise ServiceResponseError(
-            code,
-            retryable=code
-            in {
-                "503",
-                "service_unavailable",
-                "temporarily_unavailable",
-            },
-        )
+        raise ServiceResponseError(code, retryable=code in RETRYABLE)
 
     if "response" not in data:
         raise ServiceResponseError("missing_response")
@@ -173,7 +155,9 @@ class WorldServices:
                         unwrap_response(result)
                     return result
             except ServiceResponseError as exc:
-                if not exc.retryable or attempt == 2:
+                # A read has no side effect. Run 2 saw transient envelope
+                # errors on helpdesk reads that the code list did not cover.
+                if (mutation and not exc.retryable) or attempt == 2:
                     raise
                 await asyncio.sleep(0.5 * (2**attempt))
             except (

@@ -4,6 +4,8 @@ import logging
 import os
 from typing import Literal
 
+import httpx
+import httpx2
 from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
@@ -161,7 +163,8 @@ class Interpreter:
                     exc.code,
                 )
 
-            except TimeoutError as exc:
+            except (TimeoutError, httpx.TimeoutException, httpx2.TimeoutException) as exc:
+                # Run 2 saw the SDK's ReadTimeout escape and fail the attempt.
                 last_error = exc
 
                 logger.warning(

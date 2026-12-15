@@ -219,6 +219,10 @@ async def test_complete_change_with_inflight_traffic(change, tmp_path, monkeypat
         {"order_id": "halden-change-1", "version": "2.0.0", "commit_sha": sha}
     ]
     assert desk.db.get_order("halden-change-1")["state"] == "live"
+    with desk.db.connection() as c:
+        assert c.execute(
+            "SELECT activated_at FROM releases WHERE version='2.0.0'"
+        ).fetchone()[0] == EFFECTIVE
     decision = json.loads((directory() / "discovery/change_decision.json").read_text())
     assert (
         decision["source"] == "reviewed_amendment"

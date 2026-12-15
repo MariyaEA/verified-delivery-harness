@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import Any
@@ -13,6 +14,28 @@ from .diagnostics import stage
 
 class WorldToolError(Exception):
     """A world tool returned an unsuccessful result."""
+
+    code = None
+
+
+CODE = re.compile(r"[a-z][a-z0-9_]{1,63}|[1-5][0-9]{2}")
+
+
+def error_code(value, default=None):
+    """A World error code from a string, number or nested error object.
+
+    Tool descriptions name codes such as out_of_stock and exceeds_remaining.
+    The location varies by layer, so look in error and code fields only.
+    """
+    for _ in range(4):
+        if not isinstance(value, dict):
+            break
+        value = value.get("code", value.get("error"))
+    if isinstance(value, int) and not isinstance(value, bool):
+        value = str(value)
+    if isinstance(value, str) and CODE.fullmatch(value.strip()):
+        return value.strip()
+    return default
 
 
 class WorldClient:
@@ -116,7 +139,21 @@ class WorldClient:
     @staticmethod
     def parse_result(result) -> Any:
         if getattr(result, "is_error", False):
-            raise WorldToolError("World tool returned an error")
+            error = WorldToolError("World tool returned an error")
+            for item in getattr(result, "content", None) or []:
+                text = getattr(item, "text", None)
+                if not isinstance(text, str):
+                    continue
+                try:
+                    text = json.loads(text)
+                except json.JSONDecodeError:
+                    pass
+                if isinstance(text, dict) and "error" not in text:
+                    text = text.get("data", text)
+                error.code = error_code(text)
+                if error.code:
+                    break
+            raise error
 
         structured = getattr(result, "structured_content", None)
 

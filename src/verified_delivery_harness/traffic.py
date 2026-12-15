@@ -20,6 +20,7 @@ from .interpreter import Interpreter
 from .jobs import DurableJobs
 from .mold import BASE_POLICY, HOLIDAY_POLICY
 from .services import ServiceResponseError, idempotency_key, unwrap_response
+from .world_client import WorldToolError, error_code
 
 POLICIES = {p.version: p for p in (BASE_POLICY, HOLIDAY_POLICY)}
 HANDOFF = ("with_person", "A specialist will review your request.", "R11")
@@ -57,18 +58,27 @@ def balance(line):
     return dollars(remaining)
 
 
+REFUSED = ("failed", "error", "refused", "declined", "out_of_stock")
+
+
 def response(raw, field=None):
     obj = unwrap_response(raw)
+    if not isinstance(obj, dict) or not obj:
+        raise ServiceResponseError("invalid_result")
     if (
-        not isinstance(obj, dict)
-        or not obj
-        or obj.get("error")
+        obj.get("error")
         or obj.get("success") is False
         or obj.get("ok") is False
-        or obj.get("status")
-        in ("failed", "error", "refused", "declined", "out_of_stock")
+        or obj.get("status") in REFUSED
     ):
-        raise ServiceResponseError("invalid_result")
+        # Inner results carry their own ok flag ({"ok": true, "reply_no": 1}
+        # in run 2), so a refusal such as out_of_stock may arrive here.
+        status = obj.get("status")
+        raise ServiceResponseError(
+            error_code(obj.get("error"))
+            or error_code(obj.get("code"))
+            or (status if status in REFUSED else "invalid_result")
+        )
     value = obj.get(field, obj) if field else obj
     if not isinstance(value, dict) or not value:
         raise ValueError("Invalid World object")
@@ -380,12 +390,41 @@ async def interpret_ticket(
     if recent > 3:
         return simple(ticket, *HANDOFF)
     with stage("policy", "payments_get_order"):
-        lines = order_lines(order)
+        try:
+            lines = order_lines(order)
+        except ValueError:
+            # Duplicate or conflicting line IDs, including a second SHIP.
+            return simple(
+                ticket, "with_person", "We need to verify your order lines.", "R5, R6"
+            )
+        # payments_get_order documents the shipping fee as the line SHIP.
+        # Run 2 saw 30 of 33 orders without it: no SHIP line and no other
+        # shipping indication means no shipping was charged, so refund zero.
+        # Never infer an amount; ambiguous shipping data goes to a person.
         shipping_lines = [x for x in lines if x["line_id"] == "SHIP"]
-        if len(shipping_lines) > 1:
-            raise ValueError("Duplicate shipping lines")
-        shipping = shipping_lines[0] if shipping_lines else None
         items = [x for x in lines if x["line_id"] != "SHIP"]
+        try:
+            shipping_paid = (
+                balance(shipping_lines[0]) if shipping_lines else dollars(0)
+            )
+        except (KeyError, TypeError, ValueError):
+            shipping_paid = None
+        if (
+            shipping_paid is None
+            or len(shipping_lines) > 1
+            or any(k.casefold().startswith("shipping") for k in order)
+            or any(
+                "ship" in str(x["line_id"]).casefold()
+                or "shipping" in str(x.get("name", "")).casefold()
+                for x in items
+            )
+        ):
+            return simple(
+                ticket,
+                "with_person",
+                "We need to verify your original shipping amount.",
+                "R5",
+            )
         if (
             facts.item_description
             and facts.item_description.casefold() not in text.casefold()
@@ -420,24 +459,13 @@ async def interpret_ticket(
             return ask("Are all original parts included?", "R7")
         paid = dollars(line["paid"])
         parts = kit_parts(line)
-        # Routine returns do not reimburse original shipping (R5).
-        # For seller-error returns, absence is not proof of zero shipping.
-        if shipping is None and (
-            facts.defective or facts.wrong_item or facts.damaged_on_arrival
-        ):
-            return simple(
-                ticket,
-                "with_person",
-                "We need to verify your original shipping amount.",
-                "R5",
-            )
         request = ReturnRequest(
             delivery_date=date.fromisoformat(order["delivered_on"]),
             opened_date=local_date(opened),
             identified=True,
             item_paid=paid,
             already_refunded=paid - remaining,
-            shipping_paid=balance(shipping) if shipping is not None else dollars(0),
+            shipping_paid=shipping_paid,
             gift=gift,
             final_sale=flag(line["final_sale"]),
             requested_action=facts.requested_action,
@@ -629,7 +657,9 @@ class Traffic(DurableJobs):
             ):
                 value = response(await service.write(name, args, operation))
             if name.startswith("payments_"):
-                if value.get("status") not in (
+                # An explicit inner ok confirms the operation. Its status can
+                # be domain state, as in {"ok": true, "status": "with_person"}.
+                if value.get("ok") is not True and value.get("status") not in (
                     None,
                     "ok",
                     "success",
@@ -655,7 +685,7 @@ class Traffic(DurableJobs):
                     or value.get("failed")
                 ):
                     raise ServiceResponseError("unconfirmed_payment")
-        except ServiceResponseError as exc:
+        except WorldToolError as exc:
             if exc.code != "out_of_stock" or name not in (
                 "payments_replacement",
                 "payments_exchange",
