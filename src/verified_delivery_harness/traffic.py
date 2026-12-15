@@ -382,10 +382,10 @@ async def interpret_ticket(
     with stage("policy", "payments_get_order"):
         lines = order_lines(order)
         shipping_lines = [x for x in lines if x["line_id"] == "SHIP"]
-        if len(shipping_lines) != 1:
-            raise ValueError("Missing shipping line")
-        shipping = shipping_lines[0]
-        items = [x for x in lines if x != shipping]
+        if len(shipping_lines) > 1:
+            raise ValueError("Duplicate shipping lines")
+        shipping = shipping_lines[0] if shipping_lines else None
+        items = [x for x in lines if x["line_id"] != "SHIP"]
         if (
             facts.item_description
             and facts.item_description.casefold() not in text.casefold()
@@ -420,13 +420,24 @@ async def interpret_ticket(
             return ask("Are all original parts included?", "R7")
         paid = dollars(line["paid"])
         parts = kit_parts(line)
+        # Routine returns do not reimburse original shipping (R5).
+        # For seller-error returns, absence is not proof of zero shipping.
+        if shipping is None and (
+            facts.defective or facts.wrong_item or facts.damaged_on_arrival
+        ):
+            return simple(
+                ticket,
+                "with_person",
+                "We need to verify your original shipping amount.",
+                "R5",
+            )
         request = ReturnRequest(
             delivery_date=date.fromisoformat(order["delivered_on"]),
             opened_date=local_date(opened),
             identified=True,
             item_paid=paid,
             already_refunded=paid - remaining,
-            shipping_paid=balance(shipping),
+            shipping_paid=balance(shipping) if shipping is not None else dollars(0),
             gift=gift,
             final_sale=flag(line["final_sale"]),
             requested_action=facts.requested_action,

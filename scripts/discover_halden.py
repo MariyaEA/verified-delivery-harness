@@ -1,11 +1,10 @@
 import asyncio
 import json
 import logging
-from verified_delivery_harness.attempt import directory
 
+from verified_delivery_harness.attempt import directory
 from verified_delivery_harness.server import storage
 from verified_delivery_harness.world_client import WorldClient
-
 
 logging.basicConfig(level=logging.WARNING)
 
@@ -91,7 +90,7 @@ async def main():
 
                 print(json.dumps(result, indent=2))
 
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 record = {
                     "run_id": order["run_id"],
                     "persona_id": persona_id,
