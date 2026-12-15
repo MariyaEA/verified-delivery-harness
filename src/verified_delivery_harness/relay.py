@@ -1,7 +1,7 @@
-
 import asyncio
 import os
 import logging
+import time
 
 from dotenv import load_dotenv
 
@@ -35,40 +35,116 @@ FACTORY_TOOLS = {
 async def dispatch(item: dict) -> dict:
     kind = item["kind"]
 
-    if kind in ("health", "call"):
-        tool_name = item.get("tool", "describe")
-        arguments = dict(item.get("args") or {})
+    if kind not in ("health", "call"):
+        raise ValueError("Unsupported message kind")
 
-        if tool_name not in FACTORY_TOOLS:
-            raise ValueError("Unknown Factory tool")
+    tool_name = item.get("tool", "describe")
+    arguments = dict(item.get("args") or {})
 
-        # Convert the world configuration into its Pydantic model.
-        if tool_name == "submit_order" and "world" in arguments:
-            arguments["world"] = WorldConfig.model_validate(
-                arguments["world"]
-            )
+    if tool_name not in FACTORY_TOOLS:
+        raise ValueError("Unknown Factory tool")
 
-        handler = FACTORY_TOOLS[tool_name]
-
-        logger.info("Executing Factory tool: %s", tool_name)
-
-        result = await asyncio.to_thread(
-            handler,
-            **arguments,
+    if tool_name == "submit_order" and "world" in arguments:
+        arguments["world"] = WorldConfig.model_validate(
+            arguments["world"]
         )
 
-        if hasattr(result, "model_dump"):
-            return result.model_dump(
-                mode="json",
-                exclude_none=True,
+    handler = FACTORY_TOOLS[tool_name]
+
+    logger.info("Executing Factory tool: %s", tool_name)
+
+    result = await asyncio.to_thread(
+        handler,
+        **arguments,
+    )
+
+    if hasattr(result, "model_dump"):
+        return result.model_dump(
+            mode="json",
+            exclude_none=True,
+        )
+
+    if not isinstance(result, dict):
+        raise ValueError("Invalid Factory tool response")
+
+    return result
+
+
+async def relay_call(session, name, arguments):
+    result = await session.call_tool(
+        name,
+        arguments=arguments,
+        read_timeout_seconds=40.0,
+    )
+
+    return WorldClient.parse_result(result)
+
+
+async def listen(session):
+    while True:
+        response = await relay_call(
+            session,
+            "endpoint_inbox_next",
+            {"wait_s": 20},
+        )
+
+        item = response.get("item")
+
+        if item is None:
+            continue
+
+        started = time.perf_counter()
+        message_id = item["message_id"]
+
+        logger.info(
+            "Received message: %s kind=%s tool=%s",
+            message_id,
+            item.get("kind"),
+            item.get("tool"),
+        )
+
+        try:
+            output = await dispatch(item)
+
+            reply = {
+                "message_id": message_id,
+                "output": output,
+            }
+
+        except Exception as exc:
+            logger.warning(
+                "Dispatch failed: %s",
+                type(exc).__name__,
             )
 
-        if not isinstance(result, dict):
-            raise ValueError("Invalid Factory tool response")
+            reply = {
+                "message_id": message_id,
+                "error": {
+                    "code": "dispatch_error",
+                    "message": "Factory tool execution failed",
+                },
+            }
 
-        return result
+        dispatch_ms = (
+            time.perf_counter() - started
+        ) * 1000
 
-    raise ValueError("Unsupported message kind")
+        result = await relay_call(
+            session,
+            "endpoint_reply",
+            reply,
+        )
+
+        total_ms = (
+            time.perf_counter() - started
+        ) * 1000
+
+        logger.info(
+            "Reply: %s | dispatch=%.2f ms | total=%.2f ms",
+            result,
+            dispatch_ms,
+            total_ms,
+        )
 
 
 async def main():
@@ -78,90 +154,29 @@ async def main():
         timeout=40.0,
     )
 
-    print("Connecting to Sim Hours Relay...", flush=True)
-
-    tools = await client.list_tools()
-
-    print("Connected successfully.", flush=True)
-    print("Available Relay tools:", flush=True)
-
-    for tool in tools:
-        print(" -", tool["name"], flush=True)
-
-    print("Listening for incoming messages...", flush=True)
-
     while True:
         try:
-            response = await client.call_tool(
-                "endpoint_inbox_next",
-                {"wait_s": 20},
+            print(
+                "Connecting to Sim Hours Relay...",
+                flush=True,
             )
 
-            item = response.get("item")
-
-            if item is None:
-                continue
-
-            message_id = item["message_id"]
-
-            logger.info(
-                "Received message: %s kind=%s tool=%s",
-                message_id,
-                item.get("kind"),
-                item.get("tool"),
-            )
-
-            # Acknowledge the incoming message.
-            ack = await client.call_tool(
-                "endpoint_inbox_ack",
-                {"message_id": message_id},
-            )
-
-            # Inspect the actual acknowledgement response.
-            logger.info(
-                "Acknowledgement response: %s",
-                ack,
-            )
-
-            try:
-                output = await dispatch(item)
-
-                reply = {
-                    "message_id": message_id,
-                    "output": output,
-                }
-
-                logger.info(
-                    "Factory tool executed successfully"
+            async with client.session() as session:
+                print(
+                    "Connected successfully.",
+                    flush=True,
                 )
 
-            except Exception as exc:
-                logger.warning(
-                    "Dispatch failed: %s",
-                    type(exc).__name__,
+                print(
+                    "Listening for incoming messages...",
+                    flush=True,
                 )
 
-                reply = {
-                    "message_id": message_id,
-                    "error": {
-                        "code": "dispatch_error",
-                        "message": "Factory tool execution failed",
-                    },
-                }
-
-            result = await client.call_tool(
-                "endpoint_reply",
-                reply,
-            )
-
-            logger.info(
-                "Reply response: %s",
-                result,
-            )
+                await listen(session)
 
         except Exception as exc:
             logger.warning(
-                "Relay error: %s. Retrying...",
+                "Relay connection error: %s. Reconnecting...",
                 type(exc).__name__,
             )
 
