@@ -34,7 +34,7 @@ def test_duplicate_order(orchestrator, order):
     second = orchestrator.submit_order(order.copy())
 
     assert first.product_id == second.product_id
-    assert second.message == "Order already accepted"
+    assert first.model_dump() == second.model_dump()
 
 
 def test_order_status(orchestrator, order):

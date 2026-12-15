@@ -22,7 +22,7 @@ class Orchestrator:
             return SubmitOrderResponse(
                 accepted=True,
                 product_id=existing["product_id"],
-                message="Order already accepted",
+                message="Order accepted",
             )
 
         if order["kind"] == "change":
@@ -37,18 +37,14 @@ class Orchestrator:
                 f"product-{uuid.uuid4().hex[:16]}"
             )
 
-        created = self.storage.create_order(order)
+        self.storage.create_order(order)
 
         saved = self.storage.get_order(order_id)
 
         return SubmitOrderResponse(
             accepted=True,
             product_id=saved["product_id"],
-            message=(
-                "Order queued"
-                if created
-                else "Order already accepted"
-            ),
+            message="Order accepted",
         )
 
     def order_status(
