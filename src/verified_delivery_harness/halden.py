@@ -1,12 +1,11 @@
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from verified_delivery_harness.mold import (
     BASE_POLICY,
     Policy,
 )
-
 
 ZERO = Decimal("0.00")
 
@@ -147,6 +146,7 @@ def evaluate_return(
                 "offer_replacement",
                 ["R3", "R5"],
                 "Offer a replacement with a free label.",
+                shipping_refund=request.shipping_paid,
             )
 
         action = "refund"
@@ -173,11 +173,13 @@ def evaluate_return(
         elif days <= policy.late_return_days:
             rules.append("R2")
 
-            if request.requested_action == "exchange":
+            if request.requested_action == "exchange" and not request.gift:
                 return decision(
                     "exchange",
-                    rules,
+                    rules + ["R5"],
                     "Customer selected an exchange.",
+                    shipping_refund=request.shipping_paid if seller_error else ZERO,
+                    label_fee=ZERO if seller_error else policy.label_fee,
                 )
 
             if request.requested_action == "credit":
@@ -227,7 +229,7 @@ def evaluate_return(
     # R7: Incomplete returns.
     if request.missing_parts:
         item_value *= (
-            Decimal("1")
+            Decimal(1)
             - policy.incomplete_deduction
         )
         rules.append("R7")
@@ -267,7 +269,7 @@ def evaluate_return(
         )
     ):
         amount *= (
-            Decimal("1") + policy.late_credit_bonus
+            Decimal(1) + policy.late_credit_bonus
         )
 
     amount = money(amount + shipping_refund)

@@ -2,7 +2,6 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-
 from google.genai import errors
 
 from verified_delivery_harness.interpreter import Interpreter

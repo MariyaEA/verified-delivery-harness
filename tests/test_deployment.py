@@ -1,9 +1,9 @@
 import pytest
 
-from verified_delivery_harness.storage import Storage
 from verified_delivery_harness.deployment import (
     DeploymentManager,
 )
+from verified_delivery_harness.storage import Storage
 
 
 @pytest.fixture

@@ -8,7 +8,6 @@ from verified_delivery_harness.pipeline import Pipeline
 from verified_delivery_harness.worker import Worker
 from verified_delivery_harness.world_client import WorldClient
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -30,18 +29,22 @@ class Runtime:
         if order_id.startswith(("check-", "local-order-")):
             return
 
-        task = asyncio.create_task(
-            self.worker.process_order(order_id)
-        )
+        task = asyncio.create_task(self.worker.process_order(order_id))
 
         self.tasks[order_id] = task
 
-        task.add_done_callback(
-            lambda _: self.tasks.pop(order_id, None)
-        )
+        task.add_done_callback(lambda _: self.tasks.pop(order_id, None))
 
     async def process_order(self, order):
         order_id = order["order_id"]
+        if order_id.startswith(("check-", "local-order-")):
+            return
+        original = self.storage.get_order("halden-order-1")
+        if not original or (order["run_id"], order["product_id"]) != (
+            original["run_id"],
+            original["product_id"],
+        ):
+            raise ValueError("Unexpected client")
         world = order["world"]
 
         logger.info(
@@ -89,26 +92,4 @@ class Runtime:
             path,
         )
 
-        for tool in factory_tools:
-            logger.info(
-                "Factory tool: %s",
-                tool["name"],
-            )
-
-        for tool in app_tools:
-            logger.info(
-                "Application tool: %s",
-                tool["name"],
-            )
-
-        self.storage.update_order(
-            order_id,
-            state="discovering",
-            stage="schema_inspection",
-            note="World schemas discovered",
-        )
-
-        logger.info(
-            "Discovery checkpoint reached. "
-            "Live deployment has not started."
-        )
+        return await self.pipeline.process(order)

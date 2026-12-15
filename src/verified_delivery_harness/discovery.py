@@ -5,7 +5,6 @@ from verified_delivery_harness.world_client import (
     WorldClient,
 )
 
-
 QUESTIONS = {
     "rosa": (
         "What are your business goals, success measures, "

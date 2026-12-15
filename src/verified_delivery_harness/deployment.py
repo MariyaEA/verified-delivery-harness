@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from verified_delivery_harness.storage import Storage
 
@@ -44,7 +44,7 @@ class DeploymentManager:
 
         activated_at = (
             activated_at
-            or datetime.now(timezone.utc).isoformat()
+            or datetime.now(UTC).isoformat()
         )
 
         with self.storage.connection() as conn:
@@ -144,15 +144,15 @@ class DeploymentManager:
         product_id,
         opened_at,
     ):
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         def parse(value):
             dt = datetime.fromisoformat(
-                value.replace("Z", "+00:00")
+                value
             )
 
             if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
+                dt = dt.replace(tzinfo=UTC)
 
             return dt
 

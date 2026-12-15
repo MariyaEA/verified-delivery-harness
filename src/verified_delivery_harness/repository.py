@@ -1,7 +1,19 @@
 import asyncio
+import hashlib
+import os
 import re
 import shutil
+import sys
 from pathlib import Path
+
+
+def source_digest(directory=None):
+    root = directory or Path(__file__).resolve().parent
+    digest = hashlib.sha256()
+    for file in sorted(root.glob("*.py")):
+        digest.update(file.name.encode())
+        digest.update(file.read_bytes())
+    return digest.hexdigest()
 
 
 class RepositoryManager:
@@ -14,24 +26,20 @@ class RepositoryManager:
         process = await asyncio.create_subprocess_exec(
             *args,
             cwd=cwd,
+            env={**os.environ, "PYTHONPATH": str(Path(cwd or ".").resolve() / "src")},
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
 
-        stdout, stderr = await process.communicate()
+        stdout, _stderr = await process.communicate()
 
         if process.returncode != 0:
-            raise RuntimeError(
-                f"Command failed: {args[0]} "
-                f"(exit {process.returncode})"
-            )
+            raise RuntimeError(f"Command failed: {args[0]} (exit {process.returncode})")
 
         return stdout.decode().strip()
 
     def product_name(self, product_id):
-        if not re.fullmatch(
-            r"[a-zA-Z0-9-]{1,80}", product_id
-        ):
+        if not re.fullmatch(r"[a-zA-Z0-9-]{1,80}", product_id):
             raise ValueError("Invalid product ID")
 
         return f"trp2-{product_id}"
@@ -44,7 +52,10 @@ class RepositoryManager:
 
         if not (path / ".git").exists():
             await self.run(
-                "git", "init", "-b", "main",
+                "git",
+                "init",
+                "-b",
+                "main",
                 cwd=path,
             )
 
@@ -53,49 +64,44 @@ class RepositoryManager:
     def copy_application(self, path):
         source = Path(__file__).resolve().parent
 
-        package = path / "verified_delivery_harness"
-        package.mkdir(exist_ok=True)
-
-        (package / "__init__.py").touch()
-
-        for filename in ("halden.py", "mold.py"):
-            shutil.copy2(
-                source / filename,
-                package / filename,
+        root = source.parents[1]
+        files = [*source.glob("*.py"), *(root / "tests").glob("test_*.py")]
+        files.extend(
+            root / name
+            for name in (
+                "pyproject.toml",
+                "uv.lock",
+                "README.md",
+                "DESIGN.md",
+                "scripts/start_halden_acceptance.py",
+                "scripts/monitor_halden.py",
+                "scripts/build_halden.py",
             )
-
-        tests = path / "tests"
-        tests.mkdir(exist_ok=True)
-
-        shutil.copy2(
-            Path("tests/test_halden.py").resolve(),
-            tests / "test_halden.py",
         )
-
+        for file in files:
+            target = path / file.relative_to(root)
+            target.parent.mkdir(exist_ok=True, parents=True)
+            if file.is_symlink() or not target.resolve().is_relative_to(path.resolve()):
+                raise ValueError("Unsafe source")
+            shutil.copy2(file, target)
         (path / ".gitignore").write_text(
-            "__pycache__/\n"
-            ".pytest_cache/\n"
-            ".venv/\n"
-            ".env\n"
-        )
-
-        (path / "README.md").write_text(
-            "# Halden Trail\n\n"
-            "Interim return policy engine.\n\n"
-            "Run verification with:\n\n"
-            "`python -m pytest -q`\n"
+            ".env*\ndata/\n*.sqlite*\n.venv/\n__pycache__/\n.pytest_cache/\nproducts/\nledger/\ndeliveries/\n"
         )
 
     async def verify(self, path):
-        import sys
-
-        return await self.run(
+        policy = await self.run(
+            sys.executable, "-m", "pytest", "-q", "tests/test_halden.py", cwd=path
+        )
+        integration = await self.run(
             sys.executable,
             "-m",
             "pytest",
             "-q",
+            "--ignore=tests/test_halden.py",
+            "--ignore=tests/test_repository.py",
             cwd=path,
         )
+        return policy + "\n" + integration
 
     async def publish(
         self,
@@ -108,63 +114,66 @@ class RepositoryManager:
         name = self.product_name(product_id)
         full_name = f"{self.owner}/{name}"
 
-        await self.run("git", "add", ".", cwd=path)
-
-        await self.run(
-            "git",
-            "commit",
-            "--allow-empty",
-            "-m",
-            f"release {version}: order {order_id}, run {run_id}",
-            cwd=path,
-        )
-
-        try:
-            await self.run(
-                "gh", "repo", "view", full_name
-            )
-        except RuntimeError:
+        repo_url = f"https://github.com/{full_name}"
+        if (
             await self.run(
                 "gh",
                 "repo",
-                "create",
+                "view",
                 full_name,
-                "--private",
+                "--json",
+                "visibility",
+                "--jq",
+                ".visibility",
             )
-
-        repo_url = f"https://github.com/{full_name}"
-
-        remotes = await self.run(
-            "git", "remote", cwd=path
-        )
-
-        if "origin" not in remotes.splitlines():
+            != "PUBLIC"
+        ):
+            raise ValueError("Evaluator access unavailable")
+        if not await self.run("git", "remote", cwd=path):
             await self.run(
-                "git",
-                "remote",
-                "add",
-                "origin",
-                repo_url + ".git",
-                cwd=path,
+                "git", "remote", "add", "origin", repo_url + ".git", cwd=path
             )
-
+        if (
+            await self.run("git", "remote", "get-url", "--push", "origin", cwd=path)
+            != repo_url + ".git"
+        ):
+            raise ValueError("Unexpected remote")
         await self.run(
             "git",
-            "push",
-            "-u",
-            "origin",
-            "main",
+            "add",
+            "--",
+            "src/verified_delivery_harness/*.py",
+            "tests/test_*.py",
+            "scripts/*.py",
+            "VERSION",
+            "VERIFICATION.txt",
+            ".gitignore",
+            "README.md",
+            "DESIGN.md",
+            "pyproject.toml",
+            "uv.lock",
             cwd=path,
         )
-
-        commit_sha = await self.run(
-            "git", "rev-parse", "HEAD", cwd=path
-        )
+        if await self.run("git", "diff", "--cached", "--name-only", cwd=path):
+            await self.run(
+                "git",
+                "commit",
+                "-m",
+                f"Release {version} for order {order_id}, run {run_id} (#1, #2)",
+                cwd=path,
+            )
+        await self.run("git", "push", "-u", "origin", "main", cwd=path)
+        commit_sha = await self.run("git", "rev-parse", "HEAD", cwd=path)
+        if (await self.run("git", "ls-remote", repo_url, "refs/heads/main")).split()[
+            0
+        ] != commit_sha:
+            raise ValueError("Release not published")
 
         return {
             "product_id": product_id,
             "version": version,
             "repo_url": repo_url,
             "commit_sha": commit_sha,
-            "notes": "Interim Halden policy engine",
+            "notes": "Halden source "
+            + source_digest(path / "src/verified_delivery_harness"),
         }

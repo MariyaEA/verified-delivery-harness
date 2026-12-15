@@ -2,7 +2,11 @@ import asyncio
 import hashlib
 import json
 
+import anyio
+import httpx
+import httpx2
 from jsonschema import validate
+from mcp.shared.exceptions import MCPError
 
 from verified_delivery_harness.world_client import (
     WorldClient,
@@ -17,9 +21,7 @@ def idempotency_key(
 ) -> str:
     value = f"{product_id}:{operation_id}:{action}"
 
-    return hashlib.sha256(
-        value.encode()
-    ).hexdigest()
+    return hashlib.sha256(value.encode()).hexdigest()
 
 
 class ServiceResponseError(WorldToolError):
@@ -44,7 +46,8 @@ def unwrap_response(result):
 
         raise ServiceResponseError(
             code,
-            retryable=str(code) in {
+            retryable=str(code)
+            in {
                 "503",
                 "service_unavailable",
                 "temporarily_unavailable",
@@ -58,10 +61,14 @@ def unwrap_response(result):
 
     if data.get("status") != "ok":
         code = str(data.get("status", "unknown_status"))
+        for error in (data.get("error"), data.get("response")):
+            if isinstance(error, dict) and error.get("code"):
+                code = str(error["code"])
 
         raise ServiceResponseError(
             code,
-            retryable=code in {
+            retryable=code
+            in {
                 "503",
                 "service_unavailable",
                 "temporarily_unavailable",
@@ -73,6 +80,7 @@ def unwrap_response(result):
 
     return data["response"]
 
+
 class WorldServices:
     def __init__(self, client: WorldClient):
         self.client = client
@@ -81,18 +89,13 @@ class WorldServices:
     async def initialize(self):
         tools = await self.client.list_tools()
 
-        self.tools = {
-            tool["name"]: tool
-            for tool in tools
-        }
+        self.tools = {tool["name"]: tool for tool in tools}
 
         return self.tools
 
     def schema(self, name: str):
         if name not in self.tools:
-            raise ValueError(
-                f"Unknown World service: {name}"
-            )
+            raise ValueError(f"Unknown World service: {name}")
 
         tool = self.tools[name]
 
@@ -113,21 +116,12 @@ class WorldServices:
 
         if mutation:
             if not operation_key:
-                raise ValueError(
-                    "Mutation requires an idempotency key"
-                )
+                raise ValueError("Mutation requires an idempotency key")
 
-            if "idempotency_key" not in schema.get(
-                "properties", {}
-            ):
-                raise ValueError(
-                    "Service does not expose "
-                    "idempotency protection"
-                )
+            if "idempotency_key" not in schema.get("properties", {}):
+                raise ValueError("Service does not expose idempotency protection")
 
-            arguments["idempotency_key"] = (
-                operation_key
-            )
+            arguments["idempotency_key"] = operation_key
 
         validate(
             instance=arguments,
@@ -136,21 +130,34 @@ class WorldServices:
 
         for attempt in range(3):
             try:
-                return await self.client.call_tool(
+                result = await self.client.call_tool(
                     name,
                     arguments,
                 )
 
+                if isinstance(result, dict) and "ok" in result:
+                    unwrap_response(result)
+                return result
+            except ServiceResponseError as exc:
+                if not exc.retryable or attempt == 2:
+                    raise
+                await asyncio.sleep(0.5 * (2**attempt))
             except (
+                httpx.HTTPError,
+                httpx2.HTTPError,
+                MCPError,
+                ExceptionGroup,
+                anyio.EndOfStream,
+                anyio.ClosedResourceError,
+                anyio.BrokenResourceError,
+                WorldToolError,
                 TimeoutError,
                 ConnectionError,
             ):
                 if attempt == 2:
                     raise
 
-                await asyncio.sleep(
-                    0.5 * (2 ** attempt)
-                )
+                await asyncio.sleep(0.5 * (2**attempt))
 
     def describe_services(self):
         return json.dumps(

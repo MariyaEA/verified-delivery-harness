@@ -1,0 +1,1 @@
+{"order_id": "halden-order-1", "product_id": "product-87120507059843b8", "run_id": "01a27aad-bb07-745f-8054-e933537fb918", "stage": "build_and_verify", "version": "1.0.0", "commit_sha": "36d3c8057b9271f993232aee15c7c52040723b2a", "duration_ms": 12220.1269579964, "outcome": "verified_release_published", "recorded_at": "2026-12-15T18:21:13.007238+00:00"}

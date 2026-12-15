@@ -1,29 +1,31 @@
-
 import os
+from typing import Any
 
 import uvicorn
 from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
-from verified_delivery_harness.middleware import SimHoursAuthMiddleware
-from verified_delivery_harness.contracts import DescribeResponse
-from typing import Any
 
 from verified_delivery_harness.contracts import (
-    WorldConfig,
-    OrderKind,
-    SubmitOrderResponse,
-    OrderStatusResponse,
     DeliveryResponse,
+    DescribeResponse,
+    OrderKind,
+    OrderStatusResponse,
+    SubmitOrderResponse,
+    WorldConfig,
 )
-from verified_delivery_harness.storage import Storage
+from verified_delivery_harness.middleware import SimHoursAuthMiddleware
 from verified_delivery_harness.orchestrator import Orchestrator
+from verified_delivery_harness.storage import Storage
+
+from .runtime import Runtime
+from .traffic import Traffic
 
 load_dotenv()
 
-storage = Storage(
-    os.getenv("DATABASE_PATH", "data/harness.sqlite3")
-)
+storage = Storage(os.getenv("DATABASE_PATH", "data/harness.sqlite3"))
 
+traffic = Traffic(storage)
+runtime = Runtime(storage)
 orchestrator = Orchestrator(storage)
 mcp = MCPServer(
     name="Verified Delivery Harness",
@@ -46,7 +48,7 @@ def describe() -> DescribeResponse:
 
 
 @mcp.tool(structured_output=True)
-def submit_order(
+async def submit_order(
     order_id: str,
     run_id: str,
     kind: OrderKind,
@@ -71,7 +73,13 @@ def submit_order(
         "model_gateway": model_gateway,
     }
 
-    return orchestrator.submit_order(order)
+    result = orchestrator.submit_order(order)
+    if (
+        result.accepted
+        and os.getenv("ENABLE_ORDER_PROCESSING", "true").lower() == "true"
+    ):
+        runtime.schedule(order_id)
+    return result
 
 
 @mcp.tool(structured_output=True)
@@ -82,7 +90,7 @@ def order_status(order_id: str) -> OrderStatusResponse:
 
 
 @mcp.tool(structured_output=True)
-def deliver(
+async def deliver(
     product_id: str,
     request_id: str,
     kind: str,
@@ -91,39 +99,15 @@ def deliver(
 ) -> DeliveryResponse:
     """Route a request to a deployed product."""
 
-    existing = storage.get_delivery(
-        product_id, request_id
+    return DeliveryResponse.model_validate(
+        await traffic.deliver(product_id, request_id, kind, virtual_now, payload)
     )
 
-    if existing is not None:
-        return DeliveryResponse.model_validate(existing)
 
-    response = DeliveryResponse(
-        request_id=request_id,
-        status="rejected",
-        served_by_version="",
-        summary="No deployed application available",
-    )
-
-    storage.save_delivery(
-        product_id,
-        request_id,
-        response.model_dump(),
-    )
-
-    saved = storage.get_delivery(product_id, request_id)
-
-    return DeliveryResponse.model_validate(saved)
-
-
-registration_secret = os.getenv(
-    "SIMHOURS_REGISTRATION_SECRET", ""
-)
+registration_secret = os.getenv("SIMHOURS_REGISTRATION_SECRET", "")
 
 if not registration_secret:
-    raise RuntimeError(
-        "SIMHOURS_REGISTRATION_SECRET is required"
-    )
+    raise RuntimeError("SIMHOURS_REGISTRATION_SECRET is required")
 
 mcp_app = mcp.streamable_http_app(
     streamable_http_path="/mcp",
@@ -134,9 +118,7 @@ mcp_app = mcp.streamable_http_app(
 app = SimHoursAuthMiddleware(
     app=mcp_app,
     secret=registration_secret,
-    max_age_seconds=int(
-        os.getenv("SIGNATURE_MAX_AGE_SECONDS", "300")
-    ),
+    max_age_seconds=int(os.getenv("SIGNATURE_MAX_AGE_SECONDS", "300")),
 )
 
 

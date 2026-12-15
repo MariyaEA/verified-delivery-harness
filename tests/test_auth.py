@@ -8,7 +8,6 @@ from verified_delivery_harness.auth import (
     verify_signature,
 )
 
-
 SECRET = "test-secret"
 BODY = b'{"order_id":"order-001"}'
 

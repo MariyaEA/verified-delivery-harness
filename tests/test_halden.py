@@ -123,8 +123,8 @@ def test_kit_part():
     result = evaluate_return(
         make_request(
             price="120",
-            kit_part_price=Decimal("60"),
-            kit_total_list_price=Decimal("140"),
+            kit_part_price=Decimal(60),
+            kit_total_list_price=Decimal(140),
         )
     )
 
@@ -154,7 +154,7 @@ def test_refund_cap():
     result = evaluate_return(
         make_request(
             price="100",
-            already_refunded=Decimal("80"),
+            already_refunded=Decimal(80),
         )
     )
 

@@ -1,4 +1,3 @@
-
 import json
 from contextlib import asynccontextmanager
 from typing import Any
@@ -29,26 +28,36 @@ class WorldClient:
             "Authorization": f"Bearer {self.token}",
         }
 
-        async with httpx2.AsyncClient(
-            headers=headers,
-            timeout=self.timeout,
-        ) as http_client:
-
-            async with streamable_http_client(
+        async with (
+            httpx2.AsyncClient(
+                headers=headers,
+                timeout=self.timeout,
+            ) as http_client,
+            streamable_http_client(
                 self.mcp_url,
                 http_client=http_client,
-            ) as streams:
+            ) as streams,
+        ):
+            read_stream, write_stream, *_ = streams
 
-                read_stream, write_stream, *_ = streams
+            async with ClientSession(
+                read_stream,
+                write_stream,
+                read_timeout_seconds=self.timeout,
+            ) as session:
+                await session.initialize()
+                yield session
 
-                async with ClientSession(
-                    read_stream,
-                    write_stream,
-                    read_timeout_seconds=self.timeout,
-                ) as session:
-
-                    await session.initialize()
-                    yield session
+    @asynccontextmanager
+    async def batch(self):
+        # A client belongs to one delivery task. Keep MCP context entry and
+        # exit in that task, including when a delivery is cancelled.
+        async with self.session() as session:
+            self.bound = session
+            try:
+                yield
+            finally:
+                self.bound = None
 
     async def list_tools(self) -> list[dict[str, Any]]:
         tools = []
@@ -56,24 +65,16 @@ class WorldClient:
         async with self.session() as session:
             result = await session.list_tools()
 
-            tools.extend(
-                tool.model_dump(by_alias=True)
-                for tool in result.tools
-            )
+            tools.extend(tool.model_dump(by_alias=True) for tool in result.tools)
 
             while result.next_cursor:
                 from mcp.types import PaginatedRequestParams
 
                 result = await session.list_tools(
-                    params=PaginatedRequestParams(
-                        cursor=result.next_cursor
-                    )
+                    params=PaginatedRequestParams(cursor=result.next_cursor)
                 )
 
-                tools.extend(
-                    tool.model_dump(by_alias=True)
-                    for tool in result.tools
-                )
+                tools.extend(tool.model_dump(by_alias=True) for tool in result.tools)
 
         return tools
 
@@ -83,6 +84,12 @@ class WorldClient:
         arguments: dict[str, Any] | None = None,
     ) -> Any:
 
+        if session := getattr(self, "bound", None):
+            return self.parse_result(
+                await session.call_tool(
+                    name, arguments=arguments or {}, read_timeout_seconds=self.timeout
+                )
+            )
         async with self.session() as session:
             result = await session.call_tool(
                 name,
@@ -95,13 +102,9 @@ class WorldClient:
     @staticmethod
     def parse_result(result) -> Any:
         if getattr(result, "is_error", False):
-            raise WorldToolError(
-                "World tool returned an error"
-            )
+            raise WorldToolError("World tool returned an error")
 
-        structured = getattr(
-            result, "structured_content", None
-        )
+        structured = getattr(result, "structured_content", None)
 
         if structured is not None:
             return structured
@@ -109,9 +112,7 @@ class WorldClient:
         content = getattr(result, "content", None)
 
         if content is None:
-            raise WorldToolError(
-                "Unsupported world tool response"
-            )
+            raise WorldToolError("Unsupported world tool response")
 
         values = []
 

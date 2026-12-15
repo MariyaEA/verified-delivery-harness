@@ -8,11 +8,12 @@ from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
-
 logger = logging.getLogger(__name__)
 
 
 class TicketIntent(BaseModel):
+    normal_use: bool | None = None
+    exchange_sku: str | None = None
     order_number: str | None = None
     item_description: str | None = None
 
@@ -53,7 +54,12 @@ Do not change business policies.
 Do not invent order numbers or customer information.
 
 Identify safety incidents, injuries, legal threats,
-and payment disputes.
+and payment disputes. For safety_incident, legal_threat, payment_dispute,
+defective, wrong_item, damaged_on_arrival, missing_parts, replacement_declined,
+report whether the message raises that issue. Return false for no mention,
+null for ambiguous evidence. For defects, extract normal_use separately.
+Copy the requested item name or SKU verbatim into item_description.
+Copy exchange_sku only when the customer explicitly names a target SKU.
 
 Return only the requested structured data.
 """
@@ -65,23 +71,25 @@ class Interpreter:
             api_key=os.environ["GEMINI_API_KEY"],
             http_options=types.HttpOptions(
                 timeout=15000,
-                retry_options=types.HttpRetryOptions(
-                    attempts=1
-                ),
+                retry_options=types.HttpRetryOptions(attempts=1),
             ),
         )
 
-        self.models = list(dict.fromkeys([
-            os.getenv(
-                "GEMINI_MODEL",
-                "gemini-3.5-flash-lite",
-            ),
-            os.getenv(
-                "GEMINI_FALLBACK_MODEL",
-                "gemini-3.1-flash-lite",
-            ),
-            "gemini-3.5-flash",
-        ]))
+        self.models = list(
+            dict.fromkeys(
+                [
+                    os.getenv(
+                        "GEMINI_MODEL",
+                        "gemini-3.5-flash-lite",
+                    ),
+                    os.getenv(
+                        "GEMINI_FALLBACK_MODEL",
+                        "gemini-3.1-flash-lite",
+                    ),
+                    "gemini-3.5-flash",
+                ]
+            )
+        )
 
         self.last_model = None
 
@@ -115,15 +123,17 @@ class Interpreter:
                 )
 
                 if not response.text:
-                    raise ValueError(
-                        "Model returned an empty response"
-                    )
+                    raise ValueError("Model returned an empty response")
 
-                result = TicketIntent.model_validate_json(
-                    response.text
-                )
+                result = TicketIntent.model_validate_json(response.text)
 
                 self.last_model = model
+                usage = getattr(response, "usage_metadata", None)
+                self.usage = {
+                    "model": model,
+                    "input_tokens": getattr(usage, "prompt_token_count", None),
+                    "output_tokens": getattr(usage, "candidates_token_count", None),
+                }
 
                 logger.info(
                     "Ticket interpreted successfully with %s",
@@ -167,6 +177,4 @@ class Interpreter:
                     model,
                 )
 
-        raise RuntimeError(
-            "All interpretation models failed"
-        ) from last_error
+        raise RuntimeError("All interpretation models failed") from last_error

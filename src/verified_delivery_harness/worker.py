@@ -1,4 +1,3 @@
-import asyncio
 import json
 import logging
 
@@ -49,7 +48,7 @@ class Worker:
             await self.processor(order)
             return True
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate individual jobs and redact errors
             logger.error(
                 "Order %s failed: %s",
                 order_id,

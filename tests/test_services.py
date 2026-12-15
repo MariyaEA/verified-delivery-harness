@@ -1,5 +1,4 @@
 import pytest
-
 from jsonschema import ValidationError
 
 from verified_delivery_harness.services import (

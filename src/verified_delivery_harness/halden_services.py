@@ -1,4 +1,4 @@
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from verified_delivery_harness.services import (
     WorldServices,
@@ -10,14 +10,14 @@ from verified_delivery_harness.world_client import WorldClient
 def to_minor_units(amount):
     return int(
         (Decimal(str(amount)) * 100).quantize(
-            Decimal("1"),
+            Decimal(1),
             rounding=ROUND_HALF_UP,
         )
     )
 
 
 def from_minor_units(amount):
-    return Decimal(str(amount)) / Decimal("100")
+    return Decimal(str(amount)) / Decimal(100)
 
 
 class HaldenServices:

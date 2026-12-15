@@ -3,7 +3,6 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-
 OrderKind = Literal["new_product", "change"]
 
 OrderState = Literal[

@@ -1,9 +1,7 @@
 import json
 import threading
-
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-
 
 LOCK = threading.Lock()
 
@@ -50,18 +48,17 @@ def record_event(
     }
 
     safe_event["recorded_at"] = (
-        datetime.now(timezone.utc).isoformat()
+        datetime.now(UTC).isoformat()
     )
 
     path = folder / "events.jsonl"
 
-    with LOCK:
-        with path.open("a", encoding="utf-8") as file:
-            file.write(
-                json.dumps(
-                    safe_event,
-                    ensure_ascii=False,
-                ) + "\n"
-            )
+    with LOCK, path.open("a", encoding="utf-8") as file:
+        file.write(
+            json.dumps(
+                safe_event,
+                ensure_ascii=False,
+            ) + "\n"
+        )
 
     return path

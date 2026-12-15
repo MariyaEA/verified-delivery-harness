@@ -1,12 +1,12 @@
 from decimal import Decimal
-from unittest.mock import AsyncMock, call
+from unittest.mock import AsyncMock
 
 import pytest
 
 from verified_delivery_harness.halden_services import (
     HaldenServices,
-    to_minor_units,
     from_minor_units,
+    to_minor_units,
 )
 
 
@@ -95,7 +95,7 @@ async def test_negative_refund_rejected(adapter):
         await adapter.refund(
             "order-1",
             "line-1",
-            Decimal("-10"),
+            Decimal(-10),
             "R1",
             "ticket-1-refund",
         )
@@ -107,7 +107,7 @@ async def test_negative_refund_rejected(adapter):
 async def test_request_approval(adapter):
     await adapter.request_approval(
         "ticket-1",
-        Decimal("412"),
+        Decimal(412),
         "Refund requires approval",
         "ticket-1-approval",
     )
