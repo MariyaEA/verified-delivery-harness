@@ -4,7 +4,7 @@ import os
 import uvicorn
 from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
-
+from verified_delivery_harness.middleware import SimHoursAuthMiddleware
 from verified_delivery_harness.contracts import DescribeResponse
 
 load_dotenv()
@@ -29,10 +29,27 @@ def describe() -> DescribeResponse:
     )
 
 
-app = mcp.streamable_http_app(
+registration_secret = os.getenv(
+    "SIMHOURS_REGISTRATION_SECRET", ""
+)
+
+if not registration_secret:
+    raise RuntimeError(
+        "SIMHOURS_REGISTRATION_SECRET is required"
+    )
+
+mcp_app = mcp.streamable_http_app(
     streamable_http_path="/mcp",
     json_response=True,
     stateless_http=True,
+)
+
+app = SimHoursAuthMiddleware(
+    app=mcp_app,
+    secret=registration_secret,
+    max_age_seconds=int(
+        os.getenv("SIGNATURE_MAX_AGE_SECONDS", "300")
+    ),
 )
 
 
