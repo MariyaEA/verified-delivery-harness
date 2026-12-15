@@ -18,12 +18,21 @@ def database():
     return directory() / "harness.sqlite3"
 
 
+def reserved_order(order_id):
+    return isinstance(order_id, str) and order_id.casefold().startswith(
+        ("check-", "local-order-")
+    )
+
+
 def check_order(db, order):
-    if order["order_id"].startswith(("check-", "local-order-")):
-        return
+    # Check traffic must have been isolated before reaching the live path.
+    if reserved_order(order["order_id"]):
+        raise ValueError("Reserved order ID")
     run = order["run_id"]
     if (
-        not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", run)
+        not isinstance(run, str)
+        or run.casefold().startswith(("check-", "local-run-"))
+        or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", run)
         or Path(f"conversations/{run}-discovery.json").exists()
     ):
         raise ValueError("Invalid or historical run")

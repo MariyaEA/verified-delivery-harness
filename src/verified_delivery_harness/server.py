@@ -17,7 +17,8 @@ from verified_delivery_harness.middleware import SimHoursAuthMiddleware
 from verified_delivery_harness.orchestrator import Orchestrator
 from verified_delivery_harness.storage import Storage
 
-from .attempt import check_order, database
+from .attempt import check_order, database, reserved_order
+from .checks import check_status, is_check, submit_check
 from .runtime import Runtime
 from .traffic import Traffic
 
@@ -74,6 +75,10 @@ async def submit_order(
         "model_gateway": model_gateway,
     }
 
+    if is_check(order):
+        if product_id and storage.original(product=product_id):
+            raise ValueError("Contract check cannot target a deployed product")
+        return submit_check(order)
     check_order(storage, order)
     result = orchestrator.submit_order(order)
     if (
@@ -88,6 +93,8 @@ async def submit_order(
 def order_status(order_id: str) -> OrderStatusResponse:
     """Return the current state of an order."""
 
+    if reserved_order(order_id):
+        return check_status(order_id)
     return orchestrator.order_status(order_id)
 
 

@@ -7,7 +7,7 @@ from verified_delivery_harness.pipeline import Pipeline
 from verified_delivery_harness.worker import Worker
 from verified_delivery_harness.world_client import WorldClient
 
-from .attempt import check_order, directory
+from .attempt import check_order, directory, reserved_order
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ class Runtime:
             return
 
         # Ignore previous synthetic contract checks.
-        if order_id.startswith(("check-", "local-order-")):
+        if reserved_order(order_id):
             return
 
         task = asyncio.create_task(self.worker.process_order(order_id))
@@ -38,7 +38,7 @@ class Runtime:
 
     async def process_order(self, order):
         order_id = order["order_id"]
-        if order_id.startswith(("check-", "local-order-")):
+        if reserved_order(order_id):
             return
         check_order(self.storage, order)
         original = self.storage.original()

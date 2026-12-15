@@ -21,6 +21,7 @@ from verified_delivery_harness.server import (
 from verified_delivery_harness.world_client import WorldClient
 
 from .attempt import budget
+from .checks import is_check, run_category
 from .diagnostics import warn
 from .repository import source_digest
 
@@ -76,11 +77,22 @@ async def dispatch(item: dict) -> dict:
     if tool_name not in FACTORY_TOOLS:
         raise ValueError("Unknown Factory tool")
 
-    if tool_name == "submit_order" and item.get(
-        "run_id", arguments.get("run_id")
-    ) != arguments.get("run_id"):
-        raise ValueError("Wrong run")
-    if tool_name == "submit_order" and "world" in arguments:
+    if tool_name == "submit_order":
+        envelope = item.get("run_id")
+        argument = arguments.get("run_id")
+        matches = isinstance(envelope, str) and bool(envelope) and envelope == argument
+        check = is_check(arguments)
+        # Classifications and equality only. Never include IDs or tool inputs.
+        if check or not matches:
+            logger.warning(
+                "submit_order envelope=%s argument=%s equal=%s check=%s",
+                run_category(envelope),
+                run_category(argument),
+                matches,
+                check,
+            )
+        if not matches and not check:
+            raise ValueError("Wrong run")
         arguments["world"] = WorldConfig.model_validate(arguments["world"])
 
     handler = FACTORY_TOOLS[tool_name]
