@@ -125,7 +125,7 @@ class HaldenServices:
             raise ValueError("Invalid ticket status")
 
         return await self.write(
-            "helpdesk_set_ticket_status",
+            "helpdesk_set_status",
             {
                 "ticket_id": ticket_id,
                 "status": status,
@@ -163,7 +163,7 @@ class HaldenServices:
             )
 
         return await self.write(
-            "payments_refund_line",
+            "payments_refund",
             {
                 "order_id": order_id,
                 "line_id": line_id,
@@ -190,7 +190,7 @@ class HaldenServices:
             )
 
         return await self.write(
-            "payments_credit_line",
+            "payments_credit",
             {
                 "order_id": order_id,
                 "line_id": line_id,

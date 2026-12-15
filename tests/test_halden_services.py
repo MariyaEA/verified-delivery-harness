@@ -62,7 +62,7 @@ async def test_refund_amount(adapter):
 
     call = adapter.services.execute.call_args
 
-    assert call.args[0] == "payments_refund_line"
+    assert call.args[0] == "payments_refund"
     assert call.args[1]["amount"] == 17200
     assert call.args[1]["line_id"] == "line-1"
     assert call.kwargs["mutation"] is True

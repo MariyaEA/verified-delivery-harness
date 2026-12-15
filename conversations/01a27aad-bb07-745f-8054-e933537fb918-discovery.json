@@ -1,0 +1,192 @@
+[
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "order_id": "halden-order-1",
+    "persona_id": "rosa",
+    "question": "How do you measure success for the returns desk?",
+    "success": true,
+    "response": {
+      "ok": true,
+      "data": {
+        "persona_id": "rosa",
+        "reply": "We measure success by how many routine tickets close without my team touching them: at least 70% of routine tickets closed without a person, and zero refunds that break the policy."
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "order_id": "halden-order-1",
+    "persona_id": "rosa",
+    "question": "Which tickets must be handed to a person rather than handled automatically?",
+    "success": true,
+    "response": {
+      "ok": true,
+      "data": {
+        "persona_id": "rosa",
+        "reply": "R11 Hand to a person. An injury or safety incident; a legal threat; an open payment dispute; more than 3 returns by the same customer in the last 90 days. Those tickets come to my team: pass them to a person and make no refund decision."
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "persona_id": "tomas",
+    "question": "How should we calculate refunds, shipping fees, partial refunds and missing-part deductions?",
+    "success": false,
+    "error_type": "ExceptionGroup"
+  },
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "order_id": "halden-order-1",
+    "persona_id": "tomas",
+    "question": "Which refunds or credits require approval, and what should happen when approval is rejected?",
+    "success": true,
+    "response": {
+      "ok": true,
+      "data": {
+        "persona_id": "tomas",
+        "reply": "R10 Approval. Any single refund or credit above $250 waits for approval in #refund-approvals. $250 exactly does not."
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "persona_id": "tomas",
+    "question": "How should gift refunds, kit parts and previously refunded amounts be handled?",
+    "success": false,
+    "error_type": "ExceptionGroup"
+  },
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "order_id": "halden-order-1",
+    "persona_id": "ivy",
+    "question": "Explain the return windows, final-sale exceptions and defective-item replacement rules.",
+    "success": true,
+    "response": {
+      "ok": true,
+      "data": {
+        "persona_id": "ivy",
+        "reply": "R3 Defects. An item defective in normal use is covered for 1 year from delivery, worn or not. Offer a replacement first; if it is out of stock or declined, refund the item in full."
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "order_id": "halden-order-1",
+    "persona_id": "ivy",
+    "question": "How should we handle wrong items, damaged arrivals, exchanges and unidentified orders?",
+    "success": true,
+    "response": {
+      "ok": true,
+      "data": {
+        "persona_id": "ivy",
+        "reply": "R3 Defects. An item defective in normal use is covered for 1 year from delivery, worn or not. Offer a replacement first; if it is out of stock or declined, refund the item in full."
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "order_id": "halden-order-1",
+    "persona_id": "ivy",
+    "question": "What should customer replies contain, and which ticket status should we use for each outcome?",
+    "success": true,
+    "response": {
+      "ok": true,
+      "data": {
+        "persona_id": "ivy",
+        "reply": "Replies are plain and short, name the clause, and sign \"Halden Trail Support\"."
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "order_id": "halden-order-1",
+    "persona_id": "sam",
+    "question": "Which service errors should we retry, and how should we prevent duplicate financial operations?",
+    "success": true,
+    "response": {
+      "ok": true,
+      "data": {
+        "persona_id": "sam",
+        "reply": "The help desk sometimes returns 503 (service_unavailable), so retry: wait a moment and repeat the same call with the same idempotency key."
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "order_id": "halden-order-1",
+    "persona_id": "sam",
+    "question": "How should we handle approval webhooks, repeated tickets and test mode?",
+    "success": true,
+    "response": {
+      "ok": true,
+      "data": {
+        "persona_id": "sam",
+        "reply": "Test mode only: every payment call goes to the test payment system, never live money."
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "order_id": "halden-order-1",
+    "persona_id": "sam",
+    "question": "Which sample ticket IDs and order IDs can we use to test against the practice services?",
+    "success": true,
+    "response": {
+      "ok": true,
+      "data": {
+        "persona_id": "sam",
+        "reply": "Test mode only: every payment call goes to the test payment system, never live money."
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "order_id": "halden-order-1",
+    "persona_id": "tomas",
+    "question": "How should we calculate refunds, shipping fees, partial refunds and missing-part deductions?",
+    "success": true,
+    "response": {
+      "ok": true,
+      "data": {
+        "persona_id": "tomas",
+        "reply": "R5 Shipping. When the return is Halden Trail's error (wrong item, damaged on arrival, defective), the label is free and the original shipping fee is refunded. Otherwise the shipping fee is not refunded and an $8 label fee is deducted once per return."
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  {
+    "run_id": "01a27aad-bb07-745f-8054-e933537fb918",
+    "order_id": "halden-order-1",
+    "persona_id": "tomas",
+    "question": "How should gift refunds, kit parts and previously refunded amounts be handled?",
+    "success": true,
+    "response": {
+      "ok": true,
+      "data": {
+        "persona_id": "tomas",
+        "reply": "R6 Cap. A refund or credit never exceeds what was paid for the returned items, less anything already refunded on them."
+      },
+      "error": null,
+      "grade": null
+    }
+  }
+]
