@@ -1,7 +1,6 @@
 import json
 import threading
 from datetime import UTC, datetime
-from pathlib import Path
 
 LOCK = threading.Lock()
 
@@ -38,18 +37,14 @@ def record_event(
     }:
         raise ValueError("Invalid evidence category")
 
-    folder = Path(category)
+    from .attempt import directory
+
+    folder = directory() / category
     folder.mkdir(exist_ok=True)
 
-    safe_event = {
-        key: value
-        for key, value in event.items()
-        if key in ALLOWED_FIELDS
-    }
+    safe_event = {key: value for key, value in event.items() if key in ALLOWED_FIELDS}
 
-    safe_event["recorded_at"] = (
-        datetime.now(UTC).isoformat()
-    )
+    safe_event["recorded_at"] = datetime.now(UTC).isoformat()
 
     path = folder / "events.jsonl"
 
@@ -58,7 +53,8 @@ def record_event(
             json.dumps(
                 safe_event,
                 ensure_ascii=False,
-            ) + "\n"
+            )
+            + "\n"
         )
 
     return path

@@ -1,10 +1,14 @@
+import asyncio
 import json
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from typing import Any
 
 import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+
+from .diagnostics import stage
 
 
 class WorldToolError(Exception):
@@ -21,6 +25,7 @@ class WorldClient:
         self.mcp_url = mcp_url
         self.token = token
         self.timeout = timeout
+        self._binding = ContextVar("world_session", default=None)
 
     @asynccontextmanager
     async def session(self):
@@ -45,24 +50,39 @@ class WorldClient:
                 write_stream,
                 read_timeout_seconds=self.timeout,
             ) as session:
-                await session.initialize()
+                with stage("initialize"):
+                    await session.initialize()
                 yield session
 
     @asynccontextmanager
     async def batch(self):
-        # A client belongs to one delivery task. Keep MCP context entry and
-        # exit in that task, including when a delivery is cancelled.
+        # Keep ordinary application failures out of the SDK's task groups.
+        # Cancellation must still propagate through their cancel scopes.
+        failure = None
         async with self.session() as session:
-            self.bound = session
+            token = self._binding.set((asyncio.current_task(), session))
             try:
                 yield
+            except Exception as exc:  # noqa: BLE001 - rethrow after SDK teardown
+                failure = exc
             finally:
-                self.bound = None
+                self._binding.reset(token)
+        if failure is not None:
+            raise failure
+
+    @asynccontextmanager
+    async def connection(self):
+        bound = self._binding.get()
+        if bound and bound[0] is asyncio.current_task():
+            yield bound[1]
+        else:
+            async with self.session() as session:
+                yield session
 
     async def list_tools(self) -> list[dict[str, Any]]:
         tools = []
 
-        async with self.session() as session:
+        async with self.connection() as session:
             result = await session.list_tools()
 
             tools.extend(tool.model_dump(by_alias=True) for tool in result.tools)
@@ -84,13 +104,7 @@ class WorldClient:
         arguments: dict[str, Any] | None = None,
     ) -> Any:
 
-        if session := getattr(self, "bound", None):
-            return self.parse_result(
-                await session.call_tool(
-                    name, arguments=arguments or {}, read_timeout_seconds=self.timeout
-                )
-            )
-        async with self.session() as session:
+        async with self.connection() as session:
             result = await session.call_tool(
                 name,
                 arguments=arguments or {},

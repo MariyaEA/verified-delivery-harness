@@ -1,7 +1,9 @@
+import asyncio
+import hashlib
 import json
+import os
 import re
 import time
-from pathlib import Path
 
 from verified_delivery_harness.deployment import (
     DeploymentManager,
@@ -12,10 +14,13 @@ from verified_delivery_harness.repository import (
     RepositoryManager,
 )
 
+from .attempt import directory
+from .discovery import QUESTIONS
 from .repository import source_digest
 from .services import unwrap_response
 
 RUNTIME_DIGEST = source_digest()
+BASE_POLICY_SHA = "4444b02b54e282524c8d3107ffdbc2f22324ee0533e998aafdac3568d3b56594"
 
 
 def validate_change(request, page):
@@ -47,27 +52,30 @@ class Pipeline:
         started = time.perf_counter()
 
         discovery = Discovery(order)
-        policy = unwrap_response(
-            await discovery.client.call_tool("policy_read", {"page_id": "returns"})
-        )["page"]["text"]
+        page = await discovery.client.call_tool("policy_read", {"page_id": "returns"})
+        policy = unwrap_response(page)["page"]["text"]
+        folder = directory() / "discovery"
+        folder.mkdir(parents=True, exist_ok=True)
         if order["kind"] == "change":
             validate_change(order["request_text"], policy)
             if not self.deployment.active_release(product_id):
                 raise ValueError("Base release missing")
+            (folder / "updated_policy.json").write_text(json.dumps(page))
         else:
-            recorded = json.loads(
-                Path("data/discovery/returns_policy.json").read_text()
-            )
-            interviews = json.loads(
-                Path(f"conversations/{run_id}-discovery.json").read_text()
-            )
-            if policy != unwrap_response(recorded)["page"]["text"] or not {
-                "rosa",
-                "ivy",
-                "sam",
-                "tomas",
-            } <= {x["persona_id"] for x in interviews if x.get("success")}:
-                raise ValueError("Discovery mismatch")
+            # Validate the new page against the source of the implemented mold.
+            if hashlib.sha256(policy.encode()).hexdigest() != BASE_POLICY_SHA:
+                raise ValueError("Base policy needs review")
+            (folder / "returns_policy.json").write_text(json.dumps(page))
+            for person, question in QUESTIONS.items():
+                saved = folder / (person + ".json")
+                if saved.exists():
+                    continue
+                answer = await discovery.ask_person(person, question)
+                if answer.get("ok") is not True or not answer["data"].get("reply"):
+                    raise ValueError("Interview unavailable")
+                saved.write_text(
+                    json.dumps({"question": question, "reply": answer["data"]["reply"]})
+                )
 
         if order["kind"] == "change":
             version = "2.0.0"
@@ -84,7 +92,7 @@ class Pipeline:
 
         path = await self.repositories.prepare(product_id)
 
-        self.repositories.copy_application(path)
+        await asyncio.to_thread(self.repositories.copy_application, path)
 
         (path / "VERSION").write_text(version + "\n")
 
@@ -98,6 +106,8 @@ class Pipeline:
 
         (path / "VERIFICATION.txt").write_text(verification + "\n")
 
+        if order["kind"] == "new_product" and os.getenv("HALDEN_CREATE_REPO") == "1":
+            await self.repositories.provision(product_id)
         release = await self.repositories.publish(
             path=path,
             product_id=product_id,
@@ -117,6 +127,13 @@ class Pipeline:
             or source_digest() != RUNTIME_DIGEST
         ):
             raise ValueError("Runtime source mismatch")
+        if order["kind"] == "change":
+            with self.storage.connection() as c:
+                beat = c.execute(
+                    "SELECT seen,digest FROM heartbeat WHERE id=1"
+                ).fetchone()
+                if not beat or time.time() - beat[0] > 30 or beat[1] != RUNTIME_DIGEST:
+                    raise RuntimeError("Live Relay unavailable")
         self.deployment.activate(
             release,
             activated_at=order["virtual_now"],
@@ -133,12 +150,6 @@ class Pipeline:
         if order["kind"] == "change":
             if self.deployment.active_release(product_id) != release:
                 raise RuntimeError("Release not active")
-            with self.storage.connection() as c:
-                beat = c.execute(
-                    "SELECT seen,digest FROM heartbeat WHERE id=1"
-                ).fetchone()
-                if not beat or time.time() - beat[0] > 30 or beat[1] != RUNTIME_DIGEST:
-                    raise RuntimeError("Live Relay unavailable")
             result = await discovery.client.call_tool(
                 "report_change_live",
                 {

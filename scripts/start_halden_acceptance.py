@@ -7,10 +7,11 @@ import os
 import time
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 from jsonschema import validate
-from monitor_halden import ORDER, connect, current, selected
+from monitor_halden import connect, current, selected
+
+from verified_delivery_harness.attempt import database, directory
 from verified_delivery_harness.discovery import Discovery
 from verified_delivery_harness.halden_services import HaldenServices
 from verified_delivery_harness.repository import RepositoryManager, source_digest
@@ -26,6 +27,7 @@ def require(value, reason):
 async def main(confirm):
     with closing(connect()) as db:
         row, order = selected(db)
+        order_id = row["order_id"]
         require(
             row["stage"] == "awaiting_world_notification"
             and row["state"] == "deploying",
@@ -108,9 +110,9 @@ async def main(confirm):
         require(
             {
                 x["name"]
-                for x in json.loads(Path("data/world-schemas/latest.json").read_text())[
-                    "app_tools"
-                ]
+                for x in json.loads(
+                    directory().joinpath("world-schemas/latest.json").read_text()
+                )["app_tools"]
             }
             <= app.services.tools.keys(),
             "Missing World tools",
@@ -123,7 +125,9 @@ async def main(confirm):
                 await client.call_tool("policy_read", {"page_id": "returns"})
             )
             == unwrap_response(
-                json.loads(Path("data/discovery/returns_policy.json").read_text())
+                json.loads(
+                    directory().joinpath("discovery/returns_policy.json").read_text()
+                )
             ),
             "Policy changed",
         )
@@ -133,7 +137,7 @@ async def main(confirm):
             if t["name"] == "mark_build_complete"
         )
         args = {
-            "order_id": ORDER,
+            "order_id": order_id,
             "release": {
                 k: release[k]
                 for k in ("product_id", "version", "repo_url", "commit_sha")
@@ -169,26 +173,26 @@ async def main(confirm):
             "Relay heartbeat missing or stale",
         )
         require(
-            not Path("data/acceptance-response.json").exists(),
+            not directory().joinpath("acceptance-response.json").exists(),
             "An acceptance response already exists",
         )
         require(
             expiry > datetime.now(UTC) + timedelta(minutes=25),
             "Insufficient time after checks",
         )
-        print("Preflight passed", ORDER, product, sha)
+        print("Preflight passed", order_id, product, sha)
         if not confirm:
             return
         result = await client.call_tool("mark_build_complete", args)
-        output = Path("data/acceptance-response.json")
+        output = directory().joinpath("acceptance-response.json")
         with os.fdopen(
             os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
         ) as f:
             json.dump(result, f)
         require(result.get("ok") is True, "World did not confirm acceptance")
-        Storage(
-            str(Path(os.getenv("DATABASE_PATH", "data/harness.sqlite3")))
-        ).update_order(ORDER, "live", "serving", release=release)
+        Storage(str(database())).update_order(
+            order_id, "live", "serving", release=release
+        )
         print("World confirmed acceptance")
 
 
@@ -197,5 +201,5 @@ if __name__ == "__main__":
     parser.add_argument("--confirm", action="store_true")
     try:
         asyncio.run(main(parser.parse_args().confirm))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - never render service payloads
         raise SystemExit("Acceptance check failed " + type(exc).__name__) from None

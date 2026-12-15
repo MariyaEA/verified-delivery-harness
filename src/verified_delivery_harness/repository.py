@@ -103,6 +103,28 @@ class RepositoryManager:
         )
         return policy + "\n" + integration
 
+    async def provision(self, product_id):
+        repo = f"{self.owner}/{self.product_name(product_id)}"
+        try:
+            await self.run("gh", "repo", "view", repo, "--json", "name")
+        except RuntimeError:
+            await self.run("gh", "repo", "create", repo, "--public")
+            for title in (
+                "Verify policy and repeat-safe financial execution",
+                "Verify Relay recovery and policy changeover",
+            ):
+                await self.run(
+                    "gh",
+                    "issue",
+                    "create",
+                    "-R",
+                    repo,
+                    "--title",
+                    title,
+                    "--body",
+                    "Track implementation and verification in the product release.",
+                )
+
     async def publish(
         self,
         path,

@@ -1,6 +1,7 @@
 """Durable, single-listener Halden traffic processor."""
 
 import asyncio
+import hashlib
 import json
 import re
 from contextlib import asynccontextmanager
@@ -10,11 +11,13 @@ from zoneinfo import ZoneInfo
 
 from .approvals import ApprovalStore
 from .deployment import DeploymentManager
+from .diagnostics import stage, warn
 from .halden import ReturnRequest, evaluate_return
 from .halden_services import HaldenServices
 from .halden_services import from_minor_units as dollars
 from .halden_services import to_minor_units as cents
 from .interpreter import Interpreter
+from .jobs import DurableJobs
 from .mold import BASE_POLICY, HOLIDAY_POLICY
 from .services import ServiceResponseError, idempotency_key, unwrap_response
 
@@ -66,7 +69,33 @@ def response(raw, field=None):
         in ("failed", "error", "refused", "declined", "out_of_stock")
     ):
         raise ServiceResponseError("invalid_result")
-    return obj.get(field, obj) if field else obj
+    value = obj.get(field, obj) if field else obj
+    if not isinstance(value, dict) or not value:
+        raise ValueError("Invalid World object")
+    return value
+
+
+def history_count(history):
+    total = count(history["count"])
+    entries = history.get("returns")
+    if entries is not None and (not isinstance(entries, list) or len(entries) > total):
+        raise ValueError("Invalid history")
+    return total
+
+
+def kit_parts(line):
+    parts = line.get("kit_parts")
+    if parts is None:
+        parts = line.get("parts")
+    if parts is None and line.get("is_kit") is False:
+        return []
+    if parts is None:
+        return None
+    if not isinstance(parts, list) or any(not isinstance(x, dict) for x in parts):
+        raise TypeError("Unknown kit composition")
+    if not parts and line.get("is_kit") is True:
+        return None
+    return parts
 
 
 def match_lines(lines, description):
@@ -78,9 +107,12 @@ def match_lines(lines, description):
 
     matches_found = []
     for line in lines:
-        parts = line.get("kit_parts", line.get("parts"))
-        if not isinstance(parts, list):
-            raise TypeError("Unknown kit composition")
+        parts = kit_parts(line)
+        if parts is None:
+            # Unknown composition cannot safely authorize a whole-kit refund.
+            if matches(line) or len(lines) == 1:
+                return []
+            continue
         if matches(line) or (len(lines) == 1 and not description and not parts):
             matches_found.append((line, None))
         for part in parts:
@@ -224,9 +256,14 @@ def financial(ticket, order, line, customer, request, policy, sku=None):
     return plan
 
 
-async def interpret_ticket(service, model, payload, now, deployment, product):
+async def interpret_ticket(
+    service, model, payload, now, deployment, product, version=None
+):
     ticket = identifier(payload["ticket_id"])
-    t = response(await service.get_ticket(ticket), "ticket")
+    with stage("ticket", "helpdesk_get_ticket"):
+        t = response(await service.get_ticket(ticket), "ticket")
+        if not isinstance(t.get("text"), str) or not t["text"].strip():
+            raise ValueError("Invalid ticket text")
     if (
         t.get("ticket_id", ticket) != ticket
         or t.get("merged_into")
@@ -235,7 +272,13 @@ async def interpret_ticket(service, model, payload, now, deployment, product):
         raise ValueError("Ticket unavailable")
     opened = t.get("opened_at") or t.get("created_at") or now
     release = deployment.release_for_ticket(product, opened)
-    policy = POLICIES[release["version"]]
+    # The receipt version is an upper bound, even if activation occurs
+    # during a slow read or between attempts. Older opening dates still win.
+    if release is None:
+        raise ValueError("No applicable release")
+    policy = (
+        BASE_POLICY if version == BASE_POLICY.version else POLICIES[release["version"]]
+    )
     text = t["text"]
     customer = identifier(t["customer"])
 
@@ -248,7 +291,8 @@ async def interpret_ticket(service, model, payload, now, deployment, product):
         re.IGNORECASE,
     ):
         return simple(ticket, *HANDOFF)
-    facts = await model.interpret({"text": text})
+    with stage("gemini"):
+        facts = await model.interpret({"text": text})
     if facts.safety_incident or facts.legal_threat or facts.payment_dispute:
         return simple(ticket, *HANDOFF)
     if None in (facts.safety_incident, facts.legal_threat, facts.payment_dispute):
@@ -271,102 +315,113 @@ async def interpret_ticket(service, model, payload, now, deployment, product):
         return ask("Please confirm your order number.")
     if not oid or t.get("order_id") and t["order_id"] != oid:
         return ask("Please send your order number or matching email.")
-    order = response(await service.get_order(identifier(oid)), "order")
+    with stage("order", "payments_get_order"):
+        order = response(await service.get_order(identifier(oid)), "order")
     if (
         order.get("order_id", oid) != oid
         or order["customer"] != customer
-        or (email and email[0].casefold() != order["email"].casefold())
+        or (
+            email
+            and (
+                not isinstance(order.get("email"), str)
+                or email[0].casefold() != order["email"].casefold()
+            )
+        )
     ):
         return ask("Please confirm your order number and matching email.")
-    history = response(await service.customer_returns(customer, 90))
-    if flag(order["dispute_open"]) or count(history["count"]) > 3:
+    if flag(order["dispute_open"]):
         return simple(ticket, *HANDOFF)
-    lines = order["lines"]
-    if len({identifier(x["line_id"]) for x in lines}) != len(lines):
-        raise ValueError("Duplicate lines")
-    (shipping,) = [x for x in lines if x["line_id"] == "SHIP"]
-    items = [x for x in lines if x != shipping]
-    if (
-        facts.item_description
-        and facts.item_description.casefold() not in text.casefold()
-    ):
-        return ask("Please confirm the item name or SKU.", "R1, R12")
-    matches = match_lines(items, facts.item_description)
-    if len(matches) != 1:
-        return ask("Please confirm the item name or SKU.", "R1, R12")
-    line, part = matches[0]
-    remaining = balance(line)
-    gift = flag(order["gift"])
-    if facts.gift and not gift:
-        return simple(ticket, "with_person", "We need to verify the gift.", "R8")
-    if part and (line["refunded"] or line["credited"]):
-        return simple(
-            ticket, "with_person", "We need to verify previous kit returns.", "R6, R12"
-        )
-    if None in (facts.defective, facts.wrong_item, facts.damaged_on_arrival):
-        return ask("Please confirm the reason for the return.", "R3, R5")
-    if facts.defective and facts.normal_use is not True:
-        return ask("Did the defect occur during normal use?", "R3")
-    if (
-        not facts.defective
-        and not flag(line["final_sale"])
-        and None in (facts.unused, facts.original_condition)
-    ):
-        return ask("Is the item unused and in original condition?", "R1, R2")
-    if facts.missing_parts is None and not part:
-        return ask("Are all original parts included?", "R7")
-    paid = dollars(line["paid"])
-    parts = line.get("kit_parts", line.get("parts"))
-    request = ReturnRequest(
-        delivery_date=date.fromisoformat(order["delivered_on"]),
-        opened_date=local_date(opened),
-        identified=True,
-        item_paid=paid,
-        already_refunded=paid - remaining,
-        shipping_paid=balance(shipping),
-        gift=gift,
-        final_sale=flag(line["final_sale"]),
-        requested_action=facts.requested_action,
-        replacement_available=True,
-        kit_part_price=dollars(count(part["list_price"])) if part else None,
-        kit_total_list_price=sum(dollars(count(p["list_price"])) for p in parts)
-        if part
-        else None,
-        **{
-            k: getattr(facts, k) is True
-            for k in (
-                "unused",
-                "original_condition",
-                "defective",
-                "wrong_item",
-                "damaged_on_arrival",
-                "missing_parts",
-                "replacement_declined",
+    with stage("history", "helpdesk_customer_returns"):
+        recent = history_count(response(await service.customer_returns(customer, 90)))
+    if recent > 3:
+        return simple(ticket, *HANDOFF)
+    with stage("policy", "payments_get_order"):
+        lines = order["lines"]
+        if len({identifier(x["line_id"]) for x in lines}) != len(lines):
+            raise ValueError("Duplicate lines")
+        shipping_lines = [x for x in lines if x["line_id"] == "SHIP"]
+        if len(shipping_lines) != 1:
+            raise ValueError("Missing shipping line")
+        shipping = shipping_lines[0]
+        items = [x for x in lines if x != shipping]
+        if (
+            facts.item_description
+            and facts.item_description.casefold() not in text.casefold()
+        ):
+            return ask("Please confirm the item name or SKU.", "R1, R12")
+        matches = match_lines(items, facts.item_description)
+        if len(matches) != 1:
+            return ask("Please confirm the item name or SKU.", "R1, R12")
+        line, part = matches[0]
+        remaining = balance(line)
+        gift = flag(order["gift"])
+        if facts.gift and not gift:
+            return simple(ticket, "with_person", "We need to verify the gift.", "R8")
+        if part and (line["refunded"] or line["credited"]):
+            return simple(
+                ticket,
+                "with_person",
+                "We need to verify previous kit returns.",
+                "R6, R12",
             )
-        },
-    )
-    sku = facts.exchange_sku
-    if (
-        not sku
-        or sku not in text
-        or not any(x.get("sku") == sku for x in items if x != line)
-    ):
-        sku = None
-    return financial(ticket, oid, line["line_id"], customer, request, policy, sku)
+        if None in (facts.defective, facts.wrong_item, facts.damaged_on_arrival):
+            return ask("Please confirm the reason for the return.", "R3, R5")
+        if facts.defective and facts.normal_use is not True:
+            return ask("Did the defect occur during normal use?", "R3")
+        if (
+            not facts.defective
+            and not flag(line["final_sale"])
+            and None in (facts.unused, facts.original_condition)
+        ):
+            return ask("Is the item unused and in original condition?", "R1, R2")
+        if facts.missing_parts is None and not part:
+            return ask("Are all original parts included?", "R7")
+        paid = dollars(line["paid"])
+        parts = kit_parts(line)
+        request = ReturnRequest(
+            delivery_date=date.fromisoformat(order["delivered_on"]),
+            opened_date=local_date(opened),
+            identified=True,
+            item_paid=paid,
+            already_refunded=paid - remaining,
+            shipping_paid=balance(shipping),
+            gift=gift,
+            final_sale=flag(line["final_sale"]),
+            requested_action=facts.requested_action,
+            replacement_available=True,
+            kit_part_price=dollars(count(part["list_price"])) if part else None,
+            kit_total_list_price=sum(dollars(count(p["list_price"])) for p in parts)
+            if part
+            else None,
+            **{
+                k: getattr(facts, k) is True
+                for k in (
+                    "unused",
+                    "original_condition",
+                    "defective",
+                    "wrong_item",
+                    "damaged_on_arrival",
+                    "missing_parts",
+                    "replacement_declined",
+                )
+            },
+        )
+        sku = facts.exchange_sku
+        if (
+            not sku
+            or sku not in text
+            or not any(x.get("sku") == sku for x in items if x != line)
+        ):
+            sku = None
+        return financial(ticket, oid, line["line_id"], customer, request, policy, sku)
 
 
-@asynccontextmanager
-async def application(product, world):
-    service = HaldenServices(product, world)
-    await service.initialize()
-    async with service.client.batch():
-        yield service
-
-
-class Traffic:
-    def __init__(self, db, connect=application, model=Interpreter):
+class Traffic(DurableJobs):
+    def __init__(self, db, connect=None, model=Interpreter):
         self.db = db
-        self.connect = connect
+        self.connect = connect or self.application
+        self.catalogs = {}
+        self.catalog_lock = asyncio.Lock()
         self.model = model
         self.deployment = DeploymentManager(db)
         self.approvals = ApprovalStore(db)
@@ -381,25 +436,48 @@ class Traffic:
             CREATE TABLE IF NOT EXISTS effects(key TEXT PRIMARY KEY, args TEXT, result TEXT);
             """)
 
+        self.migrate()
+
+    @asynccontextmanager
+    async def application(self, product, world):
+        service = HaldenServices(product, world)
+        key = (
+            product,
+            world["mcp_url"],
+            hashlib.sha256(world["app_token"].encode()).digest(),
+        )
+        with stage("session_total"):
+            async with service.client.batch():
+                async with self.catalog_lock:
+                    if key not in self.catalogs:
+                        with stage("discovery"):
+                            await service.initialize()
+                        self.catalogs[key] = service.services.tools
+                    service.services.tools = self.catalogs[key]
+                yield service
+
     def enqueue(self, product, rid, kind, now, payload):
         with self.db.connection() as c:
             c.execute(
-                "INSERT OR IGNORE INTO inbox(product,rid,body) VALUES(?,?,?)",
-                (product, rid, json.dumps([kind, now, payload])),
+                """INSERT OR IGNORE INTO inbox(product,rid,body,version)
+                VALUES(?,?,?,(SELECT version FROM active_releases WHERE product_id=?))""",
+                (product, rid, json.dumps([kind, now, payload]), product),
             )
         key = (product, rid)
         if key not in self.tasks:
             task = asyncio.create_task(self.run(*key))
             self.tasks[key] = task
-            task.add_done_callback(lambda _: self.tasks.pop(key, None))
-        return self.tasks[key]
 
-    def recover(self):
-        with self.db.connection() as c:
-            for p, r, b in c.execute(
-                "SELECT product,rid,body FROM inbox WHERE done=0"
-            ).fetchall():
-                self.enqueue(p, r, *json.loads(b))
+            def finished(completed):
+                self.tasks.pop(key, None)
+                if (
+                    not completed.cancelled()
+                    and (error := completed.exception()) is not None
+                ):
+                    warn("job", error)
+
+            task.add_done_callback(finished)
+        return self.tasks[key]
 
     def save(self, p, r, v, status, summary):
         self.db.save_delivery(
@@ -415,7 +493,7 @@ class Traffic:
         return self.db.get_delivery(p, r)
 
     async def deliver(
-        self, product_id, request_id, kind, virtual_now, payload, timeout=8
+        self, product_id, request_id, kind, virtual_now, payload, timeout=110
     ):
         p, r = product_id, request_id
         prior = self.db.get_delivery(p, r)
@@ -432,47 +510,7 @@ class Traffic:
                 p, r, active["version"], "deferred", "Queued for processing"
             )
 
-    async def run(self, p, r):
-        v = ""
-        async with self.limit:
-            for attempt in range(3):
-                try:
-                    with self.db.connection() as c:
-                        body, done = c.execute(
-                            "SELECT body,done FROM inbox WHERE product=? AND rid=?",
-                            (p, r),
-                        ).fetchone()
-                        if done:
-                            return self.db.get_delivery(p, r)
-                        kind, now, data = json.loads(body)
-                        row = c.execute(
-                            "SELECT request_json FROM orders WHERE product_id=? AND kind='new_product' AND order_id='halden-order-1'",
-                            (p,),
-                        ).fetchone()
-                    world = json.loads(row[0])["world"]
-                    v = self.deployment.active_release(p)["version"]
-                    async with asyncio.timeout(60):
-                        status, summary = await self.process(p, world, kind, now, data)
-                    result = self.save(p, r, v, status, summary)
-                    with self.db.connection() as c:
-                        c.execute(
-                            "UPDATE inbox SET done=1,failure=NULL WHERE product=? AND rid=?",
-                            (p, r),
-                        )
-                    return result
-                except Exception as exc:  # noqa: BLE001 - isolate individual jobs and redact errors
-                    with self.db.connection() as c:
-                        c.execute(
-                            "UPDATE inbox SET failure=? WHERE product=? AND rid=?",
-                            (type(exc).__name__, p, r),
-                        )
-                    if attempt < 2:
-                        await asyncio.sleep(2**attempt)
-            return self.save(
-                p, r, v, "deferred", "Processing incomplete. Review required."
-            )
-
-    async def process(self, p, world, kind, now, data):
+    async def process(self, p, world, kind, now, data, version=None):
         if kind == "refund.settled":
             return "handled", "Settlement recorded"
         approval = None
@@ -499,7 +537,7 @@ class Traffic:
             if not row:
                 model = self.model()
                 plan = await interpret_ticket(
-                    service, model, data, now, self.deployment, p
+                    service, model, data, now, self.deployment, p, version
                 )
                 with self.db.connection() as c:
                     if isinstance(getattr(model, "usage", None), dict):
@@ -533,7 +571,10 @@ class Traffic:
         if result:
             return json.loads(result)
         try:
-            value = response(await service.write(name, args, operation))
+            with stage(
+                "financial" if name.startswith("payments_") else "mutation", name
+            ):
+                value = response(await service.write(name, args, operation))
             if name.startswith("payments_"):
                 if value.get("status") not in (
                     None,
@@ -646,7 +687,7 @@ class Traffic:
                 order["customer"] != plan["customer"]
                 or order.get("order_id", plan["order_id"]) != plan["order_id"]
                 or flag(order["dispute_open"])
-                or count(history["count"]) > 3
+                or history_count(history) > 3
             ):
                 result = await self.execute(
                     service, p, simple(ticket, *HANDOFF), "escalated"

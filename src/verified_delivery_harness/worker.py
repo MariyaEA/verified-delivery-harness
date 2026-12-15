@@ -1,9 +1,8 @@
 import json
-import logging
 
 from verified_delivery_harness.storage import Storage
 
-logger = logging.getLogger(__name__)
+from .diagnostics import warn
 
 
 class Worker:
@@ -49,12 +48,7 @@ class Worker:
             return True
 
         except Exception as exc:  # noqa: BLE001 - isolate individual jobs and redact errors
-            logger.error(
-                "Order %s failed: %s",
-                order_id,
-                type(exc).__name__,
-            )
-
+            warn("build", exc)
             self.storage.update_order(
                 order_id,
                 state="failed",

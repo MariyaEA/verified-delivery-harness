@@ -2,31 +2,27 @@
 
 import asyncio
 import json
-import os
 import sqlite3
 import time
-from pathlib import Path
 from contextlib import closing
 
 from dotenv import load_dotenv
-from verified_delivery_harness.discovery import Discovery
 
-ORDER = "halden-order-1"
-RUN = "01a27aad-bb07-745f-8054-e933537fb918"
+from verified_delivery_harness.attempt import database
+from verified_delivery_harness.discovery import Discovery
 
 
 def selected(db):
-    row = db.execute(
-        "SELECT * FROM orders WHERE order_id=? AND run_id=?", (ORDER, RUN)
-    ).fetchone()
-    if not row:
-        raise SystemExit("Existing order not found")
-    return row, json.loads(row["request_json"])
+    rows = db.execute("""SELECT * FROM orders WHERE kind='new_product'
+        AND order_id NOT LIKE 'check-%' AND order_id NOT LIKE 'local-order-%'""").fetchall()
+    if len(rows) != 1:
+        raise SystemExit("Expected one real order for this attempt")
+    return rows[0], json.loads(rows[0]["request_json"])
 
 
 def connect():
     load_dotenv()
-    path = Path(os.getenv("DATABASE_PATH", "data/harness.sqlite3")).resolve()
+    path = database().resolve()
     c = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA query_only=ON")
@@ -44,7 +40,7 @@ async def main():
     with closing(connect()) as db:
         row, order = selected(db)
         product = row["product_id"]
-        print(ORDER, RUN, product, row["state"], row["stage"])
+        print(row["order_id"], row["run_id"], product, row["state"], row["stage"])
         tables = {
             x[0]
             for x in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -62,6 +58,21 @@ async def main():
                 if name in tables
                 else [],
             )
+        if "attempts_log" in tables:
+            print(
+                "Retries",
+                [
+                    tuple(x)
+                    for x in db.execute(
+                        "SELECT attempts,exhausted,round(next_retry),count(*) FROM inbox WHERE done=0 GROUP BY 1,2,3"
+                    )
+                ],
+            )
+            for rid, number, events in db.execute(
+                "SELECT inbox.rowid,attempt,events FROM attempts_log JOIN inbox USING(product,rid) WHERE product=? ORDER BY started DESC LIMIT 8",
+                (product,),
+            ):
+                print("Inbox", rid, "attempt", number, json.loads(events))
         if "heartbeat" in tables and (
             beat := db.execute("SELECT seen FROM heartbeat").fetchone()
         ):
@@ -73,5 +84,5 @@ async def main():
 if __name__ == "__main__":
     try:
         asyncio.run(main())
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - never render service payloads
         raise SystemExit("Monitor unavailable " + type(exc).__name__) from None

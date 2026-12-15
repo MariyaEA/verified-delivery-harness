@@ -5,7 +5,6 @@ import json
 import logging
 import os
 import time
-from datetime import UTC, datetime
 
 from dotenv import load_dotenv
 
@@ -14,20 +13,24 @@ from verified_delivery_harness.server import (
     deliver,
     describe,
     order_status,
+    runtime,
     storage,
     submit_order,
     traffic,
 )
 from verified_delivery_harness.world_client import WorldClient
 
+from .attempt import budget
+from .diagnostics import warn
 from .repository import source_digest
 
 load_dotenv()
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=logging.WARNING)
+# SDK transport and model errors can include raw URLs or response bodies.
+for namespace in ("mcp", "httpx", "httpx2", "google", "httpcore", "httpcore2"):
+    logging.getLogger(namespace).setLevel(logging.CRITICAL + 1)
 
-logging.getLogger("httpx").setLevel(logging.WARNING)
-logging.getLogger("httpx2").setLevel(logging.WARNING)
 
 logger = logging.getLogger("relay")
 
@@ -46,7 +49,7 @@ async def dispatch(item: dict) -> dict:
     kind = item["kind"]
 
     if kind == "webhook":
-        row = storage.get_order("halden-order-1")
+        row = storage.original()
         if not row or item["run_id"] != row["run_id"]:
             raise ValueError("Wrong run")
         body = item["body"]
@@ -73,6 +76,10 @@ async def dispatch(item: dict) -> dict:
     if tool_name not in FACTORY_TOOLS:
         raise ValueError("Unknown Factory tool")
 
+    if tool_name == "submit_order" and item.get(
+        "run_id", arguments.get("run_id")
+    ) != arguments.get("run_id"):
+        raise ValueError("Wrong run")
     if tool_name == "submit_order" and "world" in arguments:
         arguments["world"] = WorldConfig.model_validate(arguments["world"])
 
@@ -84,19 +91,14 @@ async def dispatch(item: dict) -> dict:
     )
 
     if tool_name == "deliver":
-        timeout = 8
-        if item.get("deadline"):
-            try:
-                timeout = max(
-                    0.01,
-                    (
-                        datetime.fromisoformat(item["deadline"]) - datetime.now(UTC)
-                    ).total_seconds()
-                    - 1,
-                )
-            except (TypeError, ValueError):
-                pass
-        return await traffic.deliver(**arguments, timeout=min(timeout, 12))
+        row = storage.original()
+        if (
+            row
+            and arguments["product_id"] == row["product_id"]
+            and item.get("run_id") != row["run_id"]
+        ):
+            raise ValueError("Wrong run")
+        return await traffic.deliver(**arguments, timeout=budget(item.get("deadline")))
     result = (
         await handler(**arguments)
         if inspect.iscoroutinefunction(handler)
@@ -134,7 +136,7 @@ async def answer(session, item):
     try:
         reply["output"] = await dispatch(item)
     except Exception as exc:  # noqa: BLE001 - isolate individual jobs and redact errors
-        logger.warning("Dispatch failed %s", type(exc).__name__)
+        warn("dispatch", exc)
         reply["error"] = {"code": "dispatch_error"}
     with storage.connection() as c:
         c.execute(
@@ -167,7 +169,7 @@ async def acknowledge(session, reply, started):
             )
             return
         except Exception as exc:  # noqa: BLE001 - isolate individual jobs and redact errors
-            logger.warning("Reply failed %s", type(exc).__name__)
+            warn("ack", exc)
             await asyncio.sleep(0.25 * 2**attempt)
     raise ConnectionError("Relay acknowledgement unavailable")
 
@@ -188,7 +190,7 @@ async def listen(session):
             if len(pending) >= 32:
                 await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
             response = await relay_call(session, "endpoint_inbox_next", {"wait_s": 10})
-            row = storage.get_order("halden-order-1")
+            row = storage.original()
             if row:
                 active = traffic.deployment.active_release(row["product_id"])
                 with storage.connection() as c:
@@ -212,13 +214,26 @@ async def listen(session):
 
 
 async def main():
-    with await asyncio.to_thread(open, storage.db_path + ".relay.lock", "a") as lock:
+    with await asyncio.to_thread(open, "data/halden.relay.lock", "a") as lock:
         await serve(lock)
 
 
 async def serve(lock):
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     traffic.recover()
+    if os.getenv("ENABLE_ORDER_PROCESSING", "true").lower() == "true":
+        with storage.connection() as c:
+            queued = c.execute(
+                "SELECT order_id FROM orders WHERE state='queued'"
+            ).fetchall()
+        for row in queued:
+            runtime.schedule(row[0])
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(traffic.scheduler())
+        await poll()
+
+
+async def poll():
     client = WorldClient(
         mcp_url=os.environ["SIMHOURS_RELAY_URL"],
         token=os.environ["SIMHOURS_RELAY_KEY"],
@@ -255,10 +270,7 @@ async def serve(lock):
                 await listen(session)
 
         except Exception as exc:  # noqa: BLE001 - isolate individual jobs and redact errors
-            logger.warning(
-                "Relay connection error: %s. Reconnecting...",
-                type(exc).__name__,
-            )
+            warn("relay", exc)
 
             await asyncio.sleep(2)
 

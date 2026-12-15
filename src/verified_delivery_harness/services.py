@@ -13,6 +13,8 @@ from verified_delivery_harness.world_client import (
     WorldToolError,
 )
 
+from .diagnostics import stage
+
 
 def idempotency_key(
     product_id: str,
@@ -130,14 +132,11 @@ class WorldServices:
 
         for attempt in range(3):
             try:
-                result = await self.client.call_tool(
-                    name,
-                    arguments,
-                )
-
-                if isinstance(result, dict) and "ok" in result:
-                    unwrap_response(result)
-                return result
+                with stage("world", name):
+                    result = await self.client.call_tool(name, arguments.copy())
+                    if isinstance(result, dict) and "ok" in result:
+                        unwrap_response(result)
+                    return result
             except ServiceResponseError as exc:
                 if not exc.retryable or attempt == 2:
                     raise

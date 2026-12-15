@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from pathlib import Path
+from verified_delivery_harness.attempt import directory
 
 from verified_delivery_harness.server import storage
 from verified_delivery_harness.world_client import WorldClient
@@ -33,7 +33,7 @@ QUESTIONS = {
 
 
 async def main():
-    row = storage.get_order("halden-order-1")
+    row = storage.original()
     order = json.loads(row["request_json"])
     world = order["world"]
 
@@ -42,7 +42,7 @@ async def main():
         token=world["factory_token"],
     )
 
-    folder = Path("conversations")
+    folder = directory()/"conversations"
     folder.mkdir(exist_ok=True)
 
     path = folder / f'{order["run_id"]}-discovery.json'

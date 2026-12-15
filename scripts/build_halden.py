@@ -1,34 +1,34 @@
-"""Resume the existing frozen order only."""
+"""Retry a failed build from this attempt without accepting a new order."""
 
 import asyncio
 import json
-import os
+
 from dotenv import load_dotenv
+
+from verified_delivery_harness.attempt import database
+from verified_delivery_harness.discovery import Discovery
 from verified_delivery_harness.runtime import Runtime
 from verified_delivery_harness.storage import Storage
-from verified_delivery_harness.discovery import Discovery
 
 
 async def main():
     load_dotenv()
-    db = Storage(os.getenv("DATABASE_PATH", "data/harness.sqlite3"))
-    row = db.get_order("halden-order-1")
-    if (
-        not row
-        or row["run_id"] != "01a27aad-bb07-745f-8054-e933537fb918"
-        or row["state"] == "live"
-    ):
-        raise SystemExit("Unexpected order")
+    db = Storage(str(database()))
+    row = db.original()
+    if not row or row["state"] != "failed":
+        raise SystemExit("Only failed builds can be retried")
     order = json.loads(row["request_json"])
     view = await Discovery(order).client.call_tool("view")
     if view["data"]["run"]["phase"]["id"] != "order":
         raise SystemExit("Build phase ended")
-    release = await Runtime(db).process_order(order)
-    print(release["repo_url"], release["commit_sha"])
+    with db.connection() as c:
+        c.execute(
+            "UPDATE orders SET state='queued' WHERE order_id=? AND state='failed'",
+            (row["order_id"],),
+        )
+    if not await Runtime(db).worker.process_order(row["order_id"]):
+        raise SystemExit("Build unavailable or failed")
 
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(main())
-    except Exception as exc:
-        raise SystemExit(type(exc).__name__) from None
+    asyncio.run(main())

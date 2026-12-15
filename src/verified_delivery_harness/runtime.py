@@ -1,12 +1,13 @@
 import asyncio
 import json
 import logging
-from pathlib import Path
 
 from verified_delivery_harness.discovery import Discovery
 from verified_delivery_harness.pipeline import Pipeline
 from verified_delivery_harness.worker import Worker
 from verified_delivery_harness.world_client import WorldClient
+
+from .attempt import check_order, directory
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,8 @@ class Runtime:
         order_id = order["order_id"]
         if order_id.startswith(("check-", "local-order-")):
             return
-        original = self.storage.get_order("halden-order-1")
+        check_order(self.storage, order)
+        original = self.storage.original()
         if not original or (order["run_id"], order["product_id"]) != (
             original["run_id"],
             original["product_id"],
@@ -63,7 +65,7 @@ class Runtime:
 
         app_tools = await app_client.list_tools()
 
-        folder = Path("data/world-schemas")
+        folder = directory() / "world-schemas"
         folder.mkdir(parents=True, exist_ok=True)
 
         catalog = {

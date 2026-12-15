@@ -1,4 +1,3 @@
-
 import json
 import sqlite3
 from contextlib import contextmanager
@@ -8,16 +7,12 @@ from pathlib import Path
 class Storage:
     def __init__(self, db_path: str):
         self.db_path = db_path
-        Path(db_path).parent.mkdir(
-            parents=True, exist_ok=True
-        )
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.initialize()
 
     @contextmanager
     def connection(self):
-        conn = sqlite3.connect(
-            self.db_path, timeout=10
-        )
+        conn = sqlite3.connect(self.db_path, timeout=10)
         conn.row_factory = sqlite3.Row
 
         try:
@@ -108,8 +103,7 @@ class Storage:
                     state,
                     stage,
                     note,
-                    json.dumps(release)
-                    if release is not None else None,
+                    json.dumps(release) if release is not None else None,
                     order_id,
                 ),
             )
@@ -156,3 +150,15 @@ class Storage:
             ).fetchone()
 
             return json.loads(row["response_json"]) if row else None
+
+    def original(self, product=None, run=None):
+        with self.connection() as c:
+            rows = c.execute(
+                """SELECT * FROM orders WHERE kind='new_product'
+                AND order_id NOT LIKE 'check-%' AND order_id NOT LIKE 'local-order-%'
+                AND (? IS NULL OR product_id=?) AND (? IS NULL OR run_id=?)""",
+                (product, product, run, run),
+            ).fetchall()
+        if len(rows) > 1:
+            raise ValueError("Ambiguous run")
+        return dict(rows[0]) if rows else None

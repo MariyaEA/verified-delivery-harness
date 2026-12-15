@@ -17,12 +17,13 @@ from verified_delivery_harness.middleware import SimHoursAuthMiddleware
 from verified_delivery_harness.orchestrator import Orchestrator
 from verified_delivery_harness.storage import Storage
 
+from .attempt import check_order, database
 from .runtime import Runtime
 from .traffic import Traffic
 
 load_dotenv()
 
-storage = Storage(os.getenv("DATABASE_PATH", "data/harness.sqlite3"))
+storage = Storage(str(database()))
 
 traffic = Traffic(storage)
 runtime = Runtime(storage)
@@ -73,6 +74,7 @@ async def submit_order(
         "model_gateway": model_gateway,
     }
 
+    check_order(storage, order)
     result = orchestrator.submit_order(order)
     if (
         result.accepted

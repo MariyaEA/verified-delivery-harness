@@ -1,0 +1,136 @@
+"""Allowlisted diagnostics only. Never serialize request data or exception repr."""
+
+import json
+import logging
+import time
+import traceback
+from contextlib import contextmanager
+from contextvars import ContextVar
+from pathlib import Path
+
+_trace = ContextVar("attempt_trace", default=None)
+TOOLS = {
+    "helpdesk_get_ticket",
+    "helpdesk_customer_returns",
+    "helpdesk_reply",
+    "helpdesk_note",
+    "helpdesk_set_status",
+    "payments_get_order",
+    "payments_find_orders",
+    "payments_refund",
+    "payments_credit",
+    "payments_label",
+    "payments_exchange",
+    "payments_replacement",
+    "teamchat_request_approval",
+    "teamchat_get_approval",
+    "policy_read",
+}
+MESSAGES = {
+    "Unknown kit composition",
+    "Invalid count or cents",
+    "Missing policy flag",
+    "Inconsistent balance",
+    "Missing identifier",
+    "Ticket unavailable",
+    "Duplicate lines",
+    "World tool returned an error",
+    "Invalid history",
+    "Invalid ticket text",
+    "Invalid World object",
+    "Missing shipping line",
+    "Unverified approval",
+    "Balance changed during approval",
+    "Conflicting effect",
+    "Gemini unavailable",
+    "Attempted to exit cancel scope in a different task than it was entered in",
+}
+CODES = {
+    "503",
+    "service_unavailable",
+    "out_of_stock",
+    "exceeds_remaining",
+    "invalid_response",
+    "invalid_result",
+    "missing_data",
+    "missing_response",
+    "temporarily_unavailable",
+    "ticket_merged",
+}
+
+
+def describe_error(exc, seen=None):
+    seen = set() if seen is None else seen
+    if id(exc) in seen:
+        return {"type": type(exc).__name__, "message": "already recorded"}
+    seen = seen | {id(exc)}
+    frames = []
+    for frame in traceback.extract_tb(exc.__traceback__):
+        frames.append(f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}")
+    message = "details withheld"
+    if isinstance(exc, TimeoutError):
+        message = "operation timed out"
+    elif (
+        isinstance(exc, KeyError)
+        and exc.args
+        and exc.args[0]
+        in (
+            "customer",
+            "paid",
+            "remaining",
+            "refunded",
+            "credited",
+            "gift",
+            "dispute_open",
+            "final_sale",
+            "count",
+            "text",
+            "status",
+            "line_id",
+            "delivered_on",
+            "list_price",
+            "lines",
+        )
+    ):
+        message = "missing field " + exc.args[0]
+    elif getattr(exc, "code", None) in tuple(CODES):
+        message = exc.code
+    elif exc.args and isinstance(exc.args[0], str) and exc.args[0] in MESSAGES:
+        message = exc.args[0]
+    result = {"type": type(exc).__name__, "message": message, "locations": frames}
+    if isinstance(exc, BaseExceptionGroup):
+        result["children"] = [describe_error(e, seen) for e in exc.exceptions]
+    if exc.__cause__ is not None:
+        result["cause"] = describe_error(exc.__cause__, seen)
+    return result
+
+
+def warn(stage_name, exc):
+    logging.getLogger("halden").warning(
+        "%s %s", stage_name, json.dumps(describe_error(exc))
+    )
+
+
+@contextmanager
+def capture():
+    events = []
+    token = _trace.set(events)
+    try:
+        yield events
+    finally:
+        _trace.reset(token)
+
+
+@contextmanager
+def stage(name, tool=None):
+    started = time.perf_counter()
+    event = {"stage": name, "tool": tool if tool in TOOLS else None}
+    try:
+        yield
+    except BaseException as exc:
+        event["error"] = describe_error(exc)
+        raise
+    finally:
+        event["ms"] = round((time.perf_counter() - started) * 1000, 3)
+        if (events := _trace.get()) is not None:
+            events.append(event)
