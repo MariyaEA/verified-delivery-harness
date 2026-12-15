@@ -38,6 +38,9 @@ async def test_copy_and_verify(tmp_path):
 
     manager.copy_application(path)
 
+    from verified_delivery_harness.repository import source_digest
+
+    assert source_digest(path / "src/verified_delivery_harness") == source_digest()
     result = await manager.verify(path)
 
     assert "22 passed" in result

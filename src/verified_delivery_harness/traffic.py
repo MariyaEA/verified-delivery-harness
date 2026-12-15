@@ -642,11 +642,13 @@ class Traffic(DurableJobs):
                     "completed",
                 ):
                     raise ServiceResponseError("unknown_payment_status")
-                if (
-                    "amount" in args
-                    and value.get("amount", args["amount"]) != args["amount"]
+                if "amount" in args and "amount" in value and (
+                    type(value["amount"]) is not int or value["amount"] != args["amount"]
                 ):
                     raise ServiceResponseError("unexpected_payment_amount")
+                for field in ("order_id", "line_id", "customer"):
+                    if field in args and field in value and value[field] != args[field]:
+                        raise ServiceResponseError("unexpected_payment_identity")
                 if (
                     value.get("unavailable")
                     or value.get("declined")

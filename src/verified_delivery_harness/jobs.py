@@ -4,6 +4,8 @@ import asyncio
 import json
 import time
 
+from jsonschema import ValidationError
+
 from .diagnostics import capture, stage, warn
 
 
@@ -79,7 +81,7 @@ class DurableJobs:
                 attempt = claim[0]
                 version = ""
                 error = None
-                permanent = False
+                permanent = None
                 with capture() as events:
                     try:
                         with stage("route"):
@@ -105,12 +107,15 @@ class DurableJobs:
                         raise
                     except Exception as exc:  # noqa: BLE001 - per-attempt isolation
                         error = type(exc).__name__
-                        permanent = isinstance(exc, KeyError) and exc.args in (
+                        if isinstance(exc, ValidationError):
+                            permanent = "Invalid World arguments. Review required."
+                        elif isinstance(exc, KeyError) and exc.args in (
                             ("paid",),
                             ("refunded",),
                             ("credited",),
                             ("remaining",),
-                        )
+                        ):
+                            permanent = "Invalid financial data. Review required."
                         warn("processing", exc)
                     finally:
                         with self.db.connection() as c:
@@ -119,7 +124,7 @@ class DurableJobs:
                                 (p, r, attempt, started, json.dumps(events)),
                             )
                 terminal = error is not None and (
-                    permanent or attempt >= self.attempts_limit
+                    permanent is not None or attempt >= self.attempts_limit
                 )
                 due = (
                     time.time() + min(30, self.backoff * 2 ** (attempt - 1))
@@ -132,11 +137,7 @@ class DurableJobs:
                         r,
                         version,
                         "deferred",
-                        (
-                            "Invalid financial data. Review required."
-                            if permanent
-                            else "Retry budget exhausted. Review required."
-                        ),
+                        permanent or "Retry budget exhausted. Review required.",
                     )
                 with self.db.connection() as c:
                     c.execute(

@@ -83,6 +83,41 @@ def unwrap_response(result):
     return data["response"]
 
 
+# Fields actually sent by Traffic and HaldenServices. Check the app catalog
+# without invoking phase-gated application tools or inventing sample IDs.
+READ_FIELDS = {
+    "helpdesk_get_ticket": "ticket_id",
+    "helpdesk_customer_returns": "customer days",
+    "payments_get_order": "order_id",
+    "payments_find_orders": "query",
+    "teamchat_get_approval": "approval_id",
+}
+WRITE_FIELDS = {
+    "helpdesk_reply": "ticket_id text",
+    "helpdesk_set_status": "ticket_id status",
+    "payments_refund": "order_id line_id amount reason",
+    "payments_credit": "order_id line_id amount reason customer",
+    "payments_replacement": "order_id line_id",
+    "payments_exchange": "order_id line_id sku",
+    "payments_label": "order_id line_id free",
+    "teamchat_request_approval": "subject amount reason channel",
+}
+
+
+def check_app_catalog(tools):
+    """Structural preflight only. Runtime still validates each complete payload."""
+    for name, fields in (READ_FIELDS | WRITE_FIELDS).items():
+        tool = tools.get(name, {})
+        schema = tool.get("inputSchema", tool.get("input_schema", {}))
+        supplied = set(fields.split())
+        if name in WRITE_FIELDS:
+            supplied.add("idempotency_key")
+        if not set(schema.get("required", [])) <= supplied <= set(
+            schema.get("properties", {})
+        ):
+            raise ValueError(f"Incompatible World arguments for {name}")
+
+
 class WorldServices:
     def __init__(self, client: WorldClient):
         self.client = client

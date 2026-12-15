@@ -15,7 +15,7 @@ from verified_delivery_harness.attempt import database, directory
 from verified_delivery_harness.discovery import Discovery
 from verified_delivery_harness.halden_services import HaldenServices
 from verified_delivery_harness.repository import RepositoryManager, source_digest
-from verified_delivery_harness.services import unwrap_response
+from verified_delivery_harness.services import check_app_catalog, unwrap_response
 from verified_delivery_harness.storage import Storage
 
 
@@ -107,6 +107,7 @@ async def main(confirm):
         await manager.run("uv", "run", "ruff", "check", "src", "tests")
         app = HaldenServices(product, order["world"])
         await app.initialize()
+        check_app_catalog(app.services.tools)
         require(
             {
                 x["name"]

@@ -115,3 +115,32 @@ async def test_invalid_arguments():
         )
 
     assert world.calls == []
+
+@pytest.mark.parametrize("fault", ["missing", "required", "key", "customer", None])
+def test_catalog_preflight(fault):
+    from verified_delivery_harness.services import (
+        READ_FIELDS,
+        WRITE_FIELDS,
+        check_app_catalog,
+    )
+
+    tools = {}
+    for name, fields in (READ_FIELDS | WRITE_FIELDS).items():
+        props = {field: {} for field in fields.split()}
+        if name in WRITE_FIELDS:
+            props["idempotency_key"] = {"type": "string"}
+        tools[name] = {"inputSchema": {"properties": props, "required": list(props)}}
+    schema = tools["payments_credit"]["inputSchema"]
+    if fault == "missing":
+        del tools["teamchat_get_approval"]
+    elif fault == "required":
+        schema["required"].append("currency")
+    elif fault == "key":
+        del schema["properties"]["idempotency_key"]
+    elif fault == "customer":
+        del schema["properties"]["customer"]
+    else:
+        check_app_catalog(tools)
+        return
+    with pytest.raises(ValueError, match="Incompatible World arguments"):
+        check_app_catalog(tools)

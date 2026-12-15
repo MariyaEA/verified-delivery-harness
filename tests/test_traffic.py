@@ -509,3 +509,50 @@ async def test_permanent_missing_balance(desk):
 
     assert row["attempts"] == 1
     assert row["exhausted"] == 1
+
+
+async def test_invalid_world_arguments_stop_before_transport(desk):
+    from verified_delivery_harness.services import WorldServices
+
+    client = AsyncMock()
+    services = WorldServices(client)
+    services.tools["payments_refund"] = {
+        "inputSchema": {
+            "properties": {"idempotency_key": {}},
+            "required": ["currency"],
+        }
+    }
+
+    async def write(name, args, key):
+        return await services.execute(name, args, mutation=True, operation_key=key)
+
+    desk.write = write
+    desk.app.backoff = 0
+    result = await desk.send()
+    assert result["status"] == "deferred"
+    assert "Invalid World arguments" in result["summary"]
+    client.call_tool.assert_not_awaited()
+    with desk.db.connection() as conn:
+        assert tuple(conn.execute("SELECT attempts, exhausted FROM inbox").fetchone()) == (1, 1)
+
+
+@pytest.mark.parametrize("echo", [
+    {"order_id": "another"},
+    {"line_id": "SHIP"},
+    {"customer": "someone-else"},
+    {"amount": True},
+    {"amount": 1.0},
+])
+async def test_inconsistent_credit_receipt_never_solves(desk, echo):
+    from verified_delivery_harness.services import ServiceResponseError
+
+    desk.order["gift"] = True
+    desk.item.update(line(801))
+    desk.write = AsyncMock(return_value=ok(success=True, **echo))
+    with pytest.raises(ServiceResponseError, match="unexpected_payment"):
+        await desk.app.process(
+            "P", {}, "ticket.created", "2026-12-10", {"ticket_id": "T", "order_id": "O"}
+        )
+    assert desk.write.await_count == 1
+    assert desk.write.await_args.args[0] == "payments_credit"
+    assert desk.write.await_args.args[1]["amount"] == 1
