@@ -397,3 +397,115 @@ async def test_bonus_below_cap(desk):
     desk.facts.requested_action = "credit"
     await desk.send(days=55)
     assert desk.payments() == [("payments_credit", 7920)]
+
+
+def real_world_order(desk, paid=18000):
+    desk.item = {
+        "line_id": "L1",
+        "sku": "rain-jacket",
+        "name": "Rain jacket",
+        "qty": 1,
+        "paid": paid,
+        "list_price": paid,
+        "final_sale": False,
+        "parts": [],
+        "refunded": 0,
+        "credited": 0,
+        "remaining": paid,
+    }
+    desk.order = {
+        "id": "O",
+        "customer": "C",
+        "email": "customer@example.com",
+        "delivered_on": "2026-11-20",
+        "gift": False,
+        "dispute_open": False,
+        "lines": {"L1": desk.item},
+    }
+    desk.ticket["text"] = (
+        "Please refund my unused Rain jacket in original condition with all parts."
+    )
+    desk.facts.item_description = "Rain jacket"
+
+
+async def test_real_world_order_without_shipping(desk):
+    real_world_order(desk)
+
+    result = await desk.send(days=13)
+
+    assert result["status"] == "handled"
+    assert desk.payments() == [("payments_refund", 17200)]
+    assert desk.calls[-1][1]["status"] == "solved"
+
+    labels = [args for name, args, _ in desk.calls if name == "payments_label"]
+    assert len(labels) == 1
+    assert labels[0]["free"] is False
+
+
+async def test_real_world_exact_approval_limit(desk):
+    real_world_order(desk, paid=25800)
+
+    result = await desk.send(days=13)
+
+    assert result["status"] == "handled"
+    assert desk.payments() == [("payments_refund", 25000)]
+    assert not any(name == "teamchat_request_approval" for name, _, _ in desk.calls)
+
+
+async def test_real_world_high_value_approval(desk):
+    real_world_order(desk, paid=42000)
+
+    result = await desk.send(days=13)
+
+    assert result["status"] == "deferred"
+    assert not desk.payments()
+
+    desk.get_approval = AsyncMock(
+        return_value=ok(
+            approval_id="A",
+            subject="T",
+            amount=41200,
+            status="approved",
+        )
+    )
+
+    await asyncio.gather(
+        desk.webhook(),
+        desk.webhook("duplicate-approval"),
+    )
+
+    assert desk.payments() == [("payments_refund", 41200)]
+    assert desk.get_approval.await_count == 1
+
+
+async def test_real_world_missing_seller_error_shipping(desk):
+    real_world_order(desk)
+
+    desk.facts.defective = True
+    desk.facts.normal_use = True
+    desk.facts.replacement_declined = True
+
+    result = await desk.send(days=13)
+
+    assert result["status"] == "deferred"
+    assert not desk.payments()
+    assert desk.calls[-1][1]["status"] == "with_person"
+
+
+async def test_permanent_missing_balance(desk):
+    real_world_order(desk)
+    del desk.item["remaining"]
+
+    result = await desk.send(days=13)
+
+    assert result["status"] == "deferred"
+    assert not desk.payments()
+
+    with desk.db.connection() as connection:
+        row = connection.execute(
+            "SELECT attempts, exhausted FROM inbox WHERE product=? AND rid=?",
+            ("P", "r"),
+        ).fetchone()
+
+    assert row["attempts"] == 1
+    assert row["exhausted"] == 1

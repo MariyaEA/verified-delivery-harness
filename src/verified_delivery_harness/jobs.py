@@ -79,6 +79,7 @@ class DurableJobs:
                 attempt = claim[0]
                 version = ""
                 error = None
+                permanent = False
                 with capture() as events:
                     try:
                         with stage("route"):
@@ -104,6 +105,12 @@ class DurableJobs:
                         raise
                     except Exception as exc:  # noqa: BLE001 - per-attempt isolation
                         error = type(exc).__name__
+                        permanent = isinstance(exc, KeyError) and exc.args in (
+                            ("paid",),
+                            ("refunded",),
+                            ("credited",),
+                            ("remaining",),
+                        )
                         warn("processing", exc)
                     finally:
                         with self.db.connection() as c:
@@ -111,7 +118,9 @@ class DurableJobs:
                                 "INSERT OR REPLACE INTO attempts_log VALUES(?,?,?,?,?)",
                                 (p, r, attempt, started, json.dumps(events)),
                             )
-                terminal = error is not None and attempt >= self.attempts_limit
+                terminal = error is not None and (
+                    permanent or attempt >= self.attempts_limit
+                )
                 due = (
                     time.time() + min(30, self.backoff * 2 ** (attempt - 1))
                     if error and not terminal
@@ -123,7 +132,11 @@ class DurableJobs:
                         r,
                         version,
                         "deferred",
-                        "Retry budget exhausted. Review required.",
+                        (
+                            "Invalid financial data. Review required."
+                            if permanent
+                            else "Retry budget exhausted. Review required."
+                        ),
                     )
                 with self.db.connection() as c:
                     c.execute(
