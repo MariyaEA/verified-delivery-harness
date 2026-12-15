@@ -12,7 +12,10 @@ from verified_delivery_harness.server import (
     submit_order,
     order_status,
     deliver,
+    storage,
 )
+from verified_delivery_harness.runtime import Runtime
+
 
 load_dotenv()
 
@@ -22,6 +25,8 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpx2").setLevel(logging.WARNING)
 
 logger = logging.getLogger("relay")
+
+runtime = Runtime(storage)
 
 
 FACTORY_TOOLS = {
@@ -51,7 +56,10 @@ async def dispatch(item: dict) -> dict:
 
     handler = FACTORY_TOOLS[tool_name]
 
-    logger.info("Executing Factory tool: %s", tool_name)
+    logger.info(
+        "Executing Factory tool: %s",
+        tool_name,
+    )
 
     result = await asyncio.to_thread(
         handler,
@@ -146,6 +154,30 @@ async def listen(session):
             total_ms,
         )
 
+        # Start background processing only after
+        # Sim Hours acknowledges the order.
+        if (
+            item.get("tool") == "submit_order"
+            and reply.get("output", {}).get("accepted")
+            and isinstance(result, dict)
+            and result.get("status") in (
+                "accepted",
+                "duplicate",
+            )
+            and os.getenv(
+                "ENABLE_ORDER_PROCESSING",
+                "false",
+            ).lower() == "true"
+        ):
+            order_id = item["args"]["order_id"]
+
+            logger.info(
+                "Scheduling background order: %s",
+                order_id,
+            )
+
+            runtime.schedule(order_id)
+
 
 async def main():
     client = WorldClient(
@@ -169,6 +201,15 @@ async def main():
 
                 print(
                     "Listening for incoming messages...",
+                    flush=True,
+                )
+
+                print(
+                    "Background order processing: "
+                    + os.getenv(
+                        "ENABLE_ORDER_PROCESSING",
+                        "false",
+                    ),
                     flush=True,
                 )
 
