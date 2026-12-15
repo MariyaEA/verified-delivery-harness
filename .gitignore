@@ -1,0 +1,23 @@
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Runtime state
+data/
+*.db
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# macOS
+.DS_Store
