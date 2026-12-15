@@ -22,6 +22,57 @@ def idempotency_key(
     ).hexdigest()
 
 
+class ServiceResponseError(WorldToolError):
+    def __init__(self, code, retryable=False):
+        self.code = code
+        self.retryable = retryable
+        super().__init__(f"World service failed: {code}")
+
+
+def unwrap_response(result):
+    if not isinstance(result, dict):
+        raise ServiceResponseError("invalid_response")
+
+    if result.get("ok") is not True:
+        error = result.get("error") or {}
+
+        code = (
+            error.get("code", "unknown_error")
+            if isinstance(error, dict)
+            else str(error)
+        )
+
+        raise ServiceResponseError(
+            code,
+            retryable=str(code) in {
+                "503",
+                "service_unavailable",
+                "temporarily_unavailable",
+            },
+        )
+
+    data = result.get("data")
+
+    if not isinstance(data, dict):
+        raise ServiceResponseError("missing_data")
+
+    if data.get("status") != "ok":
+        code = str(data.get("status", "unknown_status"))
+
+        raise ServiceResponseError(
+            code,
+            retryable=code in {
+                "503",
+                "service_unavailable",
+                "temporarily_unavailable",
+            },
+        )
+
+    if "response" not in data:
+        raise ServiceResponseError("missing_response")
+
+    return data["response"]
+
 class WorldServices:
     def __init__(self, client: WorldClient):
         self.client = client
