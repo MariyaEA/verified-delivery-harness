@@ -1,0 +1,143 @@
+"""Match a customer's item description to exactly one order line or kit part.
+
+Run 3 asked "Please confirm the item name or SKU" on 5 of 27 tickets because
+only exact, case-insensitive equality was accepted. Matching now tries, in
+order, and records the method used:
+
+1. exact: line ID, SKU or name equal to the description (old behaviour);
+2. normalized: punctuation, spacing and simple plurals ignored;
+3. tokens: the best unique overlap of significant words ("jacket" against
+   "Rain Jacket"), with SKUs or full names written in the ticket text as
+   further evidence;
+4. single_line: an order with one item line, where nothing in the ticket
+   points at a different item.
+
+Two or more equally good candidates always mean "ask". Nothing is matched
+from outside the order data, and every description used must be grounded
+in the ticket text.
+"""
+
+import re
+
+GENERIC = {
+    "a", "an", "and", "the", "my", "your", "our", "this", "that", "these",
+    "those", "it", "its", "one", "of", "for", "to", "in", "on", "with", "from",
+    "item", "items", "order", "product", "products", "thing", "stuff", "purchase",
+    "return", "returning", "refund", "back", "new", "pair", "set", "size",
+}
+
+
+def normalize(value):
+    words = re.findall(r"[a-z0-9]+", str(value or "").casefold())
+    return " ".join(singular(w) for w in words)
+
+
+def singular(word):
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 3 and word.endswith("es") and word[-3] in "sxz":
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def tokens(value):
+    return {w for w in normalize(value).split() if w not in GENERIC and len(w) > 1}
+
+
+def grounded(description, text):
+    """True when the description's significant words all occur in the text."""
+    if not description:
+        return False
+    if description.casefold() in text.casefold():
+        return True
+    words = tokens(description)
+    return bool(words) and words <= tokens(text)
+
+
+def _names(entry):
+    return [entry.get(k) for k in ("name", "sku", "line_id") if entry.get(k)]
+
+
+def _score(entry, description, text):
+    """Higher is better. 0 means no evidence for this entry."""
+    names = _names(entry)
+    if description:
+        folded = description.casefold().strip()
+        if any(str(n).casefold() == folded for n in names):
+            return 4, "exact"
+        norm = normalize(description)
+        if norm and any(normalize(n) == norm for n in names):
+            return 3, "normalized"
+    sku = entry.get("sku")
+    if sku and re.search(rf"(?<![\w-]){re.escape(str(sku))}(?![\w-])", text, re.IGNORECASE):
+        return 3, "sku_in_text"
+    name = normalize(entry.get("name"))
+    if name and f" {name} " in f" {normalize(text)} ":
+        return 2.5, "name_in_text"
+    if description:
+        want, have = tokens(description), tokens(entry.get("name"))
+        if want and have and (want <= have or have <= want):
+            return 2 + len(want & have) / len(want | have), "tokens"
+    return 0, None
+
+
+def match_item(lines, description, text, kit_parts):
+    """Return (matches, method).
+
+    matches is a list of (line, part_or_None). Exactly one entry means a
+    usable match. kit_parts(line) returns [] for a plain item, a list of part
+    dicts for a kit, or None when the kit composition is unknown.
+    """
+    if description and not grounded(description, text):
+        description = None  # never act on words the customer did not write
+    candidates = []
+    unknown_kit = False
+    for line in lines:
+        parts = kit_parts(line)
+        if parts is None:
+            score, method = _score(line, description, text)
+            if score or len(lines) == 1:
+                unknown_kit = True
+            continue
+        score, method = _score(line, description, text)
+        if score:
+            candidates.append((score, method, line, None))
+        for part in parts:
+            score, method = _score(part, description, text)
+            if score:
+                candidates.append((score, method, line, part))
+    if unknown_kit:
+        # Unknown composition cannot safely authorize a whole-kit refund.
+        return [], "unknown_kit"
+    if candidates:
+        best = max(c[0] for c in candidates)
+        top = [c for c in candidates if c[0] == best]
+        if len(top) == 1:
+            _, method, line, part = top[0]
+            return [(line, part)], method
+        return [(c[2], c[3]) for c in top], "ambiguous"
+    if len(lines) == 1:
+        line = lines[0]
+        parts = kit_parts(line)
+        if mentions_other_sku(text, lines):
+            return [], "other_sku"
+        if parts and description:
+            # A kit where the description matches neither the kit nor a part.
+            return [], "no_part_match"
+        return [(line, None)], "single_line"
+    return [], "none"
+
+
+def mentions_other_sku(text, lines):
+    """A SKU-like code in the ticket that is not on this order."""
+    known = {str(x.get("sku", "")).casefold() for x in lines}
+    for line in lines:
+        for part in line.get("kit_parts") or line.get("parts") or []:
+            if isinstance(part, dict):
+                known.add(str(part.get("sku", "")).casefold())
+    for code in re.findall(r"\b[A-Z]{2,}[-_]?\d[\w-]*\b", text):
+        if code.casefold() not in known and not re.match(r"^(HO|TK|ORD|ORDER)[-_]?\d", code, re.IGNORECASE):
+            return True
+    return False

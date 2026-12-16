@@ -14,8 +14,9 @@ from verified_delivery_harness.repository import (
     RepositoryManager,
 )
 
+from . import business_rules
 from .attempt import directory
-from .discovery import QUESTIONS
+from .discovery import change_plan, new_product_plan
 from .repository import source_digest
 from .services import unwrap_response
 
@@ -81,6 +82,15 @@ class Pipeline:
         if order["kind"] == "change":
             (folder / "change_page.json").write_text(json.dumps(page))
             source = validate_change(order["request_text"], policy)
+            # "Pages can be out of date: check with the people." Confirm the
+            # change's dates, bonus and limit with the owners. The reviewed
+            # amendment above still gates activation; answers are recorded
+            # next to the decision for review.
+            self.storage.update_order(order_id, "discovering", "change_interviews")
+            people = await discovery.people()
+            change_answers = await discovery.interview(
+                change_plan(people), folder / "change_interviews.json"
+            )
             active = self.deployment.active_release(product_id)
             if not active or active["version"] != "1.0.0":
                 raise ValueError("Base release missing")
@@ -96,6 +106,7 @@ class Pipeline:
                         ).hexdigest(),
                         "base_version": active["version"],
                         "target_version": "2.0.0",
+                        "interviews": sum(1 for r in change_answers if r.get("reply")),
                     }
                 )
             )
@@ -104,16 +115,23 @@ class Pipeline:
             if hashlib.sha256(policy.encode()).hexdigest() != BASE_POLICY_SHA:
                 raise ValueError("Base policy needs review")
             (folder / "returns_policy.json").write_text(json.dumps(page))
-            for person, question in QUESTIONS.items():
-                saved = folder / (person + ".json")
-                if saved.exists():
-                    continue
-                answer = await discovery.ask_person(person, question)
-                if answer.get("ok") is not True or not answer["data"].get("reply"):
-                    raise ValueError("Interview unavailable")
-                saved.write_text(
-                    json.dumps({"question": question, "reply": answer["data"]["reply"]})
+            self.storage.update_order(order_id, "discovering", "interviews")
+            people = await discovery.people()
+            records = await discovery.interview(
+                new_product_plan(people), folder / "interviews.json"
+            )
+            if not any(r.get("reply") for r in records):
+                raise ValueError("Interview unavailable")
+            # Clear answers change open decisions; unclear ones keep defaults.
+            rules = business_rules.derive(
+                {r["setting"]: r["reply"] for r in records if r.get("setting")}
+            )
+            business_rules.save(self.storage, rules)
+            (folder / "business_rules.json").write_text(
+                json.dumps(
+                    {"settings": rules.settings(), "sources": rules.sources}, indent=2
                 )
+            )
 
         if order["kind"] == "change":
             version = "2.0.0"

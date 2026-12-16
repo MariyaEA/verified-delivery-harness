@@ -384,6 +384,21 @@ async def test_failed_payment_never_solves(desk):
 
 
 async def test_bonus_exceeding_cap(desk):
+    # (180 - 8) x 1.1 = 189.20 > 180.00 paid: R6 caps the credit at 18000,
+    # which is above the 2.0.0 $150 limit, so it waits for approval.
+    desk.activate("2.0.0", "2026-11-21")
+    desk.facts.requested_action = "credit"
+    await desk.send(days=55)
+    assert not desk.payments()
+    request = [a for n, a, _ in desk.calls if n == "teamchat_request_approval"]
+    assert request and request[0]["amount"] == 18000
+    assert desk.calls[-1][1]["status"] == "open"
+
+
+async def test_bonus_exceeding_cap_handoff_setting(desk):
+    from verified_delivery_harness.business_rules import BusinessRules, save
+
+    save(desk.db, BusinessRules(bonus_over_cap="handoff"))
     desk.activate("2.0.0", "2026-11-21")
     desk.facts.requested_action = "credit"
     await desk.send(days=55)

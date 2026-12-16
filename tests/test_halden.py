@@ -213,7 +213,17 @@ def test_holiday_credit_bonus():
         HOLIDAY_POLICY,
     )
 
-    assert result.amount == Decimal("167.20")
+    # (160 - 8) x 1.1 = 167.20 exceeds the 160.00 paid: R6 caps it.
+    assert result.amount == Decimal("160.00")
+    assert result.bonus_capped
+
+
+def test_holiday_credit_bonus_below_cap():
+    result = evaluate_return(make_request(price="80", days=55), HOLIDAY_POLICY)
+    assert result.amount == Decimal("79.20")
+    assert not result.bonus_capped
+    base = evaluate_return(make_request(price="80", days=55), BASE_POLICY)
+    assert base.amount == Decimal("72.00")
 
 
 def test_policy_versions():

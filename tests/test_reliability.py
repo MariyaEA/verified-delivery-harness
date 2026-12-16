@@ -13,7 +13,7 @@ import pytest
 from mcp import ClientSession
 from test_traffic import Desk, ok
 
-from verified_delivery_harness.attempt import budget, check_order, database
+from verified_delivery_harness.attempt import budget, check_order, database, directory
 from verified_delivery_harness.diagnostics import describe_error
 from verified_delivery_harness.storage import Storage
 from verified_delivery_harness.world_client import WorldClient
@@ -405,7 +405,11 @@ async def test_fresh_background_build_and_change(tmp_path, monkeypatch):
         seen.append(name)
         if name == "policy_read":
             return ok(page={"text": page})
+        if name == "view":
+            return {"ok": True, "data": {"run": {}}}
         if name == "ask_person":
+            if arguments["question"].startswith("If a customer asks to return"):
+                return {"ok": True, "data": {"reply": "Ask them first."}}
             return {"ok": True, "data": {"reply": "mock interview"}}
         assert name == "report_change_live"
         assert runtime.pipeline.deployment.active_release(product)["version"] == "2.0.0"
@@ -431,7 +435,16 @@ async def test_fresh_background_build_and_change(tmp_path, monkeypatch):
     runtime.schedule("new-order")
     assert await runtime.tasks["new-order"]
     assert db.get_order("new-order")["stage"] == "awaiting_world_notification"
-    assert seen.count("ask_person") == 4
+    from verified_delivery_harness import business_rules
+    from verified_delivery_harness.discovery import new_product_plan
+
+    asked = len(new_product_plan(["rosa", "tomas", "ivy", "sam"]))
+    assert asked >= 20 and seen.count("ask_person") == asked
+    rules = business_rules.load(db)
+    assert rules.unstated_condition == "ask"
+    assert rules.sources["unstated_condition"]["from"] == "discovery"
+    assert rules.sources["bonus_over_cap"]["from"] == "default"
+    assert (directory() / "discovery" / "business_rules.json").exists()
     with db.connection() as c:
         c.execute("CREATE TABLE heartbeat(id INTEGER,seen REAL,digest TEXT)")
         c.execute("INSERT INTO heartbeat VALUES(1,?,?)", (time.time(), source_digest()))
@@ -448,4 +461,11 @@ async def test_fresh_background_build_and_change(tmp_path, monkeypatch):
     runtime.schedule("new-change")
     assert await runtime.tasks["new-change"]
     assert seen.count("report_change_live") == 1
+    from verified_delivery_harness.discovery import change_plan
+
+    assert seen.count("ask_person") == asked + len(
+        change_plan(["rosa", "tomas", "ivy", "sam"])
+    )
+    decision = json.loads((directory() / "discovery" / "change_decision.json").read_text())
+    assert decision["interviews"] == len(change_plan(["rosa", "tomas", "ivy", "sam"]))
     assert db.get_order("new-change")["state"] == "live"

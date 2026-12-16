@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from verified_delivery_harness.repository import (
@@ -43,4 +45,6 @@ async def test_copy_and_verify(tmp_path):
     assert source_digest(path / "src/verified_delivery_harness") == source_digest()
     result = await manager.verify(path)
 
-    assert "22 passed" in result
+    policy = result.splitlines()[1]
+    assert re.fullmatch(r"\d+ passed in [\d.]+s", policy), policy
+    assert int(policy.split()[0]) >= 23 and "failed" not in result

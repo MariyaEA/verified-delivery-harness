@@ -57,6 +57,7 @@ class Decision:
     shipping_refund: Decimal = ZERO
     label_fee: Decimal = ZERO
     approval_required: bool = False
+    bonus_capped: bool = False
     rules: tuple[str, ...] = ()
     reason: str = ""
     policy_version: str = ""
@@ -116,8 +117,9 @@ def evaluate_return(
         or request.damaged_on_arrival
     )
 
-    # R3: Defective items.
-    if request.defective:
+    # R3: Defective items. Damage on arrival is a defect the customer did not
+    # cause, so it gets the same coverage, replacement-first and free label.
+    if request.defective or request.damaged_on_arrival:
         try:
             anniversary = request.delivery_date.replace(
                 year=request.delivery_date.year + 1
@@ -137,11 +139,9 @@ def evaluate_return(
 
         rules.append("R3")
 
-        if (
-            request.replacement_available
-            and not request.replacement_declined
-            and not request.gift
-        ):
+        # R3 offers a replacement first; R8 only limits money to store
+        # credit, so a gift recipient also gets the replacement first.
+        if request.replacement_available and not request.replacement_declined:
             return decision(
                 "offer_replacement",
                 ["R3", "R5"],
@@ -151,7 +151,15 @@ def evaluate_return(
 
         action = "refund"
 
-    # R4: Final-sale restriction.
+    # R4: Final-sale restriction. A wrong item is Halden Trail's error, not a
+    # return of the final-sale item, so it goes to a person instead.
+    elif request.final_sale and request.wrong_item:
+        return decision(
+            "handoff",
+            ["R4", "R5"],
+            "We sent the wrong item; our team will arrange the correction.",
+        )
+
     elif request.final_sale:
         return decision(
             "reject",
@@ -272,7 +280,9 @@ def evaluate_return(
             Decimal(1) + policy.late_credit_bonus
         )
 
-    amount = money(amount + shipping_refund)
+    # R6 still caps the bonus credit at what is left on the line.
+    bonus_capped = amount > remaining
+    amount = money(min(amount, remaining) + shipping_refund)
 
     # R10: Approval threshold.
     approval_required = (
@@ -291,4 +301,5 @@ def evaluate_return(
         shipping_refund=money(shipping_refund),
         label_fee=money(label_fee),
         approval_required=approval_required,
+        bonus_capped=bonus_capped,
     )

@@ -1,40 +1,51 @@
-# Last-attempt readiness
+# Fourth-attempt readiness
 
-**Conditional GO.** Offline review of the second graded run, followed by targeted fixes. Nothing here was verified against a live World after the fixes. No World call, graded run or `mark_build_complete` was made during this review.
+Offline fixes after the third graded run (56/100). No World call, simulation, graded run, `mark_build_complete` or `report_change_live` was made, and nothing under `data/attempts/third` was modified (the SQLite evidence was read from a scratch copy). See `AUDIT-third-attempt.md` for the evidence and DESIGN.md "Fourth attempt decision changes" for the design.
 
-## Second-run evidence (read-only, `halden-reliability/data/attempts/second`)
+## Root causes fixed
 
-- 45 inbox entries: 10 completed, 35 exhausted after 5 attempts; 193 attempts in total.
-- All 35 exhausted tickets hit `Missing shipping line` at least once; 144 attempts failed there. 30 of the 33 orders whose shipping could be observed had no `SHIP` line.
-- Only help-desk writes succeeded (10 replies, 10 status changes). No refund, credit, replacement, label or approval call and no webhook reached the app. **The financial path has never run live.**
-- Order parsing is live-proven up to the policy step: TK-104, TK-127 and TK-132 got through line mapping, item matching, integer balances, gift and final-sale flags under the current parsing code.
-- World envelope: `{ok, data: {status, replayed, response, tool}, error, grade}`. Inner write responses carry their own `ok`: `{"ok": true, "reply_no": 1}` and `{"ok": true, "status": "with_person"}`, where `status` is ticket state.
-- Transient faults: 20 MCP timeouts (30–58 s), 15 MCP `is_error` results and 12 envelope-level read errors; every affected read later succeeded. TK-122 spent 4 attempts on envelope errors that were not retried within the attempt. One Gemini `ReadTimeout` failed a whole attempt. The `again-TK-109` failures are the final log entries and coincide with the end of the run.
-- Latency medians/maximums: `helpdesk_get_ticket` 1.3 s / 58.5 s; `payments_get_order` 0.3 s / 30.0 s. Some ticket reads succeeded after 30–48 s.
-- The captured catalog has input schemas only, no output schemas. The Factory catalog includes `practice_reset`; whether this account has a practice instance with app-tool access is unknown.
-
-## Fixes in this review
-
-1. **Envelope error codes** are extracted from strings, numbers and nested `error`/`code`/`response` fields. Reads retry any envelope error up to 3 times; writes retry only `503`, `service_unavailable` and `temporarily_unavailable`, always with the same idempotency key.
-2. **out_of_stock** is recognised as an envelope error, an inner `ok: false` error, an inner `status`, or an MCP `is_error` code. Only `out_of_stock` on replacement or exchange triggers the R3 fallback. Timeouts, transient errors, unknown errors and other refusals never fall back and never refund.
-3. **Payment receipts**: an explicit inner `ok: true` confirms the operation even when `status` is domain state. Refusal statuses (`failed`, `error`, `refused`, `declined`, `out_of_stock`) still override `ok: true`. Amount, order, line and customer echoes must still match.
-4. **Gemini HTTP timeouts** move to the fallback model. All model output still passes the same safety checks; null risk flags still hand off.
-5. **Shipping (approved interpretation).** `payments_get_order` documents the shipping fee as the line `SHIP`. With no `SHIP` line and no other shipping indication, shipping refund is zero. Seller-error returns proceed normally: replacement first (R3) and a free label (R5). A valid `SHIP` line is refunded separately for seller error and counts toward the R10 approval amount. Duplicate, malformed or overdrawn `SHIP` lines, top-level `shipping*` fields, or item lines that look like shipping go to a person. No shipping amount is ever inferred.
+| Third-run evidence | Cause | Fix |
+|---|---|---|
+| Approval `ap_1` (TK-139, $252.00) exhausted 5 attempts with `KeyError` at `traffic.py:757`. No money moved. | `decide()` required an `approval_id` key that `teamchat_get_approval` does not return. The shape was assumed, never observed. | `verified_decision` reads only documented-compatible fields. The status (`status`/`decision`, flat or under `approval`) is required. Any ID, subject or amount that is present must match. Subject and amount must be confirmed by the World record or the webhook. Disagreements raise `Unverified approval` before the claim and before any payment. Diagnostics log the key layout only. |
+| 15 of 27 tickets asked "Is the item unused and in original condition?" | The prompt said null for unknown; only explicit booleans passed. | Grounded condition evidence; prompt rewritten; ask only if the answer changes the outcome. |
+| 5 of 27 asked "Please confirm the item name or SKU." | Exact string equality only. | Normalized, token, SKU or name in the text, single item line. Ties still ask. |
+| TK-107, TK-126 asked for identity. | Owner match was required even for gifts. | Gift recipient quoting the order number gets credit in their own ID (R8, R9). |
+| TK-127 asked about normal use. | `normal_use` had to be explicitly true. | A defect report counts as normal use unless the text describes misuse (setting). |
+| Holiday tickets (TK-120, TK-121, TK-136 and later) never reached 2.0.0 rules. | Same condition question. | As above; holiday window, bonus, limit and pinning covered end to end. |
+| Discovery: one broad question per person; each answered with one policy line. | Personas answer one fact per question. | 27 focused questions, answers mapped to 6 decision settings used by `interpret_ticket`; change-order interviews. |
+| "R1, R6, R5, R10 R10" approval reason. | R10 appended twice. | Appended once. |
+| `again-*` redeliveries of question tickets replayed the old question. | Plans were final per ticket. | Changed ticket text is reinterpreted once under a new effect phase. Unchanged text replays. |
 
 ## Verified offline
 
-- 266 tests pass, including 54 regressions in `tests/test_final_review.py`. Ruff passes for `src`, `tests` and `scripts`. The generated-product copy and digest check passes. `git diff --check` is clean.
-- Every financial step generated by `financial()` validates against the historical World input schemas: refund, credit, replacement, exchange, label, approval request, reply and set_status. All amounts are integer cents.
-- Holiday activation time is the change order's own `virtual_now` (asserted in `test_change_live.py`); no run date is hard-coded. Mold 2.0.0 matches the change order: 45 days for Nov 15–Dec 31 deliveries, 10% late-credit bonus after the label fee, $150 approval limit.
-- Plans and effects are persisted per ticket and step with fixed idempotency keys. Approval plans are frozen. Owner, dispute, 90-day history and balances are rechecked before paying.
+- `uv run pytest -q`: 374 passed (287 before). New: `tests/test_fourth_attempt.py` (53 workflow tests built from run-3 failures) and `tests/test_decision_units.py` (32). Every workflow test checks payments to the cent, label, reply and ticket status.
+- The TK-139 workflow replays end to end with five approval shapes. Each makes exactly one refund of 25,200 cents, a charged label, a reply and the solved status, under concurrent and repeated webhooks. Ten unverifiable shapes never pay and leave the approval pending. Recovery after failed attempts pays exactly once. The rejected path makes no payment.
+- `uv run ruff check src tests scripts`: clean.
+- The generated product copy has the same source digest. Its own checks pass: 23 policy tests and 326 integration tests (1 skipped).
+- `git diff --check`: clean.
 
-## Assumptions and remaining live risks
+## Decisions taken without a stakeholder answer (defaults; discovery can change them)
 
-- Payment, label, replacement and approval **response shapes are unobserved**. The approval request must return `approval_id`; otherwise high-value tickets stall without paying.
-- The `approval.decided` webhook payload and type name are unobserved. The approval channel is sent as `refund-approvals` (policy text says `#refund-approvals`).
-- Item matching requires the model's description to equal a line's name, SKU or ID exactly; near-misses ask the customer.
-- Re-sent tickets replay their saved plan under the original policy rather than re-evaluating under the holiday policy.
-- R10 compares item plus shipping combined against the limit. A bonus credit above the remaining balance goes to a person.
-- A 30 s call timeout inside an 85 s attempt leaves little room when the World is slow. Six workers each open their own session per attempt.
-- Separate payment, label and reply calls are not atomic. A partial failure retries with the same keys and relies on World idempotent replay.
-- Use `practice_reset` or any practice instance only with explicit authorization and confirmation that it is not graded data.
+| Setting | Default | Why |
+|---|---|---|
+| `unstated_condition` | `ask` | Never invent "unused". Asks only when the answer changes the outcome. |
+| `unused_implies_original` | `true` | "Never worn / tags on" describes original condition. Missing parts are priced by R7. |
+| `defect_presumed_normal_use` | `true` | R3 covers defects in normal use. Misuse words keep the question. |
+| `late_return_default` | `ask` | R2 lets the customer choose credit or exchange. |
+| `bonus_over_cap` | `cap` | "Everything else stays the same" keeps R6. The World refuses amounts above the remaining balance. |
+| `gift_recipient_credit` | `recipient` | R8 assumes the recipient returns the gift; credit is not cash. |
+
+## Remaining uncertainties
+
+- The real `teamchat_get_approval` keys are still unobserved. The fix accepts every documented-compatible shape and fails closed otherwise, so a different layout would stall the approval again without paying. The new log line would show the key layout.
+- Condition and item matching still depend on Gemini plus the deterministic checks. The phrase lists are heuristic. A silent customer inside the window is still asked (default `unstated_condition=ask`), which costs closure if the business would accept it.
+- The discovery classifiers are keyword based. Unclear answers keep defaults, and replies are recorded for review. Persona answers were never seen for these new questions.
+- The bonus cap means most holiday late credits equal the remaining balance. If the business wants the full bonus, R6 and the World's balance limit would conflict.
+- Whether `again-*` deliveries carry customer replies is unknown. The follow-up path acts only on changed text.
+- What "deferred" vs "handled" means for questions and handoffs is undocumented; behaviour unchanged.
+- Multi-item returns in one ticket still ask which item (one line per plan).
+- R10 still compares item plus shipping together (more approvals, never fewer).
+
+## Readiness
+
+Ready for the fourth attempt, with the uncertainties above. The confirmed incident (the approval KeyError) and the confirmed causes of 20 of the 27 run-3 questions are fixed and covered by workflow tests. Safety, exactly-once and pinning behaviour are unchanged and still tested. Readiness does not cover what cannot be verified offline: the live approval response shape and how the personas answer the new questions. Before starting, confirm explicit authorization, a fresh `HALDEN_ATTEMPT` directory, and that the Relay runs this commit.

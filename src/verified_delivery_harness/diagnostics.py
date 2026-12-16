@@ -48,10 +48,15 @@ MESSAGES = {
     "Duplicate lines",
     "World tool returned an error",
     "Invalid ticket text",
+    "Unverified approval",
+    "Interview unavailable",
+    "Invalid business rules",
+    "Unknown approval",
+    "Approval busy",
+    "Approval collision",
+    "Balance changed during approval",
     "Invalid World object",
     "Missing shipping line",
-    "Unverified approval",
-    "Balance changed during approval",
     "Conflicting effect",
     "Gemini unavailable",
     "Attempted to exit cancel scope in a different task than it was entered in",
@@ -101,6 +106,10 @@ def describe_error(exc, seen=None):
             "delivered_on",
             "list_price",
             "lines",
+            "approval_id",
+            "subject",
+            "amount",
+            "decision",
         )
     ):
         message = "missing field " + exc.args[0]
