@@ -102,7 +102,7 @@ RETURNING = re.compile(
     r"\b(return\w*|send\w*|sent back|ship\w* back|refund\w*|bring\w* back|give back|giving back)\b",
     re.IGNORECASE,
 )
-CLAUSES = re.compile(r"[.;!?,\n]|\b(?:but|and|while|though|although|except|plus)\b", re.IGNORECASE)
+CLAUSES = re.compile(r"[.;!?,\n]|\b(?:but|and|while|though|although|except|plus)\b|(?=\bwithout\b)", re.IGNORECASE)
 ONLY = re.compile(r"^\W*(?:only|just|instead|rather)\b", re.IGNORECASE)
 
 

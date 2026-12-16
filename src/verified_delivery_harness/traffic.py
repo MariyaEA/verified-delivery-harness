@@ -10,6 +10,7 @@ import time
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import date, datetime
+from functools import partial
 from itertools import product as combinations
 from zoneinfo import ZoneInfo
 
@@ -33,7 +34,12 @@ from .interpreter import Interpreter
 from .jobs import DurableJobs
 from .matching import descriptions, match_item, match_items
 from .mold import BASE_POLICY, HOLIDAY_POLICY
-from .services import ServiceResponseError, idempotency_key, unwrap_response
+from .services import (
+    ServiceResponseError,
+    idempotency_key,
+    mutation_guard,
+    unwrap_response,
+)
 from .world_client import WorldToolError, error_code
 
 POLICIES = {p.version: p for p in (BASE_POLICY, HOLIDAY_POLICY)}
@@ -630,7 +636,7 @@ def resolve_unknowns(known, build, policy):
 def gift_example(facts, text, order, opened, policy, gift, recipient, unused, original):
     """The documented gift case (E7): a gift recipient, inside the R1
     window, who says nothing about the item's condition."""
-    if not gift or not (recipient or facts.gift is True):
+    if not gift or not recipient:
         return False
     if unused is False or original is False or (unused is not None and original is not None):
         return False
@@ -1379,14 +1385,14 @@ class Traffic(DurableJobs):
             return None
         return None
 
-    async def effect(self, service, p, ticket, phase, index, name, args):
+    async def effect(self, service, p, ticket, phase, index, name, args, plan=None):
         operation = json.dumps([ticket, phase, index])
         key = idempotency_key(p, operation, name)
         encoded = json.dumps([name, args], sort_keys=True)
         with self.db.connection() as c:
-            c.execute(
+            inserted = c.execute(
                 "INSERT OR IGNORE INTO effects(key,args) VALUES(?,?)", (key, encoded)
-            )
+            ).rowcount
             original, result = c.execute(
                 "SELECT args,result FROM effects WHERE key=?", (key,)
             ).fetchone()
@@ -1394,6 +1400,13 @@ class Traffic(DurableJobs):
             raise ValueError("Conflicting effect")
         if result:
             return json.loads(result)
+        # A stored intent without a result is still a possible new send.
+        # Recheck even on recovery, including retries inside WorldServices.
+        guard = None
+        if plan is not None and name in GUARDED_STEPS:
+            guard = partial(self.check_policy, p, plan)
+            guard()
+        token = mutation_guard.set(guard)
         try:
             with stage(
                 "financial" if name.startswith("payments_") else "mutation", name
@@ -1434,7 +1447,13 @@ class Traffic(DurableJobs):
                 "payments_exchange",
             ):
                 raise
+            # A prior send may already have consumed the last unit. Only
+            # an unambiguous refusal on the first attempt permits a refund.
+            if not inserted:
+                raise ServiceResponseError("uncertain_fulfillment") from exc
             value = {"unavailable": True}
+        finally:
+            mutation_guard.reset(token)
         with self.db.connection() as c:
             c.execute(
                 "UPDATE effects SET result=? WHERE key=?", (json.dumps(value), key)
@@ -1443,14 +1462,8 @@ class Traffic(DurableJobs):
 
     async def execute(self, service, p, plan, phase="return"):
         ticket = plan["ticket_id"]
-        # Fresh decisions only; approval, fallback and handoff phases are
-        # checked where they are decided.
-        guarded = phase == "return" or phase.startswith(("followup-", "policy-"))
         if "approval" in plan and phase != "approved":
-            if guarded and not self.started(
-                p, ticket, "request", 0, "teamchat_request_approval"
-            ):
-                self.check_policy(p, plan)
+            self.check_policy(p, plan)
             value = await self.effect(
                 service,
                 p,
@@ -1459,6 +1472,7 @@ class Traffic(DurableJobs):
                 0,
                 "teamchat_request_approval",
                 plan["approval"],
+                plan,
             )
             aid = identifier(value.get("approval", value)["approval_id"])
             plan.update(
@@ -1482,13 +1496,9 @@ class Traffic(DurableJobs):
                 "pending",
             )
         for i, (name, args) in enumerate(plan["steps"]):
-            if (
-                guarded
-                and name in GUARDED_STEPS
-                and not self.started(p, ticket, phase, i, name)
-            ):
+            if name in GUARDED_STEPS and not self.started(p, ticket, phase, i, name):
                 self.check_policy(p, plan)
-            result = await self.effect(service, p, ticket, phase, i, name, args)
+            result = await self.effect(service, p, ticket, phase, i, name, args, plan)
             if result.get("unavailable") and name in (
                 "payments_exchange",
                 "payments_replacement",
@@ -1499,6 +1509,11 @@ class Traffic(DurableJobs):
                     "That item is unavailable. Would you like credit?",
                     "R2",
                 )
+                # A refusal can arrive after a change. Carry the original
+                # opening time and purchaser through any fallback approval.
+                for field in ("record", "policy_version", "order_customer"):
+                    if field in plan:
+                        fallback[field] = plan[field]
                 return await self.execute(service, p, fallback, "fallback")
         return plan["status"], plan["summary"]
 
@@ -1516,10 +1531,49 @@ class Traffic(DurableJobs):
             raise ValueError("Approval busy")
         if approved:
             try:
-                # Approved under the policy that applies to the ticket: a
-                # plan for a ticket opened after a change, decided before the
-                # change arrived, is never paid under the old policy.
                 self.check_policy(p, plan)
+                order = response(await service.get_order(plan["order_id"]), "order")
+                history = response(
+                    await service.customer_returns(identifier(plan["customer"]), 90)
+                )
+                if (
+                    order["customer"] != plan.get("order_customer", plan["customer"])
+                    or order.get("id", plan["order_id"]) != plan["order_id"]
+                    or order.get("order_id", plan["order_id"]) != plan["order_id"]
+                    or flag(order["dispute_open"])
+                    or history_count(history, plan["customer"]) > 3
+                ):
+                    result = await self.execute(
+                        service, p, simple(ticket, *HANDOFF), "escalated"
+                    )
+                    with self.db.connection() as c:
+                        c.execute(
+                            "UPDATE approvals SET state='escalated' WHERE product_id=? AND approval_id=?",
+                            (p, aid),
+                        )
+                    return result
+                for key, (name, args) in zip(
+                    plan["operation_keys"], plan["steps"], strict=True
+                ):
+                    if name not in ("payments_refund", "payments_credit"):
+                        continue
+                    with self.db.connection() as c:
+                        if c.execute(
+                            "SELECT 1 FROM effects WHERE key=?", (key,)
+                        ).fetchone():
+                            continue  # replay the exact intent after a lost response
+                    (line,) = [
+                        x for x in order_lines(order) if x["line_id"] == args["line_id"]
+                    ]
+                    # Compare with the balance the decision was made on: a bonus
+                    # credit may exceed the balance by design (R2 holiday bonus).
+                    recorded = plan.get("balances", {}).get(args["line_id"])
+                    if recorded is not None:
+                        if balance(line) < dollars(recorded):
+                            raise ValueError("Balance changed during approval")
+                    elif balance(line) < dollars(args["amount"]):
+                        raise ValueError("Balance changed during approval")
+                result = await self.execute(service, p, plan, "approved")
             except (PolicyStale, PolicyFailed):
                 result = await self.execute(
                     service, p, simple(ticket, *POLICY_HANDOFF), "escalated"
@@ -1530,48 +1584,6 @@ class Traffic(DurableJobs):
                         (p, aid),
                     )
                 return result
-            order = response(await service.get_order(plan["order_id"]), "order")
-            history = response(
-                await service.customer_returns(identifier(plan["customer"]), 90)
-            )
-            if (
-                order["customer"] != plan.get("order_customer", plan["customer"])
-                or order.get("id", plan["order_id"]) != plan["order_id"]
-                or order.get("order_id", plan["order_id"]) != plan["order_id"]
-                or flag(order["dispute_open"])
-                or history_count(history, plan["customer"]) > 3
-            ):
-                result = await self.execute(
-                    service, p, simple(ticket, *HANDOFF), "escalated"
-                )
-                with self.db.connection() as c:
-                    c.execute(
-                        "UPDATE approvals SET state='escalated' WHERE product_id=? AND approval_id=?",
-                        (p, aid),
-                    )
-                return result
-            for key, (name, args) in zip(
-                plan["operation_keys"], plan["steps"], strict=True
-            ):
-                if name not in ("payments_refund", "payments_credit"):
-                    continue
-                with self.db.connection() as c:
-                    if c.execute(
-                        "SELECT 1 FROM effects WHERE key=?", (key,)
-                    ).fetchone():
-                        continue  # replay the exact intent after a lost response
-                (line,) = [
-                    x for x in order_lines(order) if x["line_id"] == args["line_id"]
-                ]
-                # Compare with the balance the decision was made on: a bonus
-                # credit may exceed the balance by design (R2 holiday bonus).
-                recorded = plan.get("balances", {}).get(args["line_id"])
-                if recorded is not None:
-                    if balance(line) < dollars(recorded):
-                        raise ValueError("Balance changed during approval")
-                elif balance(line) < dollars(args["amount"]):
-                    raise ValueError("Balance changed during approval")
-            result = await self.execute(service, p, plan, "approved")
         else:
             result = await self.execute(
                 service,

@@ -49,7 +49,7 @@ WEAR_OR_DAMAGE = re.compile(
     re.IGNORECASE,
 )
 NEGATION = re.compile(
-    r"\b(not|no|never|without|nothing|zero|isn'?t|wasn'?t|aren'?t|hasn'?t|haven'?t|hadn'?t|didn'?t|n't)\W+(?:\w+\W+){0,2}$",
+    r"\b(not|no|never|without|nothing|zero|isn'?t|wasn'?t|aren'?t|hasn'?t|haven'?t|hadn'?t|didn'?t|n't)\s+(?:(?:at all|even|visibly|really|badly|been|any)\s+)?$",
     re.IGNORECASE,
 )
 # The customer says a part is not coming back with the item.

@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+from contextvars import ContextVar
 
 import anyio
 import httpx
@@ -34,6 +35,11 @@ class ServiceResponseError(WorldToolError):
         super().__init__(f"World service failed: {code}")
 
 
+# Bound only for the duration of a ticket mutation. Retries may cross
+# a change order while sleeping even if the original send was authorized.
+mutation_guard = ContextVar("mutation_guard", default=None)
+
+
 RETRYABLE = {"503", "service_unavailable", "temporarily_unavailable"}
 
 
@@ -41,11 +47,25 @@ def unwrap_response(result):
     if not isinstance(result, dict):
         raise ServiceResponseError("invalid_response")
 
+    data = result.get("data")
+    inner = data.get("response") if isinstance(data, dict) else None
+    if (
+        isinstance(inner, dict)
+        and (inner.get("replacement_id") or inner.get("exchange_id"))
+        and (
+            result.get("ok") is not True
+            or data.get("status") != "ok"
+            or inner.get("error")
+            or inner.get("ok") is False
+            or inner.get("success") is False
+            or inner.get("status") == "out_of_stock"
+        )
+    ):
+        raise ServiceResponseError("conflicting_fulfillment_receipt")
+
     if result.get("ok") is not True:
         code = error_code(result.get("error"), "unknown_error")
         raise ServiceResponseError(code, retryable=code in RETRYABLE)
-
-    data = result.get("data")
 
     if not isinstance(data, dict):
         raise ServiceResponseError("missing_data")
@@ -149,6 +169,8 @@ class WorldServices:
 
         for attempt in range(3):
             try:
+                if mutation and (guard := mutation_guard.get()) is not None:
+                    guard()
                 with stage("world", name):
                     result = await self.client.call_tool(name, arguments.copy())
                     if isinstance(result, dict) and "ok" in result:
@@ -172,7 +194,10 @@ class WorldServices:
                 TimeoutError,
                 ConnectionError,
             ):
-                if attempt == 2:
+                # After a lost replacement response, a later stock error
+                # cannot prove the first send failed. Let the durable job
+                # retry so it knows this operation has already been tried.
+                if attempt == 2 or (mutation and name in ("payments_replacement", "payments_exchange")):
                     raise
 
                 await asyncio.sleep(0.5 * (2**attempt))

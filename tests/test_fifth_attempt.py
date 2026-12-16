@@ -1065,3 +1065,178 @@ async def test_observed_live_approval_layout_is_verified():
     other = ok(approval={**raw["data"]["response"]["approval"], "subject": "TK-9"})
     with pytest.raises(ValueError):
         verified_decision(other, "ap_1", plan, hook)
+
+
+async def test_change_during_approval_balance_read_blocks_payment(desk):
+    fast(desk)
+    e1(desk)
+    desk.item.update(line(30000))
+    await at(desk, desk.ticket["opened_at"])
+    await settle(desk)
+    original = desk.get_order
+
+    async def changed(oid):
+        change_order(desk)
+        desk.activate("2.0.0", EFFECTIVE)
+        return await original(oid)
+
+    desk.get_order = changed
+    desk.get_approval = AsyncMock(return_value=ok(status="approved"))
+    hook = {"approval_id": "A", "subject": "T", "amount": 29200, "decision": "approved"}
+    await desk.app.enqueue("P", "w", "approval.decided", None, hook)
+    assert not desk.payments()
+    assert statuses(desk)[-1] == "with_person"
+
+
+async def test_change_during_replacement_blocks_stale_fallback(desk):
+    fast(desk)
+    e4(desk)
+    desk.item.update(paid=16000, remaining=16000)
+    original = desk.write
+
+    async def changed(name, args, key):
+        if name == "payments_replacement":
+            change_order(desk)
+            return ok(ok=False, error="out_of_stock")
+        return await original(name, args, key)
+
+    desk.write = changed
+    await at(desk, "2026-12-14T21:00:00Z")
+    desk.activate("2.0.0", EFFECTIVE)
+    await settle(desk)
+    assert not desk.payments()
+    assert statuses(desk)[-1] == "with_person"
+
+
+async def test_change_before_retry_blocks_unconfirmed_old_intent(desk):
+    fast(desk)
+    e1(desk)
+    original = desk.write
+    attempts = []
+
+    async def changed(name, args, key):
+        if name == "payments_refund":
+            attempts.append(key)
+            if len(attempts) == 1:
+                change_order(desk)
+                desk.activate("2.0.0", EFFECTIVE)
+                raise TimeoutError
+        return await original(name, args, key)
+
+    desk.write = changed
+    await at(desk, desk.ticket["opened_at"])
+    await settle(desk)
+    assert len(attempts) == 1
+    assert not desk.payments()
+    assert statuses(desk)[-1] == "with_person"
+
+
+async def test_replacement_receipt_conflicting_with_stock_error_never_refunds(desk):
+    e4(desk)
+    refuse_replacement(desk, ok(ok=True, replacement_id="rp", status="out_of_stock"))
+    desk.app.attempts_limit = 1
+    await at(desk, "2026-12-11T15:00:00Z")
+    assert not desk.payments()
+    assert not replies(desk)
+
+
+async def test_change_during_service_backoff_blocks_second_send(desk):
+    from verified_delivery_harness.halden_services import HaldenServices
+
+    fast(desk)
+    e1(desk)
+    service = HaldenServices("P", {"mcp_url": "https://example.invalid", "app_token": "test"})
+    service.services.tools["payments_refund"] = {
+        "inputSchema": {"properties": {"idempotency_key": {}}}
+    }
+
+    async def fake_call(name, args):
+        if service.client.call_tool.await_count == 1:
+            change_order(desk)
+            desk.activate("2.0.0", EFFECTIVE)
+            return {"ok": False, "error": "503"}
+        return ok(success=True)
+
+    service.client.call_tool = AsyncMock(side_effect=fake_call)
+    original = desk.write
+
+    async def write(name, args, key):
+        if name == "payments_refund":
+            return await service.write(name, args, key)
+        return await original(name, args, key)
+
+    desk.write = write
+    await at(desk, desk.ticket["opened_at"])
+    await settle(desk)
+    assert service.client.call_tool.await_count == 1
+    assert statuses(desk)[-1] == "with_person"
+
+
+async def test_gift_purchaser_does_not_get_recipient_silence_exception(desk):
+    e7(desk, "I bought the fleece as a gift. Can I return it?")
+    desk.ticket["customer"] = desk.order["customer"]
+    await desk.send(days=10)
+    assert not money(desk)
+    assert statuses(desk) == ["waiting_on_customer"]
+
+
+async def test_missing_part_negation_does_not_hide_separate_damage(desk):
+    say(
+        desk,
+        "Unused boot, no laces. Scratched and missing the strap.",
+        item_description="boot",
+        unused=True,
+        original_condition=False,
+        missing_parts=True,
+    )
+    await desk.send(days=9)
+    assert not money(desk)
+
+
+async def test_returning_one_kit_part_without_another_is_not_a_whole_kit(desk):
+    cook_kit(desk)
+    say(
+        desk,
+        "I am returning the unused pan from my cook kit without the pot.",
+        item_description="pan",
+        unused=True,
+    )
+    await desk.send(days=12)
+    assert money(desk) == [("payments_refund", "L", 4343)]
+
+
+@pytest.mark.parametrize("through_services", [False, True])
+async def test_stock_error_after_lost_replacement_receipt_never_refunds(desk, through_services):
+    from verified_delivery_harness.halden_services import HaldenServices
+
+    fast(desk)
+    e4(desk)
+    desk.app.attempts_limit = 2
+    service = HaldenServices("P", {"mcp_url": "https://example.invalid", "app_token": "test"})
+    service.services.tools["payments_replacement"] = {
+        "inputSchema": {"properties": {"idempotency_key": {}}}
+    }
+    original = desk.write
+    keys = []
+
+    async def fake_call(name, args):
+        keys.append(args["idempotency_key"])
+        if len(keys) == 1:
+            raise TimeoutError
+        return {"ok": False, "error": "out_of_stock"}
+
+    service.client.call_tool = fake_call
+
+    async def write(name, args, key):
+        if name != "payments_replacement":
+            return await original(name, args, key)
+        if through_services:
+            return await service.write(name, args, key)
+        return await fake_call(name, {"idempotency_key": key})
+
+    desk.write = write
+    await at(desk, "2026-12-11T15:00:00Z")
+    await settle(desk)
+    assert len(set(keys)) == 1
+    assert not desk.payments()
+    assert "solved" not in statuses(desk)
