@@ -288,3 +288,17 @@ async def test_unparseable_deadline_is_not_stored(relay, desk):
     with desk.db.connection() as c:
         assert c.execute("SELECT deadline FROM relay_timing").fetchone()[0] is None
 
+
+
+async def test_accepted_ticket_survives_503_beyond_normal_retry_budget(desk):
+    original = desk.get_ticket
+    desk.get_ticket = AsyncMock(side_effect=[
+        *[ServiceResponseError("503", retryable=True) for _ in range(5)],
+        await original("T"),
+    ])
+    desk.app.early_defer = 0
+    first = await desk.send()
+    assert first["status"] == "deferred"
+    await settle(desk)
+    assert desk.payments() == [("payments_refund", 17200)]
+    assert await desk.send() == first

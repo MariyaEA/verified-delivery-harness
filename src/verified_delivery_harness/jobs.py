@@ -8,6 +8,7 @@ from jsonschema import ValidationError
 
 from .deployment import PolicyPending
 from .diagnostics import capture, note, stage, warn
+from .world_client import WorldToolError
 
 
 class DurableJobs:
@@ -100,6 +101,7 @@ class DurableJobs:
                 version = ""
                 error = None
                 permanent = None
+                outage = False
                 held = None
                 with capture() as events:
                     try:
@@ -132,6 +134,9 @@ class DurableJobs:
                         raise
                     except Exception as exc:  # noqa: BLE001 - per-attempt isolation
                         error = type(exc).__name__
+                        # Acknowledged work stays due across a documented
+                        # temporary outage, even after the usual five tries.
+                        outage = isinstance(exc, WorldToolError) and exc.code == "503"
                         if isinstance(exc, ValidationError):
                             permanent = "Invalid World arguments. Review required."
                         elif isinstance(exc, KeyError) and exc.args in (
@@ -159,10 +164,10 @@ class DurableJobs:
                         )
                     continue
                 terminal = error is not None and (
-                    permanent is not None or attempt >= self.attempts_limit
+                    permanent is not None or (attempt >= self.attempts_limit and not outage)
                 )
                 due = (
-                    time.time() + min(30, self.backoff * 2 ** (attempt - 1))
+                    time.time() + min(30, self.backoff * 2 ** min(attempt - 1, 16))
                     if error and not terminal
                     else 0
                 )

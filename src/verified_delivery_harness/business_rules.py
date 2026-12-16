@@ -322,7 +322,7 @@ REQUIREMENTS = [
      "Must every money call carry an idempotency key so a repeat is not paid twice?",
      "Stable idempotency keys per ticket, phase and step; effects table."),
     ("outage", "sam",
-     "Which of your systems return HTTP 503 or other temporary errors, and how should we handle those errors?",
+     "Does the help desk sometimes return HTTP 503, and how should we retry those temporary errors?",
      r"\b(503|5\d\d|unavailable|outages?|temporar\w*|briefly down|goes down|is down|time-?outs?)\b",
      "Does the help desk ever return 503 or go down briefly, and what should we do when it does?",
      "World calls retry transient errors (services.py); durable job retries with backoff (jobs.py); replies and payments keep their idempotency keys across retries."),
@@ -343,7 +343,9 @@ REQUIREMENT_FOLLOW_UPS = {r[4]: r[0] for r in REQUIREMENTS}
 def interview_plan(people=None):
     """(persona, question, setting_or_None) in asking order: one question per
     documented requirement first, then the open settings, then the rest."""
-    plan = [(p, q, None) for _, p, q, *_ in REQUIREMENTS]
+    # Ask Sam about the documented outage before optional questions or retries.
+    ordered = sorted(REQUIREMENTS, key=lambda entry: entry[0] != "outage")
+    plan = [(p, q, None) for _, p, q, *_ in ordered]
     plan += [(p, q, s) for s, (p, q, _) in SETTING_QUESTIONS.items()]
     asked = {q for _, q, _ in plan}
     for persona, questions in GENERAL_QUESTIONS.items():

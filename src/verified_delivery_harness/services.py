@@ -193,7 +193,9 @@ class WorldServices:
                 WorldToolError,
                 TimeoutError,
                 ConnectionError,
-            ):
+            ) as exc:
+                if isinstance(exc, WorldToolError) and exc.code == "exceeds_remaining":
+                    raise
                 # After a lost replacement response, a later stock error
                 # cannot prove the first send failed. Let the durable job
                 # retry so it knows this operation has already been tried.

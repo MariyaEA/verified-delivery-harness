@@ -1442,16 +1442,21 @@ class Traffic(DurableJobs):
                 ):
                     raise ServiceResponseError("unconfirmed_payment")
         except WorldToolError as exc:
-            if exc.code != "out_of_stock" or name not in (
+            if exc.code == "exceeds_remaining" and name in ("payments_credit", "payments_refund"):
+                # The same key replays this refusal. Persist it before any
+                # help-desk call so recovery never resends or splits the money.
+                value = {"balance_refused": True}
+            elif exc.code != "out_of_stock" or name not in (
                 "payments_replacement",
                 "payments_exchange",
             ):
                 raise
-            # A prior send may already have consumed the last unit. Only
-            # an unambiguous refusal on the first attempt permits a refund.
-            if not inserted:
-                raise ServiceResponseError("uncertain_fulfillment") from exc
-            value = {"unavailable": True}
+            else:
+                # A prior send may already have consumed the last unit. Only
+                # an unambiguous refusal on the first attempt permits a refund.
+                if not inserted:
+                    raise ServiceResponseError("uncertain_fulfillment") from exc
+                value = {"unavailable": True}
         finally:
             mutation_guard.reset(token)
         with self.db.connection() as c:
@@ -1499,6 +1504,18 @@ class Traffic(DurableJobs):
             if name in GUARDED_STEPS and not self.started(p, ticket, phase, i, name):
                 self.check_policy(p, plan)
             result = await self.effect(service, p, ticket, phase, i, name, args, plan)
+            if result.get("balance_refused") and name in ("payments_credit", "payments_refund"):
+                handoff = simple(
+                    ticket, "with_person", "Our team will review your remaining balance.", "R6"
+                )
+                outcome = await self.execute(service, p, handoff, "balance-refused")
+                if phase == "approved":
+                    with self.db.connection() as c:
+                        c.execute(
+                            "UPDATE approvals SET state='escalated' WHERE product_id=? AND approval_id=?",
+                            (p, plan["approval_id"]),
+                        )
+                return outcome
             if result.get("unavailable") and name in (
                 "payments_exchange",
                 "payments_replacement",

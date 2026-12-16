@@ -845,8 +845,7 @@ async def test_d6_e3_under_holiday_policy_offers_167_20(desk):
 
 async def test_d6_holiday_bonus_credit_respects_payment_service_refusal(desk):
     """$167.20 credit on a $160 line: approval (> $150), then the payment
-    service refuses. The same request is retried unchanged; no other
-    amount, split or refund is ever tried."""
+    service permanently refuses. No retry, split or refund is allowed."""
     e3_holiday(desk)
     say(desk, "Hiking boots, unworn. Store credit please.", item_description="hiking boots",
         requested_action="credit")
@@ -870,7 +869,12 @@ async def test_d6_holiday_bonus_credit_respects_payment_service_refusal(desk):
     await desk.app.enqueue("P", "w", "approval.decided", None, hook)
     await settle(desk)
     credit = [a["amount"] for n, a, _ in desk.calls if n == "payments_credit"]
-    assert credit and set(credit) == {16720}
+    assert credit == [16720]
+    assert statuses(desk)[-1] == "with_person"
+    assert desk.app.approvals.get("P", "A")["state"] == "escalated"
+    desk.restart()
+    await desk.app.enqueue("P", "duplicate", "approval.decided", None, hook)
+    assert sum(n == "payments_credit" for n, _, _ in desk.calls) == 1
     assert not [n for n, _, _ in desk.calls if n == "payments_refund"]
     assert "solved" not in statuses(desk)
 
@@ -931,7 +935,9 @@ async def test_d8_idempotency_reply_does_not_cover_outage():
     plan = {r[0]: r for r in b.REQUIREMENTS}
     idem, outage = plan["idempotency"], plan["outage"]
     assert idem[1] == outage[1] == "sam" and idem[2] != outage[2]
-    assert "503" in outage[2] and len(outage[2]) <= 500
+    assert "HTTP 503" in outage[2] and "help desk" in outage[2].lower()
+    assert len(outage[2]) <= 500
+    assert b.interview_plan()[0] == ("sam", outage[2], None)
 
     def rec(q, reply):
         return {"persona_id": "sam", "question": q, "reply": reply}
