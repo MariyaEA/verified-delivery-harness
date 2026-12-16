@@ -646,6 +646,33 @@ def gift_example(facts, text, order, opened, policy, gift, recipient, unused, or
     return 0 <= days <= policy.return_window(delivered)
 
 
+def decision_evidence(line, part, request, policy):
+    """Sanitized arithmetic of one item's decision: cents, flags and rule
+    names only, never customer text, names or emails. Run 4 could not
+    confirm amounts without the ticket text (TK-122's $110)."""
+    decision = evaluate_return(request, policy)
+    without_bonus = evaluate_return(request, replace(policy, late_credit_bonus=dollars(0)))
+    bonus = decision.amount - without_bonus.amount
+    return {
+        "line_id": str(line.get("line_id"))[:60],
+        "kit_part": part is not None,
+        "action": decision.action,
+        "rules": list(decision.rules),
+        "reason": decision.reason,
+        "paid_cents": cents(request.item_paid),
+        "remaining_cents": cents(request.item_paid - request.already_refunded),
+        "shipping_paid_cents": cents(request.shipping_paid),
+        "shipping_refund_cents": cents(decision.shipping_refund),
+        "label_fee_cents": cents(decision.label_fee),
+        "missing_parts": request.missing_parts,
+        "calculated_cents": cents(decision.amount),
+        "bonus_rate": str(policy.late_credit_bonus),
+        "bonus_cents": cents(bonus) if bonus > 0 else 0,
+        "bonus_over_remaining": decision.bonus_capped,
+        "bonus_cap_applied": decision.bonus_capped and request.cap_bonus,
+    }
+
+
 async def settled(awaitable):
     """(True, value) or (False, exception), so a prefetched read fails only
     where it is used."""
@@ -1027,6 +1054,11 @@ async def interpret_ticket(
             )
         record["amount_cents"] = plan.get("amount", 0)
         record["approval_required"] = "approval" in plan
+        record["decision"] = [
+            decision_evidence(line, part, request, policy)
+            for line, part, request in entries
+        ]
+        record["reply_rules"] = plan.get("summary", "").split(" ", 1)[0][:80]
         plan["order_customer"] = owner
         return finish(plan, "decide")
 

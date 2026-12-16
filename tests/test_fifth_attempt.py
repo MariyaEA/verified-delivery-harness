@@ -962,3 +962,106 @@ async def test_d8_question_budget_still_60():
     budget = b.MAX_QUESTIONS - len(change_plan(KNOWN_PEOPLE)) - 1 - len(plan)
     follow = b.follow_up_plan(records, KNOWN_PEOPLE, budget)
     assert len(plan) + len(follow) + len(change_plan(KNOWN_PEOPLE)) <= b.MAX_QUESTIONS
+
+
+# --------------------------------------------- Phase 5 evidence, fixtures
+
+
+def saved_record(desk, ticket="T"):
+    import json
+
+    with desk.db.connection() as c:
+        return json.loads(
+            c.execute("SELECT plan FROM plans WHERE ticket=?", (ticket,)).fetchone()[0]
+        )["record"]
+
+
+async def test_record_has_holiday_bonus_arithmetic_without_private_data(desk):
+    import json
+
+    e3_holiday(desk)
+    desk.ticket["text"] = "Hiking boots, unworn, from Jane Doe jane@example.invalid. Refund."
+    await at(desk, "2026-12-14T21:00:00Z")
+    record = saved_record(desk)
+    assert record["policy_version"] == "2.0.0"
+    assert record["policy_effective_at"] == EFFECTIVE
+    assert record["opened_at"] == "2026-12-14T21:00:00Z"
+    assert record["branch"] == "decide"
+    (item,) = record["decision"]
+    assert item == {
+        "line_id": "L",
+        "kit_part": False,
+        "action": "offer_credit_or_exchange",
+        "rules": ["R2", "R6", "R5"],
+        "reason": "Return evaluated using the active policy.",
+        "paid_cents": 16000,
+        "remaining_cents": 16000,
+        "shipping_paid_cents": 695,
+        "shipping_refund_cents": 0,
+        "label_fee_cents": 800,
+        "missing_parts": False,
+        "calculated_cents": 16720,  # ($160 - $8) x 1.1
+        "bonus_rate": "0.10",
+        "bonus_cents": 1520,
+        "bonus_over_remaining": True,
+        "bonus_cap_applied": False,
+    }
+    text = json.dumps(record)
+    for private in ("Jane", "jane@", "Hiking boots, unworn", '"C"'):
+        assert private not in text
+
+
+async def test_record_shows_shipping_paid_with_a_replacement(desk):
+    e4(desk)
+    desk.stock = False
+    await at(desk, "2026-12-11T15:00:00Z")
+    (item,) = saved_record(desk)["decision"]
+    assert (item["action"], item["shipping_paid_cents"]) == ("offer_replacement", 695)
+    assert item["calculated_cents"] == 0  # the replacement itself moves no money
+
+
+async def test_record_shows_capped_bonus_when_cap_setting_applies(desk):
+    from verified_delivery_harness.business_rules import BusinessRules, save
+
+    save(desk.db, BusinessRules(bonus_over_cap="cap"))
+    e3_holiday(desk)
+    await at(desk, "2026-12-14T21:00:00Z")
+    (item,) = saved_record(desk)["decision"]
+    assert item["calculated_cents"] == 16000 and item["bonus_cap_applied"] is True
+    assert item["bonus_cents"] == 800
+
+
+async def test_observed_live_approval_layout_is_verified():
+    """Run 4 teamchat_get_approval (attempts_log approval_shape, all four
+    approvals): approval:{amount, channel, minute, reason, status, subject},
+    no approval_id. The parser and webhook correlation are unchanged."""
+    from verified_delivery_harness.traffic import approval_shape, verified_decision
+
+    plan = {"ticket_id": "TK-1", "amount": 41200}
+    raw = ok(
+        approval={
+            "amount": 41200,
+            "channel": "refund-approvals",
+            "minute": 431,
+            "reason": "R1, R6, R5, R10",
+            "status": "approved",
+            "subject": "TK-1",
+        }
+    )
+    hook = {"approval_id": "ap_1", "subject": "TK-1", "amount": 41200, "decision": "approved", "by": "tomas"}
+    assert verified_decision(raw, "ap_1", plan, hook) is True
+    rejected = ok(approval={**raw["data"]["response"]["approval"], "status": "rejected"})
+    assert verified_decision(rejected, "ap_1", plan, {**hook, "decision": "rejected"}) is False
+    assert approval_shape(raw["data"]["response"]) == [
+        "approval:dict{amount,channel,minute,reason,status,subject}"
+    ]
+    for bad in (
+        {**hook, "amount": 41201},  # webhook disagrees on the amount
+        {**hook, "decision": "rejected"},  # webhook disagrees on the decision
+        {**hook, "subject": "TK-2"},
+    ):
+        with pytest.raises(ValueError, match="Unverified approval"):
+            verified_decision(raw, "ap_1", plan, bad)
+    other = ok(approval={**raw["data"]["response"]["approval"], "subject": "TK-9"})
+    with pytest.raises(ValueError):
+        verified_decision(other, "ap_1", plan, hook)
