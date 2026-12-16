@@ -4,6 +4,7 @@ import inspect
 import json
 import logging
 import os
+import re
 import time
 
 from dotenv import load_dotenv
@@ -147,6 +148,45 @@ async def relay_call(session, name, arguments):
     return WorldClient.parse_result(result)
 
 
+TIMING_TABLE = """CREATE TABLE IF NOT EXISTS relay_timing(
+    mid TEXT PRIMARY KEY, tool TEXT, request_id TEXT, received_at REAL,
+    deadline TEXT, queue_ms REAL, handler_ms REAL, transport_ms REAL,
+    total_ms REAL, ack_status TEXT, ack_attempts INTEGER)"""
+
+
+def sanitized_deadline(value):
+    """The item's deadline as given, only if it is a number or a timestamp."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)[:32]
+    if isinstance(value, str) and re.fullmatch(r"[0-9T:.+\-Z ]{1,40}", value):
+        return value
+    return None
+
+
+def record_timing(item, received, started, handled):
+    """Run 4 could not show where late answers spent their time. One row
+    per Relay message: receipt (wall), the supplied deadline, queue and
+    handler time; the reply transport and final acknowledgement are added
+    by acknowledge(). No ticket text, customer data or credentials."""
+    args = item.get("args") if isinstance(item.get("args"), dict) else {}
+    request = args.get("request_id") if item.get("tool") == "deliver" else None
+    tool = item.get("tool", item.get("kind"))
+    with storage.connection() as c:
+        c.execute(TIMING_TABLE)
+        c.execute(
+            "INSERT OR IGNORE INTO relay_timing VALUES(?,?,?,?,?,?,?,NULL,NULL,NULL,0)",
+            (
+                item["message_id"],
+                tool if tool in FACTORY_TOOLS or tool in ("webhook", "probe", "health") else "other",
+                request if isinstance(request, str) and len(request) <= 200 else None,
+                time.time() - (time.monotonic() - received),
+                sanitized_deadline(item.get("deadline")),
+                (started - received) * 1000,
+                (handled - started) * 1000,
+            ),
+        )
+
+
 async def answer(session, item, received):
     started = time.monotonic()
     reply = {"message_id": item["message_id"]}
@@ -156,6 +196,10 @@ async def answer(session, item, received):
         warn("dispatch", exc)
         reply["error"] = {"code": "dispatch_error"}
     handled = time.monotonic()
+    try:
+        record_timing(item, received, started, handled)
+    except Exception as exc:  # noqa: BLE001 - evidence must never block a reply
+        warn("timing", exc)
     with storage.connection() as c:
         c.execute(
             "INSERT OR IGNORE INTO relay_outbox VALUES(?,?,NULL)",
@@ -191,6 +235,22 @@ async def acknowledge(session, reply, started, tool="replay"):
                         "UPDATE relay_outbox SET status=? WHERE mid=?",
                         (result["status"], reply["message_id"]),
                     )
+            with storage.connection() as c:
+                c.execute(TIMING_TABLE)
+                c.execute(
+                    """UPDATE relay_timing SET transport_ms=?,total_ms=?,ack_status=?,
+                    ack_attempts=? WHERE mid=?""",
+                    (
+                        (returned - sent) * 1000,
+                        (returned - started) * 1000,
+                        result.get("status")
+                        if result.get("status")
+                        in ("accepted", "duplicate", "expired", "unknown")
+                        else "invalid",
+                        attempt + 1,
+                        reply["message_id"],
+                    ),
+                )
             timing.info(
                 "reply tool=%s status=%s attempt=%d transport_ms=%.2f total_ms=%.2f",
                 tool,
@@ -212,6 +272,12 @@ async def acknowledge(session, reply, started, tool="replay"):
             )
             warn("ack", exc)
             await asyncio.sleep(0.25 * 2**attempt)
+    with storage.connection() as c:
+        c.execute(TIMING_TABLE)
+        c.execute(
+            "UPDATE relay_timing SET ack_status='failed',ack_attempts=3 WHERE mid=?",
+            (reply["message_id"],),
+        )
     raise ConnectionError("Relay acknowledgement unavailable")
 
 

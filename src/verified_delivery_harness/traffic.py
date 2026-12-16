@@ -646,6 +646,15 @@ def gift_example(facts, text, order, opened, policy, gift, recipient, unused, or
     return 0 <= days <= policy.return_window(delivered)
 
 
+async def settled(awaitable):
+    """(True, value) or (False, exception), so a prefetched read fails only
+    where it is used."""
+    try:
+        return True, await awaitable
+    except Exception as exc:  # noqa: BLE001 - re-raised at the point of use
+        return False, exc
+
+
 def asked_customer(plan):
     """A finished question to the customer, with a text digest to compare."""
     return (
@@ -742,8 +751,37 @@ async def interpret_ticket(
         re.IGNORECASE,
     ):
         return handoff(*HANDOFF[1:], branch="handoff.risk_text")
-    with stage("gemini"):
-        facts = await model.interpret({"text": text})
+    # Run 4: a model call of 2-8 s and 7-8 strictly sequential World calls.
+    # The model needs only the text, so it runs while this job's own MCP
+    # session (task-bound, never shared) reads the order and the 90-day
+    # history, which depend only on the ticket. Results are used in the
+    # original order: a read error surfaces only where the sequential code
+    # made that read, so risk handoffs and identity checks still come first.
+    prefetched = {}
+    model_task = asyncio.create_task(model.interpret({"text": text}))
+    try:
+        early = payload.get("order_id") or t.get("order_id")
+        if isinstance(early, str) and early.strip() and len(early) <= 200:
+            with stage("prefetch_order", "payments_get_order"):
+                prefetched["order", early] = await settled(service.get_order(early))
+        with stage("prefetch_history", "helpdesk_customer_returns"):
+            prefetched["history", customer] = await settled(
+                service.customer_returns(customer, 90)
+            )
+        with stage("gemini"):
+            facts = await model_task
+    finally:
+        if not model_task.done():
+            model_task.cancel()
+
+    async def read(key, call):
+        if key in prefetched:
+            ok_, value = prefetched.pop(key)
+            if not ok_:
+                raise value
+            return value
+        return await call()
+
     usage = getattr(model, "usage", None)
     if isinstance(usage, dict) and isinstance(usage.get("model"), str):
         record["model"] = usage["model"]
@@ -775,7 +813,10 @@ async def interpret_ticket(
             branch="ask.identity",
         )
     with stage("order", "payments_get_order"):
-        order = response(await service.get_order(identifier(oid)), "order")
+        oid = identifier(oid)
+        order = response(
+            await read(("order", oid), lambda: service.get_order(oid)), "order"
+        )
     if order.get("id", oid) != oid or order.get("order_id", oid) != oid:
         return ask("Please confirm your order number.", branch="ask.order_mismatch")
     owner = identifier(order["customer"])
@@ -797,7 +838,12 @@ async def interpret_ticket(
         return handoff(*HANDOFF[1:], branch="handoff.dispute")
     with stage("history", "helpdesk_customer_returns"):
         recent = history_count(
-            response(await service.customer_returns(customer, 90)), customer
+            response(
+                await read(
+                    ("history", customer), lambda: service.customer_returns(customer, 90)
+                )
+            ),
+            customer,
         )
     if recent > 3:
         return handoff(*HANDOFF[1:], branch="handoff.history")
