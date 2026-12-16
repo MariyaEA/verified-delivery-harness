@@ -105,13 +105,13 @@ def test_rules_from_clear_answers_only(tmp_path):
     rules = business_rules.derive(
         {
             "unstated_condition": "Just refund it, we trust customers.",
-            "bonus_over_cap": "Hmm, cap it, or maybe send it to the team for review.",
+            "bonus_over_cap": "Hmm, cap the bonus, or maybe send it to the team for review.",
             "late_return_default": None,
         }
     )
     assert rules.unstated_condition == "accept"
     assert rules.sources["unstated_condition"]["from"] == "discovery"
-    assert rules.bonus_over_cap == "cap"  # unclear answer keeps the default
+    assert rules.bonus_over_cap == "bonus"  # unclear answer keeps the default
     assert rules.sources["bonus_over_cap"]["reason"] == "unclear answer"
     assert rules.late_return_default == "ask"
     db = Storage(str(tmp_path / "rules.sqlite3"))
@@ -198,7 +198,8 @@ def rec(question, reply, persona="tomas", setting=None):
     [  # replies in the personas' observed style: one policy line
         ("gift_recipient_credit", "R8 Gifts. A gift recipient gets store credit only.", "recipient"),
         ("defect_presumed_normal_use", "R3 Defects. An item defective in normal use is covered for 1 year.", True),
-        ("bonus_over_cap", "R6 Cap. A refund or credit never exceeds what was paid for the returned items.", "cap"),
+        ("bonus_over_cap", "Cap the holiday bonus so the credit never exceeds what was paid.", "cap"),
+        ("bonus_over_cap", "Send bonus credits above the amount paid to the team for review.", "handoff"),
         ("unstated_condition", "Ask them first.", "ask"),
         ("unstated_condition", "Just refund it, we trust them.", "accept"),
     ],
@@ -214,23 +215,31 @@ def test_unclear_answers_get_one_follow_up_within_budget():
     plan = new_product_plan(KNOWN_PEOPLE)
     records = [rec(q, "About 400 return requests a week.", p, s) for p, q, s in plan]
     follow = business_rules.follow_up_plan(records, KNOWN_PEOPLE, 99)
-    assert sorted(s for _, _, s in follow) == sorted(business_rules.SETTING_QUESTIONS)
-    worst = len(plan) + len(follow) + len(change_plan(KNOWN_PEOPLE)) + 1
-    assert worst <= business_rules.MAX_QUESTIONS
+    settings = [s for _, _, s in follow if s]
+    # Setting follow-ups come first, then one rephrase per requirement.
+    assert settings == list(business_rules.SETTING_QUESTIONS)
+    assert [s for _, _, s in follow[: len(settings)]] == settings
+    assert len(follow) == len(settings) + len(business_rules.REQUIREMENTS)
+    budget = business_rules.MAX_QUESTIONS - len(change_plan(KNOWN_PEOPLE)) - 1 - len(plan)
+    assert budget >= len(settings)
+    assert len(plan) + len(business_rules.follow_up_plan(records, KNOWN_PEOPLE, budget)) + len(
+        change_plan(KNOWN_PEOPLE)
+    ) + 1 <= business_rules.MAX_QUESTIONS
     assert len(business_rules.follow_up_plan(records, KNOWN_PEOPLE, 2)) == 2
     answered = records + [rec(q, "No.", p, None) for p, q, _ in follow]
     rules = business_rules.from_records(answered)
     assert rules.unstated_condition == "ask" and rules.gift_recipient_credit == "handoff"
-    assert rules.bonus_over_cap == "handoff" and rules.defect_presumed_normal_use is False
+    # "No, do not cap" keeps the bonus on top, as in the change's worked example.
+    assert rules.bonus_over_cap == "bonus" and rules.defect_presumed_normal_use is False
     assert rules.sources["bonus_over_cap"]["from"] == "follow_up"
     assert business_rules.follow_up_plan(answered, KNOWN_PEOPLE, 99) == []
 
 
 def test_change_answer_overrides_build_answer_for_bonus():
     question = business_rules.SETTING_QUESTIONS["bonus_over_cap"][1]
-    build = [rec(question, "Cap it at what they paid.", setting="bonus_over_cap")]
+    build = [rec(question, "Cap the bonus at what they paid.", setting="bonus_over_cap")]
     (change,) = [x for x in change_plan(KNOWN_PEOPLE) if x[2] == "bonus_over_cap"]
-    later = [rec(change[1], "Send those to the team for review.", setting=change[2])]
+    later = [rec(change[1], "Send bonus credits to the team for review.", setting=change[2])]
     assert business_rules.from_records(build).bonus_over_cap == "cap"
     assert business_rules.from_records(build + later).bonus_over_cap == "handoff"
 
@@ -245,3 +254,19 @@ def test_approval_shape_reaches_attempt_trace_without_values():
     assert "approval:dict{decision_text,id}" in bad_event["keys"]
     assert "status" in bad_event["problems"]
     assert "secret" not in json.dumps(events)
+
+
+def test_r6_restatement_does_not_cap_the_holiday_bonus():
+    """Run 3: people answer with a rule's text. R6 alone says nothing about
+    the bonus, so it leaves the documented default ($152 plus 10% = $167.20)
+    and asks the yes/no follow-up."""
+    question = business_rules.SETTING_QUESTIONS["bonus_over_cap"][1]
+    reply = "R6 Cap. A refund or credit never exceeds what was paid for the returned items, less anything already refunded on them."
+    records = [rec(question, reply, setting="bonus_over_cap")]
+    rules = business_rules.from_records(records)
+    assert rules.bonus_over_cap == "bonus"
+    assert rules.sources["bonus_over_cap"]["reason"] == "answer did not address the setting"
+    follow = business_rules.follow_up_plan(records, KNOWN_PEOPLE, 99)
+    assert [s for _, _, s in follow if s] == ["bonus_over_cap"]
+    yes = records + [rec(follow[0][1], "Yes.", "tomas", None)]
+    assert business_rules.from_records(yes).bonus_over_cap == "cap"

@@ -36,6 +36,7 @@ from verified_delivery_harness.services import WorldServices
 from verified_delivery_harness.storage import Storage
 from verified_delivery_harness.traffic import (
     Traffic,
+    approval_problems,
     balance,
     count,
     flag,
@@ -425,15 +426,16 @@ async def approval(services, value, subject, wait, entry):
         raw = await services.execute("teamchat_get_approval", {"approval_id": aid})
         entry.setdefault("get_approval_shape", shape(raw))
         try:
-            a = response(raw, "approval")
-            entry["approval_fields_match_decide"] = (
-                a["approval_id"] == aid
-                and a["subject"] == subject
-                and count(a["amount"]) == APPROVAL_CENTS
+            # The production parser itself, without a webhook: problems []
+            # or ["pending"] mean decide() would accept this layout.
+            _, states, problems = approval_problems(
+                raw, aid, {"ticket_id": subject, "amount": APPROVAL_CENTS}, {}
             )
-            statuses.append(a["status"] if TOKEN.fullmatch(str(a["status"])) else "<str>")
+            entry["production_parser_problems"] = problems
+            state = states[0] if states else "<none>"
+            statuses.append(state if TOKEN.fullmatch(str(state)) else "<str>")
         except Exception as exc:  # noqa: BLE001
-            entry["approval_fields_match_decide"] = outcome(exc)
+            entry["production_parser_problems"] = [outcome(exc)]
             break
         if statuses[-1] != "pending" or time.monotonic() >= deadline:
             break

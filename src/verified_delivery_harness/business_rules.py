@@ -14,7 +14,10 @@ not settled by the page, and run 3 showed they drive most outcomes:
 - late_return_default: day 31-60 without a stated preference: "ask" whether
   credit or exchange, or issue "credit" directly.
 - bonus_over_cap: a holiday-bonus credit above what is left on the line is
-  capped at that balance ("cap", R6 wins) or sent to a person ("handoff").
+  paid with the bonus on top ("bonus", the default: the change order's worked
+  example offers $167.20 = $152 plus 10% on a $160 item), capped at that
+  balance ("cap", R6 wins) or sent to a person ("handoff"). Only an answer
+  that speaks about the bonus changes it; a restatement of R6 alone does not.
 - gift_recipient_credit: a gift recipient quoting the order number may get
   store credit in their own customer ID ("recipient"), or only after a person
   reviews ("handoff").
@@ -34,7 +37,7 @@ DEFAULTS = {
     "unused_implies_original": True,
     "defect_presumed_normal_use": True,
     "late_return_default": "ask",
-    "bonus_over_cap": "cap",
+    "bonus_over_cap": "bonus",
     "gift_recipient_credit": "recipient",
 }
 
@@ -43,7 +46,7 @@ ALLOWED = {
     "unused_implies_original": (True, False),
     "defect_presumed_normal_use": (True, False),
     "late_return_default": ("ask", "credit"),
-    "bonus_over_cap": ("cap", "handoff"),
+    "bonus_over_cap": ("bonus", "cap", "handoff"),
     "gift_recipient_credit": ("recipient", "handoff"),
 }
 
@@ -114,6 +117,7 @@ SETTING_QUESTIONS = {
         [
             (r"\b(cap|never exceeds?|no more than|limit(ed)? to|at most)\b", "cap"),
             (r"\b(person|team|review|escalate|hand)\b", "handoff"),
+            (r"\b(on top|full bonus|pay the bonus|keep the bonus|bonus (still |always )?applies|allow (it|the bonus))\b", "bonus"),
         ],
     ),
     "gift_recipient_credit": (
@@ -199,7 +203,7 @@ FOLLOW_UPS = {
     ),
     "bonus_over_cap": (
         "To confirm: if the 10% holiday bonus would take a credit above what the customer paid, should we cap it at the amount paid? Please answer yes or no.",
-        [(r"^\W*yes\b", "cap"), (r"^\W*no\b", "handoff")],
+        [(r"^\W*yes\b", "cap"), (r"^\W*no\b", "bonus")],
     ),
     "gift_recipient_credit": (
         "To confirm: may a gift recipient who gives the order number receive store credit in their own name? Please answer yes or no.",
@@ -207,17 +211,135 @@ FOLLOW_UPS = {
     ),
 }
 FOLLOW_UP_SETTING = {q: s for s, (q, _) in FOLLOW_UPS.items()}
+# A reply must speak about this topic to change the setting. Run 3 showed
+# people answer with a rule's text; "R6 Cap. ... never exceeds ..." restates
+# R6 and says nothing about the holiday bonus. A yes/no follow-up passes.
+REQUIRED_TOPIC = {"bonus_over_cap": r"(\bbonus|\bholiday|\b10 ?%)"}
 
-# No limit is documented for ask_person. Keep the whole attempt (build,
-# follow-ups and change order) within a fixed, reviewable budget.
-MAX_QUESTIONS = 40
+# The brief's Factory contract v1 documents ask_person as "Up to 60
+# questions per order". Whether a change order has its own 60 is not stated,
+# so the build, its follow-ups and the change order share one budget.
+MAX_QUESTIONS = 60
+
+# Documented requirements, each asked of its owner in one focused question.
+# Run 3 showed a person answers a broad question with a single fact (Tomas
+# was asked about five topics and answered only R5), so every requirement
+# gets its own question. expect: a reply that addresses the requirement.
+# A reply that does not gets the rephrased question once, within budget.
+# implementation: where the answer is enforced at runtime.
+REQUIREMENTS = [
+    ("success", "rosa",
+     "How do you measure success for the returns desk, and what closure rate do you expect?",
+     r"\b(70|percent|%|breach|without (my|the) team)",
+     "What share of routine tickets should close without your team touching them?",
+     "Routine tickets close without a person; questions only when the answer changes the outcome (resolve_unknowns)."),
+    ("R11", "rosa",
+     "Which situations must always go to your team rather than be decided automatically?",
+     r"\b(R11|injur|safety|legal|dispute)",
+     "Which customer situations, such as injuries or legal threats, must go to a person?",
+     "Risk text and model flags hand off before any payment (handoff.risk*)."),
+    ("R11.history", "rosa",
+     "How many returns by the same customer in the last 90 days should send a ticket to your team?",
+     r"\b(R11|more than (3|three)|90 days)",
+     "At how many recent returns by one customer should your team review the ticket?",
+     "helpdesk_customer_returns(90) > 3 hands off (handoff.history)."),
+    ("R5", "tomas",
+     "How do the original shipping fee and the $8 return label fee work on a refund?",
+     r"\b(R5|label|shipping)",
+     "When do we refund the original shipping fee and when do we deduct a label fee?",
+     "evaluate_return R5: free label and shipping refund on seller error, otherwise $8 once per return (combined())."),
+    ("R6", "tomas",
+     "What is the most we may refund or credit on an item that was already partly refunded?",
+     r"\b(R6|never exceed|already refunded|cap)",
+     "Can a refund or credit ever exceed what was paid for the item?",
+     "R6 cap per line; payments_refund refuses more than the remaining balance; bonus cap setting."),
+    ("R10", "tomas",
+     "Above what amount does a single refund or store credit need approval, and where is it approved?",
+     r"\b(R10|\$?250|approv)",
+     "What refund amount needs a person's approval before we pay it?",
+     "Plans above policy.approval_limit wait for teamchat approval (financial(), combined())."),
+    ("payment_method", "tomas",
+     "Which payment method should refunds be returned to?",
+     r"\b(original payment|payment method|same card)",
+     "Do refunds always go back to the original payment method?",
+     "payments_refund refunds the order's line; no other payout path exists."),
+    ("R1", "ivy",
+     "How many days after delivery does an unused item qualify for a full refund, and is the delivery day day 0?",
+     r"\b(R1|30 days|day 0|full refund)",
+     "What is the full-refund return window, counted from the delivery date?",
+     "policy.return_window; day 0 is delivery (evaluate_return R1)."),
+    ("R2", "ivy",
+     "What do customers get when they return an unused item after the full-refund window, and when do returns stop?",
+     r"\b(R2|store credit|exchange|day 60|60 days)",
+     "What happens to unused returns between day 31 and day 60?",
+     "R2 offers credit with the amount, or an exchange; late_return_default setting."),
+    ("R3", "ivy",
+     "How long are defective items covered, and do we offer a replacement or a refund first?",
+     r"\b(R3|defect|replacement|1 year|one year)",
+     "What do we offer for an item that fails in normal use?",
+     "R3 replacement first, refund fallback when out of stock or declined; defect_presumed_normal_use setting."),
+    ("R4", "ivy",
+     "Can a final-sale item ever be returned, for example when it is defective or we sent the wrong one?",
+     r"\b(R4|final.sale)",
+     "What is our rule for returning final-sale items?",
+     "R4 declines non-defective final-sale items; wrong item on a final-sale line goes to a person."),
+    ("R7", "ivy",
+     "How much do we deduct when an item comes back without all the parts it was sold with?",
+     r"\b(R7|15|missing|incomplete)",
+     "What happens to the refund when parts are missing from a returned item?",
+     "R7 15% deduction on that item."),
+    ("R8", "ivy",
+     "What may a customer receive when they return an item they were given as a gift?",
+     r"\b(R8|gift|store credit)",
+     "Can a gift recipient get money back, or only store credit?",
+     "R8 credit only; gift_recipient_credit setting."),
+    ("R9", "ivy",
+     "What must a customer give us to identify their order before we act on a return?",
+     r"\b(R9|order number|email)",
+     "What do we do when a customer gives neither an order number nor a matching email?",
+     "R9 asks for the order number or matching email and takes no other action (ask.identity)."),
+    ("R12", "ivy",
+     "What should happen when a customer returns one part of a kit, or a kit with parts missing?",
+     r"\b(R12|kit)",
+     "How is a single kit part refunded?",
+     "R12 kit price x part list price / sum of list prices (matching kit parts)."),
+    ("reply_style", "ivy",
+     "What should a customer reply contain, and how should it be signed?",
+     r"\b(plain|short|sign|Halden Trail Support|clause)",
+     "How should our replies to customers be written and signed?",
+     "messages(): short reply naming the rules, signed Halden Trail Support."),
+    ("test_mode", "sam",
+     "Are payments in test mode, and is there anything we must never call?",
+     r"\b(test mode|test payment)",
+     "Should every payment call go to the test payment system?",
+     "World app token only; live money is never configured."),
+    ("idempotency", "sam",
+     "Which service errors should we retry, and with which idempotency key?",
+     r"\b(idempoten|key|retry|503)",
+     "Do money calls need idempotency keys, and what should we retry?",
+     "Stable idempotency keys per ticket, phase and step; effects table; 5 retries."),
+    ("approval_channel", "sam",
+     "Which team chat channel should refund approval requests be posted to?",
+     r"(refund-approvals|channel)",
+     "Where in team chat do approval requests go?",
+     "teamchat_request_approval channel refund-approvals."),
+    ("duplicates", "sam",
+     "Can the same ticket or webhook be delivered more than once, and how should we treat repeats?",
+     r"\b(twice|more than once|duplicate|approval\.decided|again)",
+     "Can an approval decision arrive twice, and what should happen the second time?",
+     "Deliveries and approvals are deduplicated; ApprovalStore claim; effects keyed."),
+]
+REQUIREMENT_FOLLOW_UPS = {r[4]: r[0] for r in REQUIREMENTS}
 
 
 def interview_plan(people=None):
-    """(persona, question, setting_or_None) in asking order."""
-    plan = [(p, q, s) for s, (p, q, _) in SETTING_QUESTIONS.items()]
+    """(persona, question, setting_or_None) in asking order: one question per
+    documented requirement first, then the open settings, then the rest."""
+    plan = [(p, q, None) for _, p, q, *_ in REQUIREMENTS]
+    plan += [(p, q, s) for s, (p, q, _) in SETTING_QUESTIONS.items()]
+    asked = {q for _, q, _ in plan}
     for persona, questions in GENERAL_QUESTIONS.items():
-        plan.extend((persona, q, None) for q in questions)
+        plan.extend((persona, q, None) for q in questions if q not in asked)
     if people is not None:
         plan = [x for x in plan if x[0] in people]
     return plan
@@ -228,6 +350,9 @@ def classify(setting, reply, follow_up=False):
     if not isinstance(reply, str) or not reply.strip():
         return None, "no reply"
     options = SETTING_QUESTIONS[setting][2]
+    required = REQUIRED_TOPIC.get(setting)
+    if required and not follow_up and not re.search(required, reply, re.IGNORECASE):
+        return None, "answer did not address the setting"
     if follow_up:
         yes_no = FOLLOW_UPS[setting][1]
         for pattern, value in yes_no:
@@ -295,8 +420,42 @@ def from_records(records):
     return BusinessRules(**values, sources=sources)
 
 
+def requirement_coverage(records):
+    """requirement -> {persona, question, reply, status}. status is
+    addressed, unrelated (a reply that does not address it), unanswered or
+    not_asked. The latest asked question (rephrase included) wins."""
+    by_question = {}
+    for record in records:
+        by_question[record.get("question")] = record
+    coverage = {}
+    for rid, persona, question, expect, rephrase, implementation in REQUIREMENTS:
+        status, reply, asked = "not_asked", None, None
+        for q in (question, rephrase):
+            record = by_question.get(q)
+            if not record:
+                continue
+            asked, reply = q, record.get("reply")
+            if not reply:
+                status = "unanswered" if status != "addressed" else status
+            elif re.search(expect, reply, re.IGNORECASE):
+                status = "addressed"
+            elif status != "addressed":
+                status = "unrelated"
+        coverage[rid] = {
+            "persona": persona,
+            "question": asked or question,
+            "reply": reply,
+            "status": status,
+            "implementation": implementation,
+        }
+    return coverage
+
+
 def follow_up_plan(records, people, budget):
-    """Follow-ups for settings without a clear answer, within budget."""
+    """Follow-ups, within budget. First a yes/no question for each setting
+    without a clear answer (these change runtime decisions), then the
+    rephrased question for each requirement whose reply was unrelated or
+    missing. Each follow-up is asked at most once."""
     rules = from_records(records)
     asked = {r.get("question") for r in records}
     plan = []
@@ -310,6 +469,14 @@ def follow_up_plan(records, people, budget):
             and persona in people
         ):
             plan.append((persona, question, setting))
+    coverage = requirement_coverage(records)
+    for rid, persona, _, _, rephrase, _ in REQUIREMENTS:
+        if (
+            coverage[rid]["status"] in ("unrelated", "unanswered")
+            and rephrase not in asked
+            and persona in people
+        ):
+            plan.append((persona, rephrase, None))
     return plan[: max(0, budget)]
 
 
@@ -341,3 +508,31 @@ def load(db):
         ):
             raise ValueError("Invalid business rules")
     return rules
+
+
+def policy_check(records, page_text):
+    """Compare rule statements in replies with the verified policy page.
+
+    A reply that quotes a rule (it starts with "R<n>") is "confirmed" when its
+    words appear in the page, and "differs" otherwise. A difference is an
+    unresolved business decision for the operator before acceptance: the
+    implemented policy is never changed from an answer.
+    """
+
+    def words(value):
+        return " ".join(re.findall(r"[a-z0-9$%.]+", str(value).casefold()))
+
+    page = words(page_text or "")
+    checks = []
+    for record in records:
+        reply = record.get("reply")
+        if not isinstance(reply, str):
+            continue
+        rule = re.match(r"\s*(R\d{1,2})\b", reply)
+        if not rule:
+            continue
+        status = "confirmed" if page and words(reply) in page else "differs"
+        checks.append(
+            {"rule": rule[1], "persona": record.get("persona_id"), "status": status}
+        )
+    return checks

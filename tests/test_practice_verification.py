@@ -217,7 +217,8 @@ async def test_approval_receipt_checked_without_waiting():
     report = await vp.verify(vp.Guard(world), "o", args(**ARMED))
     entry = next(m for m in report["mutations"] if m["tool"] == "teamchat_request_approval")
     assert entry["approval_id_parser"] == "accepted"
-    assert entry["approval_fields_match_decide"] is True
+    # The production parser accepts the layout; only the decision is open.
+    assert entry["production_parser_problems"] == ["pending"]
     assert entry["approval_statuses"] == ["pending"]
     assert entry["decision_webhook"] == "unverified"
     names = world.names()
@@ -299,3 +300,20 @@ async def test_shapes_hide_values():
     phase = vp.shape(documented_view())["data"]["run"]["phase"]
     assert phase["instances"] == {"list": 1, "item": "practice"}
     assert phase["clock"] == "frozen"
+
+
+async def test_practice_reports_production_parser_problems_for_unknown_layout(monkeypatch):
+    """A layout production cannot verify is reported, never assumed."""
+    world = FakeWorld()
+    inner = world.call_tool
+
+    async def call(name, arguments):
+        if name == "teamchat_get_approval":
+            return ok(result={"state": "pending"})
+        return await inner(name, arguments)
+
+    world.call_tool = call
+    report = await vp.verify(vp.Guard(world), "o", args(**ARMED))
+    entry = next(m for m in report["mutations"] if m["tool"] == "teamchat_request_approval")
+    assert "status" in entry["production_parser_problems"]
+    assert entry["get_approval_shape"]  # sanitized key layout recorded

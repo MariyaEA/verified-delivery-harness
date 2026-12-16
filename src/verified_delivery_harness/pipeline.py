@@ -59,11 +59,26 @@ def validate_change(request, page):
     return "updated_page"
 
 
-def save_rules(storage, folder, records):
+def save_rules(storage, folder, records, page_text=None, checked=None):
+    """checked: the records to compare with page_text (default: records). A
+    change order checks only its own answers against the page it read."""
     rules = business_rules.from_records(records)
     business_rules.save(storage, rules)
+    checks = business_rules.policy_check(
+        records if checked is None else checked, page_text
+    )
     (folder / "business_rules.json").write_text(
-        json.dumps({"settings": rules.settings(), "sources": rules.sources}, indent=2)
+        json.dumps(
+            {
+                "settings": rules.settings(),
+                "sources": rules.sources,
+                "requirements": business_rules.requirement_coverage(records),
+                "policy_check": checks,
+                # Reviewed in show_discovery.py before acceptance starts.
+                "unresolved": [c for c in checks if c["status"] == "differs"],
+            },
+            indent=2,
+        )
     )
     return rules
 
@@ -107,7 +122,9 @@ class Pipeline:
                 change_answers = await discovery.interview(follow, path)
             # Newer clear answers (here the holiday bonus vs the R6 cap)
             # override build-time answers before the change is activated.
-            save_rules(self.storage, folder, built + change_answers)
+            save_rules(
+                self.storage, folder, built + change_answers, policy, change_answers
+            )
             active = self.deployment.active_release(product_id)
             if not active or active["version"] != "1.0.0":
                 raise ValueError("Base release missing")
@@ -149,7 +166,7 @@ class Pipeline:
             if follow:
                 records = await discovery.interview(follow, folder / "interviews.json")
             # Clear answers change open decisions; unclear ones keep defaults.
-            save_rules(self.storage, folder, records)
+            save_rules(self.storage, folder, records, policy)
 
         if order["kind"] == "change":
             version = "2.0.0"

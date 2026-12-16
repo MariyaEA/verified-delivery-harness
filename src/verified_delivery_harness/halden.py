@@ -49,6 +49,11 @@ class ReturnRequest:
     kit_part_price: Decimal | None = None
     kit_total_list_price: Decimal | None = None
 
+    # The change order's worked example ("$152 plus 10%" = $167.20 on a $160
+    # item) applies the bonus on top of the R6-capped credit. True caps the
+    # bonus credit at what is left on the line instead (a business decision).
+    cap_bonus: bool = False
+
 
 @dataclass(frozen=True)
 class Decision:
@@ -280,9 +285,13 @@ def evaluate_return(
             Decimal(1) + policy.late_credit_bonus
         )
 
-    # R6 still caps the bonus credit at what is left on the line.
+    # bonus_capped: the bonus takes the credit above what is left on the
+    # line. The R6-capped base is above; the bonus is added on top unless the
+    # business decided to cap it as well.
     bonus_capped = amount > remaining
-    amount = money(min(amount, remaining) + shipping_refund)
+    if request.cap_bonus:
+        amount = min(amount, remaining)
+    amount = money(amount + shipping_refund)
 
     # R10: Approval threshold.
     approval_required = (

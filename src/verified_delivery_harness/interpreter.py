@@ -18,6 +18,7 @@ class TicketIntent(BaseModel):
     exchange_sku: str | None = None
     order_number: str | None = None
     item_description: str | None = None
+    item_descriptions: list[str] | None = None
 
     requested_action: Literal[
         "refund",
@@ -75,6 +76,9 @@ gives no indication either way.
 
 Copy the words the customer uses for the item into item_description (for
 example "the jacket" or a SKU). Leave it null if no item is named.
+When the customer returns more than one item, also list the words for each
+returned item separately in item_descriptions, copied verbatim; otherwise
+leave item_descriptions null. Never list items the customer keeps.
 Copy exchange_sku only when the customer explicitly names a target SKU.
 requested_action is what the customer asks for: refund, credit, exchange or
 replacement; unknown if they do not say.

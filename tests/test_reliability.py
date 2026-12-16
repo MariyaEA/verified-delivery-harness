@@ -413,7 +413,7 @@ async def test_fresh_background_build_and_change(tmp_path, monkeypatch):
             if arguments["question"].startswith("To confirm: may a gift"):
                 return {"ok": True, "data": {"reply": "Yes."}}
             if page == change and "exceed what the customer paid" in arguments["question"]:
-                return {"ok": True, "data": {"reply": "Send those to the team for review."}}
+                return {"ok": True, "data": {"reply": "Send bonus credits to the team for review."}}
             return {"ok": True, "data": {"reply": "mock interview"}}
         assert name == "report_change_live"
         assert runtime.pipeline.deployment.active_release(product)["version"] == "2.0.0"
@@ -440,16 +440,24 @@ async def test_fresh_background_build_and_change(tmp_path, monkeypatch):
     assert await runtime.tasks["new-order"]
     assert db.get_order("new-order")["stage"] == "awaiting_world_notification"
     from verified_delivery_harness import business_rules
+
+    # 5 settings got an unrelated mock answer, so each gets one follow-up
+    # first; unrelated requirement answers get rephrased questions with the
+    # rest of the budget, leaving room for the change order.
+    from verified_delivery_harness.discovery import change_plan as plan_change
     from verified_delivery_harness.discovery import new_product_plan
 
-    # 5 settings got an unrelated mock answer, so each gets one follow-up.
-    asked = len(new_product_plan(["rosa", "tomas", "ivy", "sam"])) + 5
+    people = ["rosa", "tomas", "ivy", "sam"]
+    asked = min(
+        len(new_product_plan(people)) + 5 + len(business_rules.REQUIREMENTS),
+        business_rules.MAX_QUESTIONS - len(plan_change(people)) - 1,
+    )
     assert seen.count("ask_person") == asked
     rules = business_rules.load(db)
     assert rules.unstated_condition == "ask"
     assert rules.sources["unstated_condition"]["from"] == "discovery"
     assert rules.sources["gift_recipient_credit"]["from"] == "follow_up"
-    assert rules.bonus_over_cap == "cap"
+    assert rules.bonus_over_cap == "bonus"
     assert rules.sources["bonus_over_cap"]["from"] == "default"
     assert (directory() / "discovery" / "business_rules.json").exists()
     with db.connection() as c:

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -213,9 +214,14 @@ def test_holiday_credit_bonus():
         HOLIDAY_POLICY,
     )
 
-    # (160 - 8) x 1.1 = 167.20 exceeds the 160.00 paid: R6 caps it.
-    assert result.amount == Decimal("160.00")
+    # The change order's worked example: an E3-like ticket earns $167.20
+    # ($152 plus 10%), above the $160 paid. bonus_capped reports the excess.
+    assert result.amount == Decimal("167.20")
     assert result.bonus_capped
+    capped = evaluate_return(
+        replace(make_request(price="160", days=55), cap_bonus=True), HOLIDAY_POLICY
+    )
+    assert capped.amount == Decimal("160.00")
 
 
 def test_holiday_credit_bonus_below_cap():

@@ -38,6 +38,18 @@ def main():
         print("\nDecision settings:")
         for name, src in rules["sources"].items():
             print(f"  {name} = {src['value']!r}  ({src['from']}: {src['reason']})")
+        coverage = rules.get("requirements", {})
+        if coverage:
+            print("\nRequirement coverage (requirement: status -> runtime behaviour):")
+            for rid, row in coverage.items():
+                print(f"  {rid}: {row['status']} ({row['persona']}) -> {row['implementation']}")
+        for check in rules.get("policy_check", []):
+            print(f"  policy {check['rule']} from {check['persona']}: {check['status']}")
+        unresolved = rules.get("unresolved", [])
+        defaults = [n for n, s in rules["sources"].items() if s["from"] == "default"]
+        print("\nUNRESOLVED before acceptance:")
+        print("  answers that differ from the verified policy page:", unresolved or "none")
+        print("  settings still on their default (no clear answer):", defaults or "none")
     with closing(sqlite3.connect(database().resolve().as_uri() + "?mode=ro", uri=True)) as c:
         c.execute("PRAGMA query_only=ON")
         has = c.execute(

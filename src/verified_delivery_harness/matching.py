@@ -141,3 +141,45 @@ def mentions_other_sku(text, lines):
         if code.casefold() not in known and not re.match(r"^(HO|TK|ORD|ORDER)[-_]?\d", code, re.IGNORECASE):
             return True
     return False
+
+
+def descriptions(facts, text):
+    """Distinct item descriptions the customer actually wrote."""
+    values = getattr(facts, "item_descriptions", None) or []
+    seen = {}
+    for value in values:
+        if isinstance(value, str) and value.strip() and grounded(value, text):
+            seen.setdefault(normalize(value), value.strip())
+    return list(seen.values())
+
+
+def match_items(lines, wanted):
+    """Match several descriptions, each to exactly one distinct line or part.
+
+    Each description is matched on its own words only, so another item named
+    elsewhere in the ticket cannot win its match. Any miss, tie, repeat, or a
+    whole line returned together with one of its own parts gives None.
+    """
+    pairs = []
+    keys = set()
+    for description in wanted:
+        found, _ = match_item(lines, description, description, kit_parts_of)
+        if len(found) != 1:
+            return None
+        line, part = found[0]
+        key = (line["line_id"], None if part is None else repr(sorted(part.items())))
+        if key in keys:
+            return None
+        keys.add(key)
+        pairs.append((line, part))
+    whole = {lid for lid, part in keys if part is None}
+    if any(lid in whole for lid, part in keys if part is not None):
+        return None
+    return pairs
+
+
+def kit_parts_of(line):
+    """Same contract as traffic.kit_parts; imported lazily to avoid a cycle."""
+    from .traffic import kit_parts
+
+    return kit_parts(line)

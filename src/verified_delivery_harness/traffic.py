@@ -23,7 +23,7 @@ from .halden_services import from_minor_units as dollars
 from .halden_services import to_minor_units as cents
 from .interpreter import Interpreter
 from .jobs import DurableJobs
-from .matching import match_item
+from .matching import descriptions, match_item, match_items
 from .mold import BASE_POLICY, HOLIDAY_POLICY
 from .services import ServiceResponseError, idempotency_key, unwrap_response
 from .world_client import WorldToolError, error_code
@@ -103,17 +103,10 @@ def approval_shape(obj):
     )
 
 
-def verified_decision(raw, aid, plan, event):
-    """Return True for approved, False for rejected; raise if unverifiable.
-
-    Run 3 saw teamchat_request_approval answer {ok, approval_id, status} but
-    teamchat_get_approval omit approval_id (KeyError at the old decide()).
-    The tool only documents "one approval request and its status (pending,
-    approved, rejected)", so identity, subject and amount are optional
-    echoes: any value that is present must match, and the frozen plan's
-    subject and amount must be confirmed by the World record or by the
-    approval.decided webhook. The status is required from the World record.
-    """
+def approval_problems(raw, aid, plan, event):
+    """(record, states, problems) for verified_decision and the practice
+    check. problems is empty only for a fully verified final decision;
+    ["pending"] means the layout verified and the decision is still open."""
     obj = response(raw)
     nested = obj.get("approval")
     record = nested if isinstance(nested, dict) and nested else obj
@@ -146,6 +139,21 @@ def verified_decision(raw, aid, plan, event):
         problems.append("pending")
     if not problems and any(h != states[0] for h in hooks):
         problems.append("webhook_disagrees")
+    return obj, states, problems
+
+
+def verified_decision(raw, aid, plan, event):
+    """Return True for approved, False for rejected; raise if unverifiable.
+
+    Run 3 saw teamchat_request_approval answer {ok, approval_id, status} but
+    teamchat_get_approval omit approval_id (KeyError at the old decide()).
+    The tool only documents "one approval request and its status (pending,
+    approved, rejected)", so identity, subject and amount are optional
+    echoes: any value that is present must match, and the frozen plan's
+    subject and amount must be confirmed by the World record or by the
+    approval.decided webhook. The status is required from the World record.
+    """
+    obj, states, problems = approval_problems(raw, aid, plan, event)
     # Key names and value types only, stored in attempts_log so the real
     # teamchat_get_approval layout is visible even when it differs from mocks.
     note(
@@ -247,6 +255,19 @@ def simple(ticket, status, message, rules):
     }
 
 
+def payable(decision, request, policy):
+    """Most one item may pay: R6's remaining balance, plus the holiday bonus
+    on a late-return credit when the bonus is not capped."""
+    remaining = request.item_paid - request.already_refunded
+    if (
+        decision.action in ("credit", "offer_credit_or_exchange")
+        and "R2" in decision.rules
+        and not request.cap_bonus
+    ):
+        return remaining * (1 + policy.late_credit_bonus)
+    return remaining
+
+
 def financial(ticket, order, line, customer, request, policy, sku=None, settings=None):
     settings = settings or BusinessRules()
     decision = evaluate_return(request, policy)
@@ -264,7 +285,8 @@ def financial(ticket, order, line, customer, request, policy, sku=None, settings
         return simple(
             ticket,
             "waiting_on_customer",
-            "Would you prefer store credit or an exchange?",
+            f"We can offer store credit of ${decision.amount:.2f} or an exchange. "
+            "Which would you prefer?",
             rules,
         )
     if (
@@ -283,10 +305,7 @@ def financial(ticket, order, line, customer, request, policy, sku=None, settings
         )
     ship = decision.shipping_refund
     item = decision.amount - ship if action in ("credit", "refund") else dollars(0)
-    if (
-        action in ("credit", "refund")
-        and not 0 < item <= request.item_paid - request.already_refunded
-    ):
+    if action in ("credit", "refund") and not 0 < item <= payable(decision, request, policy):
         return simple(
             ticket, "with_person", "We need to check your remaining balance.", rules
         )
@@ -309,6 +328,7 @@ def financial(ticket, order, line, customer, request, policy, sku=None, settings
         amount=cents(item + ship),
         policy_version=policy.version,
         status="handled",
+        balances={line: cents(request.item_paid - request.already_refunded)},
     )
     if item:
         steps.append(
@@ -366,6 +386,145 @@ def financial(ticket, order, line, customer, request, policy, sku=None, settings
         }
     steps.extend(messages(ticket, "solved", message, rules))
     plan["summary"] = rules + " " + message
+    return plan
+
+
+def item_name(line, part):
+    entry = part or line
+    return str(entry.get("name") or entry.get("sku") or line["line_id"])
+
+
+def combined(ticket, order, customer, entries, policy, settings=None):
+    """One return of several items from one order.
+
+    Each item is decided on its own under the same policy version. R5's $8
+    label fee is deducted once per return, from the item that can best bear
+    it; R10 compares the total money moved by the return with the limit, so
+    splitting a return never avoids an approval. Items that are not
+    returnable (for example R4 final sale) are declined in the same reply.
+    Anything that does not fit a plain refund or credit goes to a person.
+    """
+    settings = settings or BusinessRules()
+    free = replace(policy, label_fee=dollars(0))
+    trial = [evaluate_return(request, free) for _, _, request in entries]
+    for decision in trial:
+        if decision.action == "handoff":
+            return simple(
+                ticket, "with_person", decision.reason, ", ".join(decision.rules)
+            )
+    paying = [
+        i
+        for i, d in enumerate(trial)
+        if d.action in ("refund", "credit", "offer_credit_or_exchange")
+    ]
+    if any(
+        d.action not in ("refund", "credit", "offer_credit_or_exchange", "reject")
+        or d.shipping_refund
+        for d in trial
+    ) or len({trial[i].action for i in paying}) > 1:
+        return simple(
+            ticket,
+            "with_person",
+            "We need to review your multi-item return.",
+            "R1, R2, R5",
+        )
+    bearer = max(paying, key=lambda i: trial[i].amount) if paying else None
+    decisions = [
+        evaluate_return(request, policy) if i == bearer else trial[i]
+        for i, (_, _, request) in enumerate(entries)
+    ]
+    rules = []
+    for d in decisions:
+        rules.extend(r for r in d.rules if r not in rules)
+    rules = [r for r in rules if r != "R10"]
+    declined = [
+        item_name(line, part)
+        for (line, part, _), d in zip(entries, decisions, strict=True)
+        if d.action == "reject"
+    ]
+    note_declined = (
+        f" Not returnable: {', '.join(declined)}." if declined and paying else ""
+    )
+    if not paying:
+        reasons = " ".join(dict.fromkeys(d.reason for d in decisions))
+        return simple(ticket, "solved", reasons, ", ".join(rules))
+    if any(decisions[i].bonus_capped for i in paying) and (
+        settings.bonus_over_cap == "handoff"
+    ):
+        return simple(
+            ticket, "with_person", "We need to review your store credit amount.", "R6"
+        )
+    for i in paying:
+        request = entries[i][2]
+        if not 0 < decisions[i].amount <= payable(decisions[i], request, policy):
+            return simple(
+                ticket,
+                "with_person",
+                "We need to check your remaining balance.",
+                ", ".join(rules),
+            )
+    total = sum((decisions[i].amount for i in paying), dollars(0))
+    action = decisions[paying[0]].action
+    if action == "offer_credit_or_exchange":
+        return simple(
+            ticket,
+            "waiting_on_customer",
+            f"We can offer store credit of ${total:.2f} or an exchange. "
+            "Which would you prefer?" + note_declined,
+            ", ".join(rules),
+        )
+    if total > policy.approval_limit:
+        rules.append("R10")
+    reason = ", ".join(rules)
+    steps = []
+    for i in paying:
+        line, _part, _ = entries[i]
+        steps.append(
+            (
+                "payments_" + action,
+                dict(
+                    order_id=order,
+                    line_id=line["line_id"],
+                    amount=cents(decisions[i].amount),
+                    reason=reason,
+                    **({"customer": customer} if action == "credit" else {}),
+                ),
+            )
+        )
+    steps.append(
+        (
+            "payments_label",
+            {"order_id": order, "line_id": entries[bearer][0]["line_id"], "free": False},
+        )
+    )
+    names = ", ".join(item_name(entries[i][0], entries[i][1]) for i in paying)
+    message = f"Your {action} of ${total:.2f} has been issued for: {names}." + note_declined
+    steps.extend(messages(ticket, "solved", message, reason))
+    plan = {
+        "ticket_id": ticket,
+        "customer": customer,
+        "order_id": order,
+        "line_id": entries[bearer][0]["line_id"],
+        "lines": [entries[i][0]["line_id"] for i in paying],
+        "steps": steps,
+        "amount": cents(total),
+        "policy_version": policy.version,
+        "status": "handled",
+        "summary": reason + " " + message,
+        "balances": {
+            entries[i][0]["line_id"]: cents(
+                entries[i][2].item_paid - entries[i][2].already_refunded
+            )
+            for i in paying
+        },
+    }
+    if total > policy.approval_limit:
+        plan["approval"] = {
+            "subject": ticket,
+            "amount": plan["amount"],
+            "reason": reason,
+            "channel": "refund-approvals",
+        }
     return plan
 
 
@@ -593,27 +752,35 @@ async def interpret_ticket(
                 "R5",
                 "handoff.shipping",
             )
-        matches, method = match_item(items, facts.item_description, text, kit_parts)
-        record.update(match=method, candidates=len(matches), lines=len(items))
-        if len(matches) != 1:
-            return ask(
-                "Which item would you like to return? Please give its name or SKU.",
-                "R1, R12",
-                "ask.item",
+        if len(descriptions(facts, text)) > 1:
+            pairs = match_items(items, descriptions(facts, text))
+            record.update(match="multi", candidates=len(pairs or ()), lines=len(items))
+            if not pairs:
+                return ask(
+                    "Which items would you like to return? Please give each name or SKU.",
+                    "R1, R12",
+                    "ask.items",
+                )
+        else:
+            matches, method = match_item(
+                items, facts.item_description, text, kit_parts
             )
-        line, part = matches[0]
-        remaining = balance(line)
+            record.update(match=method, candidates=len(matches), lines=len(items))
+            if len(matches) != 1:
+                return ask(
+                    "Which item would you like to return? Please give its name or SKU.",
+                    "R1, R12",
+                    "ask.item",
+                )
+            pairs = matches
         if facts.gift and not gift:
             return handoff("We need to verify the gift.", "R8", "handoff.gift_flag")
-        if part and (line["refunded"] or line["credited"]):
+        if any(part and (line["refunded"] or line["credited"]) for line, part in pairs):
             return handoff(
                 "We need to verify previous kit returns.",
                 "R6, R12",
                 "handoff.kit_history",
             )
-        paid = dollars(line["paid"])
-        parts = kit_parts(line)
-        final_sale = flag(line["final_sale"])
         unused, original = condition_evidence(facts, text, rules)
         if rules.unstated_condition == "accept" and not USED.search(text):
             unused = True if unused is None else unused
@@ -622,30 +789,34 @@ async def interpret_ticket(
         requested = facts.requested_action
         if rules.late_return_default == "credit" and requested in ("refund", "unknown"):
             requested = "credit"
-        known = {
-            "unused": unused,
-            "original_condition": original,
-            "defective": facts.defective,
-            "normal_use": normal_use if facts.defective is not False else True,
-            "wrong_item": facts.wrong_item,
-            "damaged_on_arrival": facts.damaged_on_arrival,
-            "missing_parts": False if part else facts.missing_parts,
-        }
-        record["evidence"] = {
-            k: "stated" if v is True else "contradicted" if v is False else "unknown"
-            for k, v in known.items()
-        }
+        if len(pairs) > 1 and (
+            any(
+                getattr(facts, k) is True
+                for k in ("defective", "wrong_item", "damaged_on_arrival")
+            )
+            or facts.missing_parts is True
+            and sum(1 for _, part in pairs if not part) > 1
+        ):
+            # Ticket-level facts cannot say which item is faulty or
+            # incomplete; never spread one item's problem across the order.
+            return handoff(
+                "We need to review which items are affected.",
+                "R3, R5, R7",
+                "handoff.multi_reason",
+            )
 
-        def build(values):
+        def build(values, line, part):
+            paid = dollars(line["paid"])
+            parts = kit_parts(line)
             return ReturnRequest(
                 delivery_date=date.fromisoformat(order["delivered_on"]),
                 opened_date=local_date(opened),
                 identified=True,
                 item_paid=paid,
-                already_refunded=paid - remaining,
+                already_refunded=paid - balance(line),
                 shipping_paid=shipping_paid,
                 gift=gift,
-                final_sale=final_sale,
+                final_sale=flag(line["final_sale"]),
                 requested_action=requested,
                 replacement_available=True,
                 kit_part_price=dollars(count(part["list_price"])) if part else None,
@@ -659,26 +830,51 @@ async def interpret_ticket(
                 damaged_on_arrival=values["damaged_on_arrival"],
                 missing_parts=values["missing_parts"],
                 replacement_declined=facts.replacement_declined is True,
+                cap_bonus=rules.bonus_over_cap == "cap",
             )
 
-        resolved, missing = resolve_unknowns(known, build, policy)
-        record["unknown_mattered"] = missing
-        if missing:
-            message, rules_text = QUESTIONS[missing[0]]
-            return ask(message, rules_text, "ask." + missing[0])
-        request = build(resolved)
+        entries = []
+        for line, part in pairs:
+            known = {
+                "unused": unused,
+                "original_condition": original,
+                "defective": facts.defective,
+                "normal_use": normal_use if facts.defective is not False else True,
+                "wrong_item": facts.wrong_item,
+                "damaged_on_arrival": facts.damaged_on_arrival,
+                "missing_parts": False if part else facts.missing_parts,
+            }
+            record["evidence"] = {
+                k: "stated" if v is True else "contradicted" if v is False else "unknown"
+                for k, v in known.items()
+            }
+
+            def item(values, line=line, part=part):
+                return build(values, line, part)
+
+            resolved, missing = resolve_unknowns(known, item, policy)
+            record["unknown_mattered"] = missing
+            if missing:
+                message, rules_text = QUESTIONS[missing[0]]
+                return ask(message, rules_text, "ask." + missing[0])
+            entries.append((line, part, item(resolved)))
+        request = entries[0][2]
         record["days"] = (request.opened_date - request.delivery_date).days
         record["window"] = policy.return_window(request.delivery_date)
-        sku = facts.exchange_sku
-        if (
-            not sku
-            or sku not in text
-            or not any(x.get("sku") == sku for x in items if x != line)
-        ):
-            sku = None
-        plan = financial(
-            ticket, oid, line["line_id"], customer, request, policy, sku, rules
-        )
+        if len(entries) > 1:
+            plan = combined(ticket, oid, customer, entries, policy, rules)
+        else:
+            line = entries[0][0]
+            sku = facts.exchange_sku
+            if (
+                not sku
+                or sku not in text
+                or not any(x.get("sku") == sku for x in items if x != line)
+            ):
+                sku = None
+            plan = financial(
+                ticket, oid, line["line_id"], customer, request, policy, sku, rules
+            )
         record["amount_cents"] = plan.get("amount", 0)
         record["approval_required"] = "approval" in plan
         plan["order_customer"] = owner
@@ -1035,7 +1231,13 @@ class Traffic(DurableJobs):
                 (line,) = [
                     x for x in order_lines(order) if x["line_id"] == args["line_id"]
                 ]
-                if balance(line) < dollars(args["amount"]):
+                # Compare with the balance the decision was made on: a bonus
+                # credit may exceed the balance by design (R2 holiday bonus).
+                recorded = plan.get("balances", {}).get(args["line_id"])
+                if recorded is not None:
+                    if balance(line) < dollars(recorded):
+                        raise ValueError("Balance changed during approval")
+                elif balance(line) < dollars(args["amount"]):
                     raise ValueError("Balance changed during approval")
             result = await self.execute(service, p, plan, "approved")
         else:
