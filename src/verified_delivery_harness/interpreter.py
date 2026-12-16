@@ -65,7 +65,9 @@ unopened, still sealed, has its tags on, or was only tried on; false when the
 customer says it was worn, used, washed or damaged by them; null when the
 message says nothing about use. original_condition is true when the customer
 says it is in original or new condition, in its original packaging or with
-tags; false when they report damage or missing parts; null otherwise. Put the
+tags; false when they report damage, wear or stains; null otherwise. Missing
+parts alone do not make original_condition false: report them only in
+missing_parts. Put the
 exact words that support a true or false value in condition_quote, copied
 verbatim from the message; otherwise null.
 

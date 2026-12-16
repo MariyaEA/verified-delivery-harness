@@ -182,10 +182,12 @@ async def test_defective_final_sale(desk, stock):
     desk.item["final_sale"] = True
     desk.facts.defective = desk.facts.normal_use = True
     await desk.send(days=61)
-    assert desk.payments() == [
-        ("payments_replacement", None) if stock else ("payments_refund", 18000),
-        ("payments_refund", 695),
-    ]
+    # E4: a replacement moves no money; only the refund branch refunds shipping.
+    assert desk.payments() == (
+        [("payments_replacement", None)]
+        if stock
+        else [("payments_refund", 18000), ("payments_refund", 695)]
+    )
     assert desk.calls[-3][1]["free"]
 
 

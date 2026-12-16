@@ -146,12 +146,14 @@ def evaluate_return(
 
         # R3 offers a replacement first; R8 only limits money to store
         # credit, so a gift recipient also gets the replacement first.
+        # E4: "Replacement with a free label. If declined, refund $51.95."
+        # The original shipping belongs to the refund branch only: a
+        # replacement moves no money (run 4 refunded shipping with it).
         if request.replacement_available and not request.replacement_declined:
             return decision(
                 "offer_replacement",
                 ["R3", "R5"],
                 "Offer a replacement with a free label.",
-                shipping_refund=request.shipping_paid,
             )
 
         action = "refund"
@@ -187,11 +189,11 @@ def evaluate_return(
             rules.append("R2")
 
             if request.requested_action == "exchange" and not request.gift:
+                # Goods for goods, like a replacement: no money moves.
                 return decision(
                     "exchange",
                     rules + ["R5"],
                     "Customer selected an exchange.",
-                    shipping_refund=request.shipping_paid if seller_error else ZERO,
                     label_fee=ZERO if seller_error else policy.label_fee,
                 )
 

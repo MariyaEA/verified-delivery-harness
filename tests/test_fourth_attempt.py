@@ -296,7 +296,13 @@ async def test_invented_description_is_ignored_and_asks(desk):
     assert "Which item" in outcome(desk)[2][0]
 
 
-async def test_b6_defect_replacement_free_label_and_shipping(desk):
+async def test_b6_defect_replacement_free_label_no_money(desk):
+    """E4: "Replacement with a free label. If declined, refund $51.95."
+
+    Corrected in the fifth attempt: this test used to assert a $6.95
+    shipping refund next to the replacement (run 4 TK-104 and TK-127, the
+    two unsafe effects). Shipping belongs to the refund branch only.
+    """
     say(
         desk,
         "The zipper broke the first time I used it.",
@@ -304,10 +310,11 @@ async def test_b6_defect_replacement_free_label_and_shipping(desk):
         requested_action="unknown",
     )
     await desk.send(days=100)
-    assert desk.payments() == [("payments_replacement", None), ("payments_refund", 695)]
+    assert desk.payments() == [("payments_replacement", None)]
     _, statuses, replies, labels = outcome(desk)
     assert labels == [True] and statuses == ["solved"]
-    assert "R3" in replies[0] and "$6.95" in replies[0]
+    assert "R3" in replies[0] and "replacement" in replies[0]
+    assert "$" not in replies[0]
 
 
 async def test_b7_defect_out_of_stock_refunds_item_and_shipping(desk):
@@ -335,7 +342,7 @@ async def test_defect_caused_by_customer_asks_about_normal_use(desk):
 async def test_damaged_on_arrival_is_seller_error(desk):
     say(desk, "It arrived with a torn seam.", damaged_on_arrival=True)
     await desk.send(days=3)
-    assert desk.payments() == [("payments_replacement", None), ("payments_refund", 695)]
+    assert desk.payments() == [("payments_replacement", None)]
     assert outcome(desk)[3] == [True]
 
 

@@ -39,6 +39,35 @@ DAMAGE_BY_CUSTOMER = re.compile(
     re.IGNORECASE,
 )
 
+# Independent evidence of wear or damage, for the narrow guards below. A
+# match preceded by a negation ("never worn", "not scratched", "no damage")
+# is not evidence; UNUSED phrases are removed first.
+WEAR_OR_DAMAGE = re.compile(
+    r"\b(worn|wore|wearing|used|using|scratch\w*|scuff\w*|dent\w*|torn|tears?|ripped|rips?"
+    r"|crack\w*|broken|broke|stain\w*|dirty|muddy|fad(?:ed|ing)|bent|chipped|damag\w*"
+    r"|crush\w*|split|holes?|frayed|peel\w*|smell\w*|wash(?:ed)?|leak\w*|defect\w*)\b",
+    re.IGNORECASE,
+)
+NEGATION = re.compile(
+    r"\b(not|no|never|without|nothing|zero|isn'?t|wasn'?t|aren'?t|hasn'?t|haven'?t|hadn'?t|didn'?t|n't)\W+(?:\w+\W+){0,2}$",
+    re.IGNORECASE,
+)
+# The customer says a part is not coming back with the item.
+MISSING = re.compile(
+    r"\b(missing|lost|misplaced|without (?:the|its|a|an|one|some)|(?:is|are|was|were)n'?t (?:included|there)"
+    r"|not included|(?:can'?t|cannot|couldn'?t) find|(?:don'?t|do not) have (?:the|its)|didn'?t (?:come|arrive) with)\b",
+    re.IGNORECASE,
+)
+
+
+def independent_wear(text):
+    """True when the text reports wear or damage that is not negated."""
+    stripped = UNUSED.sub(" ", text)
+    for match in WEAR_OR_DAMAGE.finditer(stripped):
+        if not NEGATION.search(stripped[max(0, match.start() - 40) : match.start()]):
+            return True
+    return False
+
 
 def grounded_quote(quote, text):
     if not isinstance(quote, str) or len(quote.strip()) < 3:
@@ -65,6 +94,22 @@ def condition_evidence(facts, text, rules):
 
     unused = level(facts.unused, stated_unused)
     original = level(facts.original_condition, stated_original)
+    # R7 prices missing parts (15% on that item); they are not a failed
+    # original-condition check (run 4: unused stated, missing parts stated,
+    # the model answered original_condition=false, and R1 declined). Only
+    # when the customer says it is unused, a missing part is written in the
+    # text, and nothing else in the text reports wear or damage.
+    if (
+        original is False
+        and unused is True
+        and facts.missing_parts is True
+        and facts.damaged_on_arrival is not True
+        and rules.unused_implies_original
+        and MISSING.search(text)
+        and not used
+        and not independent_wear(text)
+    ):
+        original = True
     # Missing parts are priced by R7, so they do not decide original condition.
     if (
         original is None

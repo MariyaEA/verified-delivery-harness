@@ -15,9 +15,19 @@ order, and records the method used:
 Two or more equally good candidates always mean "ask". Nothing is matched
 from outside the order data, and every description used must be grounded
 in the ticket text.
+
+Kits (run 4: "the pan from my cook kit" tied the kit line with its part, and
+"Cook Pan" against "the pan" matched the whole kit by its name): when the text
+names a part of a kit, by its full name, SKU or a word only that part has,
+the part is read clause by clause as requested, kept ("keeping the pot") or
+missing ("lost the poles"). Requested parts take precedence over the kit
+line; the whole kit is never matched when the customer names a part being
+returned. A kept part with nothing requested, or two requested parts, asks.
 """
 
 import re
+
+from .facts import MISSING
 
 GENERIC = {
     "a", "an", "and", "the", "my", "your", "our", "this", "that", "these",
@@ -83,6 +93,81 @@ def _score(entry, description, text):
     return 0, None
 
 
+KEEP = re.compile(
+    r"\b(keep\w*|kept|hold(?:ing)? on to|hang(?:ing)? on to|retain\w*|stay(?:s|ing)? with me"
+    r"|not (?:be )?(?:return|send)\w*|(?:won'?t|will not|don'?t|do not|am not|i'?m not) (?:be )?(?:return|send)\w*)\b",
+    re.IGNORECASE,
+)
+RETURNING = re.compile(
+    r"\b(return\w*|send\w*|sent back|ship\w* back|refund\w*|bring\w* back|give back|giving back)\b",
+    re.IGNORECASE,
+)
+CLAUSES = re.compile(r"[.;!?,\n]|\b(?:but|and|while|though|although|except|plus)\b", re.IGNORECASE)
+ONLY = re.compile(r"^\W*(?:only|just|instead|rather)\b", re.IGNORECASE)
+
+
+def part_mentions(line, parts, text):
+    """(requested, kept, missing) part indexes, or None when no part of this
+    kit is named in the text.
+
+    A part is named by its full name or SKU (strongest), a word that only
+    this part's name has, or a word its name shares with other parts but
+    not with the kit's name (weakest). In each clause only the strongest
+    mentions count, so "pot lid" names the lid and not the pot.
+    """
+    kit_name = normalize(line.get("name"))
+    kit_words = tokens(line.get("name"))
+    own = [tokens(p.get("name")) - kit_words for p in parts]
+    distinct = [
+        words - set().union(*(o for j, o in enumerate(own) if j != i))
+        for i, words in enumerate(own)
+    ]
+    found = {"requested": set(), "kept": set(), "missing": set()}
+    category = "requested"
+    for clause in CLAUSES.split(text):
+        if not clause or not clause.strip():
+            continue
+        if KEEP.search(clause):
+            category = "kept"
+        elif MISSING.search(clause):
+            category = "missing"
+        elif RETURNING.search(clause) or ONLY.search(clause):
+            category = "requested"
+        # Otherwise the clause continues the previous one ("keeping the pot
+        # and the lid").
+        norm = f" {normalize(clause)} "
+        if kit_name:
+            norm = norm.replace(f" {kit_name} ", " ")
+        words = set(norm.split()) - kit_words
+        scores = []
+        for i, part in enumerate(parts):
+            name = normalize(part.get("name"))
+            sku = part.get("sku")
+            if (name and f" {name} " in norm) or (
+                sku
+                and re.search(
+                    rf"(?<![\w-]){re.escape(str(sku))}(?![\w-])", clause, re.IGNORECASE
+                )
+            ):
+                scores.append(3)
+            elif distinct[i] & words:
+                scores.append(2)
+            elif own[i] & words:
+                scores.append(1)
+            else:
+                scores.append(0)
+        best = max(scores, default=0)
+        if best:
+            found[category].update(i for i, x in enumerate(scores) if x == best)
+    if not any(found.values()):
+        return None
+    return (
+        sorted(found["requested"]),
+        sorted(found["kept"]),
+        sorted(found["missing"]),
+    )
+
+
 def match_item(lines, description, text, kit_parts):
     """Return (matches, method).
 
@@ -94,12 +179,39 @@ def match_item(lines, description, text, kit_parts):
         description = None  # never act on words the customer did not write
     candidates = []
     unknown_kit = False
+    unclear_kit = False
+    missing_kits = set()
     for line in lines:
         parts = kit_parts(line)
         if parts is None:
             score, method = _score(line, description, text)
             if score or len(lines) == 1:
                 unknown_kit = True
+            continue
+        mentions = part_mentions(line, parts, text) if parts else None
+        if mentions is not None:
+            requested, kept, missing = mentions
+            if set(requested) & (set(kept) | set(missing)):
+                unclear_kit = True  # one part both returned and kept
+                continue
+            if requested:
+                # Named parts being returned win over the kit line itself.
+                for i in requested:
+                    score, method = _score(parts[i], description, text)
+                    candidates.append(
+                        (max(score, 2.5), method if score else "kit_part", line, parts[i])
+                    )
+                continue
+            if kept:
+                # "Keeping the pot" with nothing named as returned: never
+                # infer which part comes back, and never refund the kit.
+                unclear_kit = True
+                continue
+            # Only missing parts: the kit comes back without them (R7).
+            missing_kits.add(line["line_id"])
+            score, method = _score(line, description, text)
+            if score:
+                candidates.append((score, "kit_missing_part", line, None))
             continue
         score, method = _score(line, description, text)
         if score:
@@ -111,6 +223,8 @@ def match_item(lines, description, text, kit_parts):
     if unknown_kit:
         # Unknown composition cannot safely authorize a whole-kit refund.
         return [], "unknown_kit"
+    if unclear_kit:
+        return [], "kit_part_unclear"
     if candidates:
         best = max(c[0] for c in candidates)
         top = [c for c in candidates if c[0] == best]
@@ -126,6 +240,8 @@ def match_item(lines, description, text, kit_parts):
         if parts and description:
             # A kit where the description matches neither the kit nor a part.
             return [], "no_part_match"
+        if line["line_id"] in missing_kits:
+            return [(line, None)], "kit_missing_part"
         return [(line, None)], "single_line"
     return [], "none"
 

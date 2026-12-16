@@ -16,7 +16,13 @@ from .business_rules import BusinessRules
 from .business_rules import load as load_rules
 from .deployment import DeploymentManager
 from .diagnostics import note, stage, warn
-from .facts import USED, condition_evidence, presumed_normal_use
+from .facts import (
+    DAMAGE_BY_CUSTOMER,
+    USED,
+    condition_evidence,
+    independent_wear,
+    presumed_normal_use,
+)
 from .halden import ReturnRequest, evaluate_return
 from .halden_services import HaldenServices
 from .halden_services import from_minor_units as dollars
@@ -268,7 +274,11 @@ def payable(decision, request, policy):
     return remaining
 
 
-def financial(ticket, order, line, customer, request, policy, sku=None, settings=None):
+def financial(
+    ticket, order, line, customer, request, policy, sku=None, settings=None, why=""
+):
+    """why: a sentence that explains a fallback ("The replacement is out of
+    stock, so ..."), so the reply describes what was actually done."""
     settings = settings or BusinessRules()
     decision = evaluate_return(request, policy)
     rules = ", ".join(decision.rules) or "R1"
@@ -289,13 +299,6 @@ def financial(ticket, order, line, customer, request, policy, sku=None, settings
             "Which would you prefer?",
             rules,
         )
-    if (
-        action in ("offer_replacement", "exchange")
-        and decision.shipping_refund > policy.approval_limit
-    ):
-        return simple(
-            ticket, "with_person", "We need to review the shipping amount.", "R5, R10"
-        )
     if action == "exchange" and not sku:
         return simple(
             ticket,
@@ -303,12 +306,22 @@ def financial(ticket, order, line, customer, request, policy, sku=None, settings
             "Which replacement SKU would you like?",
             rules,
         )
-    ship = decision.shipping_refund
+    # E4: shipping is refunded only with money for the item, never with a
+    # replacement or an exchange.
+    ship = decision.shipping_refund if action in ("credit", "refund") else dollars(0)
     item = decision.amount - ship if action in ("credit", "refund") else dollars(0)
     if action in ("credit", "refund") and not 0 < item <= payable(decision, request, policy):
         return simple(
             ticket, "with_person", "We need to check your remaining balance.", rules
         )
+    if (
+        not why
+        and action in ("refund", "credit")
+        and "R3" in decision.rules
+        and request.replacement_declined
+    ):
+        why = "As you declined a replacement, "
+        why += "we have refunded you instead. " if action == "refund" else "we have issued store credit instead. "
     if action in ("exchange", "offer_replacement") and (
         request.already_refunded or request.missing_parts or request.kit_part_price
     ):
@@ -342,9 +355,11 @@ def financial(ticket, order, line, customer, request, policy, sku=None, settings
                 ),
             )
         )
-        message = f"Your {action} of ${item:.2f} has been issued."
+        message = why + f"Your {action} of ${item:.2f} has been issued."
     elif action == "offer_replacement":
         steps.append(("payments_replacement", base))
+        # Used only when payments_replacement reports out of stock. Any
+        # other or unknown replacement failure retries and never refunds.
         plan["fallback"] = financial(
             ticket,
             order,
@@ -353,8 +368,11 @@ def financial(ticket, order, line, customer, request, policy, sku=None, settings
             replace(request, replacement_available=False),
             policy,
             settings=settings,
+            why="The replacement is out of stock, so we have refunded you instead. "
+            if not request.gift
+            else "The replacement is out of stock, so we have issued store credit instead. ",
         )
-        message = "Your replacement has been arranged."
+        message = "Your replacement has been arranged, with a free return label."
     elif action == "exchange":
         steps.append(("payments_exchange", dict(**base, sku=sku)))
         message = "Your exchange has been arranged."
@@ -373,7 +391,10 @@ def financial(ticket, order, line, customer, request, policy, sku=None, settings
                 ),
             )
         )
-        message += f" Shipping of ${ship:.2f} is included separately."
+        message += (
+            f" Your original shipping of ${ship:.2f} has also been "
+            + ("credited." if request.gift else "refunded.")
+        )
     steps.append(("payments_label", dict(**base, free=decision.label_fee == 0)))
     if item + ship > policy.approval_limit:
         if "R10" not in rules:
@@ -587,6 +608,25 @@ def resolve_unknowns(known, build, policy):
     return base, mattered or unknown
 
 
+def gift_example(facts, text, order, opened, policy, gift, recipient, unused, original):
+    """The documented gift case (E7): a gift recipient, inside the R1
+    window, who says nothing about the item's condition."""
+    if not gift or not (recipient or facts.gift is True):
+        return False
+    if unused is False or original is False or (unused is not None and original is not None):
+        return False
+    if facts.unused is False or facts.original_condition is False:
+        return False
+    if USED.search(text) or DAMAGE_BY_CUSTOMER.search(text) or independent_wear(text):
+        return False
+    try:
+        delivered = date.fromisoformat(order["delivered_on"])
+        days = (local_date(opened) - delivered).days
+    except (KeyError, TypeError, ValueError):
+        return False
+    return 0 <= days <= policy.return_window(delivered)
+
+
 def asked_customer(plan):
     """A finished question to the customer, with a text digest to compare."""
     return (
@@ -752,6 +792,7 @@ async def interpret_ticket(
                 "R5",
                 "handoff.shipping",
             )
+        kit_missing = False
         if len(descriptions(facts, text)) > 1:
             pairs = match_items(items, descriptions(facts, text))
             record.update(match="multi", candidates=len(pairs or ()), lines=len(items))
@@ -773,6 +814,9 @@ async def interpret_ticket(
                     "ask.item",
                 )
             pairs = matches
+            # The customer returns the whole kit and names a part that is
+            # not coming back: R7 applies even if the model missed it.
+            kit_missing = method == "kit_missing_part"
         if facts.gift and not gift:
             return handoff("We need to verify the gift.", "R8", "handoff.gift_flag")
         if any(part and (line["refunded"] or line["credited"]) for line, part in pairs):
@@ -782,9 +826,21 @@ async def interpret_ticket(
                 "handoff.kit_history",
             )
         unused, original = condition_evidence(facts, text, rules)
+        if facts.original_condition is False and original is True:
+            record["condition_basis"] = "missing_parts_r7"
         if rules.unstated_condition == "accept" and not USED.search(text):
             unused = True if unused is None else unused
             original = True if original is None else original
+        elif gift_example(facts, text, order, opened, policy, gift, recipient, unused, original):
+            # E7: "Fleece, $90, bought as a gift. The recipient asks for cash
+            # back on day 10. -> Store credit of $82 to the recipient." The
+            # example states no condition, so a silent gift recipient inside
+            # the full-refund window is not asked about it. Only silence is
+            # filled: a model "false", wear or damage in the text, and every
+            # other check (R4, R9, R10, R6, approvals) still apply.
+            unused = True if unused is None else unused
+            original = True if original is None else original
+            record["condition_basis"] = "gift_example"
         normal_use = presumed_normal_use(facts, text, rules)
         requested = facts.requested_action
         if rules.late_return_default == "credit" and requested in ("refund", "unknown"):
@@ -842,7 +898,11 @@ async def interpret_ticket(
                 "normal_use": normal_use if facts.defective is not False else True,
                 "wrong_item": facts.wrong_item,
                 "damaged_on_arrival": facts.damaged_on_arrival,
-                "missing_parts": False if part else facts.missing_parts,
+                "missing_parts": False
+                if part
+                else True
+                if kit_missing
+                else facts.missing_parts,
             }
             record["evidence"] = {
                 k: "stated" if v is True else "contradicted" if v is False else "unknown"
