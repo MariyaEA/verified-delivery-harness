@@ -1,7 +1,11 @@
 import json
 import sqlite3
+import time
 from contextlib import contextmanager
 from pathlib import Path
+
+# The pipeline builds every change order as this version (pipeline.py).
+CHANGE_VERSION = "2.0.0"
 
 
 class Storage:
@@ -40,6 +44,22 @@ class Storage:
                     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
                 );
 
+                -- A change order is recorded here in the same transaction as
+                -- its order row, at receipt, before any interview or build.
+                -- Tickets opened at or after effective_at wait until the
+                -- change is active (or has failed) instead of being decided
+                -- under the superseded policy (run 4: TK-120 paid $172
+                -- without approval during the 103 s build).
+                CREATE TABLE IF NOT EXISTS pending_changes (
+                    order_id TEXT PRIMARY KEY,
+                    product_id TEXT NOT NULL,
+                    effective_at TEXT NOT NULL,
+                    target_version TEXT NOT NULL,
+                    state TEXT NOT NULL DEFAULT 'pending',
+                    received_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS deliveries (
                     product_id TEXT NOT NULL,
                     request_id TEXT NOT NULL,
@@ -51,6 +71,7 @@ class Storage:
 
     def create_order(self, order: dict):
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             cursor = conn.execute(
                 """
                 INSERT INTO orders (
@@ -68,8 +89,30 @@ class Storage:
                     json.dumps(order),
                 ),
             )
+            created = cursor.rowcount == 1
+            if (
+                created
+                and order.get("kind") == "change"
+                and isinstance(order.get("virtual_now"), str)
+                and order["virtual_now"]
+            ):
+                now = time.time()
+                conn.execute(
+                    """INSERT OR IGNORE INTO pending_changes
+                    (order_id, product_id, effective_at, target_version,
+                     state, received_at, updated_at)
+                    VALUES (?, ?, ?, ?, 'pending', ?, ?)""",
+                    (
+                        order["order_id"],
+                        order["product_id"],
+                        order["virtual_now"],
+                        CHANGE_VERSION,
+                        now,
+                        now,
+                    ),
+                )
 
-            return cursor.rowcount == 1
+            return created
 
     def get_order(self, order_id: str):
         with self.connection() as conn:

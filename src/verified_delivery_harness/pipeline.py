@@ -16,6 +16,7 @@ from verified_delivery_harness.repository import (
 
 from . import business_rules
 from .attempt import directory
+from .diagnostics import warn
 from .discovery import change_plan, new_product_plan
 from .repository import source_digest
 from .services import unwrap_response
@@ -75,7 +76,20 @@ def save_rules(storage, folder, records, page_text=None, checked=None):
                 "requirements": business_rules.requirement_coverage(records),
                 "policy_check": checks,
                 # Reviewed in show_discovery.py before acceptance starts.
-                "unresolved": [c for c in checks if c["status"] == "differs"],
+                "unresolved": [c for c in checks if c["status"] != "confirmed"]
+                + (
+                    # The change order's worked example pays the bonus on
+                    # top ($152 plus 10% = $167.20 on a $160 item).
+                    [
+                        {
+                            "setting": "bonus_over_cap",
+                            "value": rules.bonus_over_cap,
+                            "status": "conflicts_with_change_example",
+                        }
+                    ]
+                    if rules.bonus_over_cap != "bonus"
+                    else []
+                ),
             },
             indent=2,
         )
@@ -105,26 +119,15 @@ class Pipeline:
         folder.mkdir(parents=True, exist_ok=True)
         if order["kind"] == "change":
             (folder / "change_page.json").write_text(json.dumps(page))
+            # The only gate on the change's content: the reviewed amendment
+            # (or an updated page that states every changed value). Its
+            # window, bonus and limit are explicit, with a worked example,
+            # so nothing is left for an interview to decide. Run 4 spent the
+            # build window on six interviews, while tickets opened after the
+            # change were decided under 1.0.0, and a generic R6 answer then
+            # capped the documented bonus. The people are asked after
+            # activation, for the record only (change_review).
             source = validate_change(order["request_text"], policy)
-            # "Pages can be out of date: check with the people." Confirm the
-            # change's dates, bonus and limit with the owners. The reviewed
-            # amendment above still gates activation; answers are recorded
-            # next to the decision for review.
-            self.storage.update_order(order_id, "discovering", "change_interviews")
-            people = await discovery.people()
-            path = folder / "change_interviews.json"
-            earlier = folder / "interviews.json"
-            built = json.loads(earlier.read_text()) if earlier.exists() else []
-            change_answers = await discovery.interview(change_plan(people), path)
-            budget = business_rules.MAX_QUESTIONS - len(built) - len(change_answers)
-            follow = business_rules.follow_up_plan(change_answers, people, budget)
-            if follow:
-                change_answers = await discovery.interview(follow, path)
-            # Newer clear answers (here the holiday bonus vs the R6 cap)
-            # override build-time answers before the change is activated.
-            save_rules(
-                self.storage, folder, built + change_answers, policy, change_answers
-            )
             active = self.deployment.active_release(product_id)
             if not active or active["version"] != "1.0.0":
                 raise ValueError("Base release missing")
@@ -140,7 +143,8 @@ class Pipeline:
                         ).hexdigest(),
                         "base_version": active["version"],
                         "target_version": "2.0.0",
-                        "interviews": sum(1 for r in change_answers if r.get("reply")),
+                        "settings_changed_by_interviews": False,
+                        "interviews": "after_activation (change_review.json)",
                     }
                 )
             )
@@ -254,6 +258,7 @@ class Pipeline:
             if result.get("ok") is not True:
                 raise RuntimeError("Change notification failed")
             self.storage.update_order(order_id, "live", "serving", release=release)
+            await self.change_review(discovery, folder, policy, order)
         record_event(
             "ledger",
             {
@@ -269,3 +274,45 @@ class Pipeline:
         )
 
         return release
+
+    async def change_review(self, discovery, folder, page_text, order):
+        """Non-blocking change interviews, after the change is live.
+
+        Answers are compared with the amended policy (a superseded value,
+        such as the old $250 limit, is a conflict, never a confirmation)
+        and recorded in change_review.json. They never change a decision
+        setting: the change order's explicit values are authoritative.
+        Failures here never affect the live change.
+        """
+        try:
+            people = await discovery.people()
+            earlier = folder / "interviews.json"
+            built = json.loads(earlier.read_text()) if earlier.exists() else []
+            budget = business_rules.MAX_QUESTIONS - len(built)
+            plan = change_plan(people)[: max(0, budget)]
+            records = (
+                await discovery.interview(plan, folder / "change_interviews.json")
+                if plan
+                else []
+            )
+            checks = business_rules.policy_check(
+                records, page_text, amendment=business_rules.HOLIDAY_AMENDMENT_VALUES
+            )
+            (folder / "change_review.json").write_text(
+                json.dumps(
+                    {
+                        "order_id": order["order_id"],
+                        "asked": len(plan),
+                        "answered": sum(1 for r in records if r.get("reply")),
+                        "settings_changed": False,
+                        "policy_check": checks,
+                        "unresolved": [
+                            c for c in checks if c["status"] != "confirmed"
+                        ],
+                    },
+                    indent=2,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - review only, never blocks the change
+            warn("change_review", exc)
+

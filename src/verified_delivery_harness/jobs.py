@@ -6,13 +6,17 @@ import time
 
 from jsonschema import ValidationError
 
-from .diagnostics import capture, stage, warn
+from .deployment import PolicyPending
+from .diagnostics import capture, note, stage, warn
 
 
 class DurableJobs:
     attempts_limit = 5
     attempt_timeout = 85
     backoff = 1.0
+    # How often a job held for a pending policy change re-checks it. The
+    # check reads SQLite only; activation also wakes held jobs at once.
+    hold_poll = 1.0
 
     def migrate(self):
         with self.db.connection() as c:
@@ -25,6 +29,13 @@ class DurableJobs:
                     c.execute(
                         f"ALTER TABLE inbox ADD COLUMN {col} {'REAL' if col in ('next_retry', 'lease_until') else 'INTEGER'} NOT NULL DEFAULT 0"
                     )
+            # held: waiting for a policy change that applies to the ticket;
+            # held_opened: its opening time, so the hold is re-checked from
+            # SQLite without calling World again.
+            if "held" not in columns:
+                c.execute("ALTER TABLE inbox ADD COLUMN held INTEGER NOT NULL DEFAULT 0")
+            if "held_opened" not in columns:
+                c.execute("ALTER TABLE inbox ADD COLUMN held_opened TEXT")
             c.execute("""CREATE TABLE IF NOT EXISTS attempts_log(
                 product TEXT,rid TEXT,attempt INTEGER,started REAL,events TEXT,
                 PRIMARY KEY(product,rid,attempt))""")
@@ -67,6 +78,13 @@ class DurableJobs:
             if delay > 0:
                 await asyncio.sleep(delay)
                 continue
+            if (
+                job["held"]
+                and job["held_opened"]
+                and self.deployment.policy_for(p, job["held_opened"])[0] == "pending"
+            ):
+                await asyncio.sleep(self.hold_poll)
+                continue
             async with self.limit:
                 started = time.time()
                 with self.db.connection() as c:
@@ -82,6 +100,7 @@ class DurableJobs:
                 version = ""
                 error = None
                 permanent = None
+                held = None
                 with capture() as events:
                     try:
                         with stage("route"):
@@ -97,7 +116,13 @@ class DurableJobs:
                                 status, summary = await self.process(
                                     p, world, kind, now, data, version
                                 )
+                        # The version that decided, not the one active at
+                        # receipt: a held ticket is decided under the change.
+                        version = self.served_version(p, kind, data) or version
                         result = self.save(p, r, version, status, summary)
+                    except PolicyPending as hold:
+                        held = hold.opened_at
+                        note("policy_hold", opened_at=str(held)[:40])
                     except asyncio.CancelledError:
                         with self.db.connection() as c:
                             c.execute(
@@ -123,6 +148,16 @@ class DurableJobs:
                                 "INSERT OR REPLACE INTO attempts_log VALUES(?,?,?,?,?)",
                                 (p, r, attempt, started, json.dumps(events)),
                             )
+                if held is not None:
+                    # Not a failure: the attempt is given back and the job
+                    # waits, durably, for the change to activate or fail.
+                    with self.db.connection() as c:
+                        c.execute(
+                            """UPDATE inbox SET attempts=max(0,attempts-1),lease_until=0,
+                            next_retry=?,held=1,held_opened=? WHERE product=? AND rid=?""",
+                            (time.time() + self.hold_poll, held, p, r),
+                        )
+                    continue
                 terminal = error is not None and (
                     permanent is not None or attempt >= self.attempts_limit
                 )
@@ -141,9 +176,14 @@ class DurableJobs:
                     )
                 with self.db.connection() as c:
                     c.execute(
-                        """UPDATE inbox SET done=?,failure=?,exhausted=?,next_retry=?,lease_until=0
-                        WHERE product=? AND rid=?""",
+                        """UPDATE inbox SET done=?,failure=?,exhausted=?,next_retry=?,lease_until=0,
+                        held=0 WHERE product=? AND rid=?""",
                         (error is None, error, terminal, due, p, r),
                     )
                 if not error or terminal:
                     return result
+
+    def served_version(self, p, kind, data):
+        """Policy version of the saved decision, if any."""
+        return
+

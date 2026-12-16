@@ -48,7 +48,8 @@ FACTORY_TOOLS = {
 }
 
 
-async def dispatch(item: dict) -> dict:
+async def dispatch(item: dict, received: float | None = None) -> dict:
+    """received: monotonic time the item came off the Relay inbox."""
     kind = item["kind"]
 
     if kind == "webhook":
@@ -112,7 +113,9 @@ async def dispatch(item: dict) -> dict:
             and item.get("run_id") != row["run_id"]
         ):
             raise ValueError("Wrong run")
-        return await traffic.deliver(**arguments, timeout=budget(item.get("deadline")))
+        return await traffic.deliver(
+            **arguments, timeout=budget(item.get("deadline")), received=received
+        )
     result = (
         await handler(**arguments)
         if inspect.iscoroutinefunction(handler)
@@ -148,7 +151,7 @@ async def answer(session, item, received):
     started = time.monotonic()
     reply = {"message_id": item["message_id"]}
     try:
-        reply["output"] = await dispatch(item)
+        reply["output"] = await dispatch(item, received)
     except Exception as exc:  # noqa: BLE001 - isolate individual jobs and redact errors
         warn("dispatch", exc)
         reply["error"] = {"code": "dispatch_error"}

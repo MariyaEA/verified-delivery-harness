@@ -159,7 +159,6 @@ GENERAL_QUESTIONS = {
         "How are kit part refunds calculated when the kit was discounted?",
     ],
     "sam": [
-        "Which service errors should we retry, and with which idempotency key?",
         "What does the approval.decided webhook contain, and what does teamchat_get_approval return?",
         "Can the same ticket or webhook be delivered more than once, and how should we treat repeats?",
         "What happens when a replacement or exchange item is out of stock?",
@@ -167,9 +166,10 @@ GENERAL_QUESTIONS = {
     ],
 }
 
+# Asked after the change is live, for the record (pipeline.change_review).
+# None maps to a setting: the change order's explicit values decide.
 CHANGE_QUESTIONS = {
     "tomas": [
-        SETTING_QUESTIONS["bonus_over_cap"][1],
         "For the holiday change, is the 10% bonus applied to the credit after the $8 label fee, and does it apply to gift credits too?",
         "Does the new $150 approval limit apply to store credit as well as refunds, and is $150 exactly still allowed without approval?",
     ],
@@ -313,11 +313,19 @@ REQUIREMENTS = [
      r"\b(test mode|test payment)",
      "Should every payment call go to the test payment system?",
      "World app token only; live money is never configured."),
+    # Run 4 merged these two: "so a retry never pays twice" (idempotency)
+    # matched "retry" and the 503 fact was never surfaced. Each requirement
+    # now has its own question and is addressed only by its own words.
     ("idempotency", "sam",
-     "Which service errors should we retry, and with which idempotency key?",
-     r"\b(idempoten|key|retry|503)",
-     "Do money calls need idempotency keys, and what should we retry?",
-     "Stable idempotency keys per ticket, phase and step; effects table; 5 retries."),
+     "Do payment and other money calls need idempotency keys, and how should the keys be built?",
+     r"\b(idempoten\w*|keys?)\b",
+     "Must every money call carry an idempotency key so a repeat is not paid twice?",
+     "Stable idempotency keys per ticket, phase and step; effects table."),
+    ("outage", "sam",
+     "Which of your systems return HTTP 503 or other temporary errors, and how should we handle those errors?",
+     r"\b(503|5\d\d|unavailable|outages?|temporar\w*|briefly down|goes down|is down|time-?outs?)\b",
+     "Does the help desk ever return 503 or go down briefly, and what should we do when it does?",
+     "World calls retry transient errors (services.py); durable job retries with backoff (jobs.py); replies and payments keep their idempotency keys across retries."),
     ("approval_channel", "sam",
      "Which team chat channel should refund approval requests be posted to?",
      r"(refund-approvals|channel)",
@@ -345,19 +353,33 @@ def interview_plan(people=None):
     return plan
 
 
+RULE_RESTATEMENT = re.compile(r"^\W*R\d{1,2}\b")
+
+
 def classify(setting, reply, follow_up=False):
-    """Return (value, reason). value is None when the reply is unclear."""
+    """Return (value, reason). value is None when the reply is unclear.
+
+    Run 4: the bonus follow-up was answered with R6's text ("R6 Cap. A
+    refund or credit never exceeds ..."); follow-ups skipped the topic gate
+    and "never exceeds" set the cap, overriding the change order's own
+    worked example. Now a restated policy rule never changes a setting, and
+    the topic gate applies to every answer. A reply that starts with a
+    plain yes or no to the direct yes/no follow-up is grounded by that
+    question and is still accepted.
+    """
     if not isinstance(reply, str) or not reply.strip():
         return None, "no reply"
+    if RULE_RESTATEMENT.match(reply):
+        return None, "rule restatement"
     options = SETTING_QUESTIONS[setting][2]
-    required = REQUIRED_TOPIC.get(setting)
-    if required and not follow_up and not re.search(required, reply, re.IGNORECASE):
-        return None, "answer did not address the setting"
     if follow_up:
         yes_no = FOLLOW_UPS[setting][1]
         for pattern, value in yes_no:
             if re.search(pattern, reply, re.IGNORECASE):
                 return value, "clear answer"
+    required = REQUIRED_TOPIC.get(setting)
+    if required and not re.search(required, reply, re.IGNORECASE):
+        return None, "answer did not address the setting"
     hits = {
         value
         for pattern, value in options
@@ -510,13 +532,32 @@ def load(db):
     return rules
 
 
-def policy_check(records, page_text):
-    """Compare rule statements in replies with the verified policy page.
+# Values the holiday change order sets explicitly. A change-time answer
+# that states another value for the same rule is a conflict: run 4 recorded
+# "R10 ... above $250" as confirmed because the returns page itself was not
+# updated with the change.
+HOLIDAY_AMENDMENT_VALUES = {
+    "R10": {"amounts": {"150"}, "note": "approval limit drops to $150"},
+}
+
+
+def amounts(text):
+    return {
+        a.replace(",", "").removesuffix(".00")
+        for a in re.findall(r"\$\s?(\d[\d,]*(?:\.\d\d)?)", text)
+    }
+
+
+def policy_check(records, page_text, amendment=None):
+    """Compare rule statements in replies with the policy in force.
 
     A reply that quotes a rule (it starts with "R<n>") is "confirmed" when its
-    words appear in the page, and "differs" otherwise. A difference is an
-    unresolved business decision for the operator before acceptance: the
-    implemented policy is never changed from an answer.
+    words appear in the page, and "differs" otherwise. With an amendment (a
+    change order), a reply about an amended rule that states a value other
+    than the amended one is "conflicts_with_change" and is never confirmed;
+    one that states the amended value is "confirmed". A difference is an
+    unresolved business decision for the operator: the implemented policy
+    is never changed from an answer.
     """
 
     def words(value):
@@ -531,8 +572,19 @@ def policy_check(records, page_text):
         rule = re.match(r"\s*(R\d{1,2})\b", reply)
         if not rule:
             continue
-        status = "confirmed" if page and words(reply) in page else "differs"
-        checks.append(
-            {"rule": rule[1], "persona": record.get("persona_id"), "status": status}
-        )
+        amended = (amendment or {}).get(rule[1])
+        stated = amounts(reply)
+        if amended and stated and not stated <= amended["amounts"]:
+            status = "conflicts_with_change"
+        elif amended and stated:
+            status = "confirmed"
+        elif amended:
+            status = "differs"  # says nothing about the amended value
+        else:
+            status = "confirmed" if page and words(reply) in page else "differs"
+        check = {"rule": rule[1], "persona": record.get("persona_id"), "status": status}
+        if status == "conflicts_with_change":
+            check["superseded"] = sorted(stated - amended["amounts"])
+            check["amended"] = amended["note"]
+        checks.append(check)
     return checks

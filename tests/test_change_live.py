@@ -177,6 +177,9 @@ async def test_complete_change_with_inflight_traffic(change, tmp_path, monkeypat
         return await original(*args, cwd=cwd)
 
     repo.run = local
+    desk.app.early_defer = 0.2
+    desk.app.hold_poll = 0.01
+    # Opened Nov 30, before the change: 1.0.0, approval above $250.
     desk.item.update(line(25801))
     assert (await desk.send("pending", days=10, ticket="pending"))[
         "status"
@@ -200,20 +203,24 @@ async def test_complete_change_with_inflight_traffic(change, tmp_path, monkeypat
     desk.get_ticket = pause
     inflight = asyncio.create_task(desk.send("held", days=40, ticket="held"))
     await asyncio.wait_for(blocked.wait(), 1)
+    calls = len(desk.calls)
+    # Opened Dec 30, after the change's effective time, during the build:
+    # accepted and answered deferred, but nothing is decided or written.
     before = await asyncio.gather(
         *(desk.send(f"before-{i}", 40, ticket=f"B{i}") for i in range(4))
     )
-    assert all(
-        x["served_by_version"] == "1.0.0" and x["status"] == "deferred" for x in before
-    )
+    assert all(x["status"] == "deferred" for x in before)
+    assert len(desk.calls) == calls and not desk.payments()
+    with desk.db.connection() as c:
+        held_rows = c.execute(
+            "SELECT attempts, held FROM inbox WHERE rid LIKE 'before-%'"
+        ).fetchall()
+    assert [tuple(r) for r in held_rows] == [(0, 1)] * 4  # no attempt used
     assert not desk.notifications
     resume.set()
     assert await asyncio.wait_for(build, 60)
     held.set()
-    completed = await inflight
-    assert (
-        completed["served_by_version"] == "1.0.0" and completed["status"] == "deferred"
-    )
+    await inflight
     sha = await original("git", "--git-dir", remote, "rev-parse", "refs/heads/main")
     assert desk.notifications == [
         {"order_id": "halden-change-1", "version": "2.0.0", "commit_sha": sha}
@@ -223,15 +230,32 @@ async def test_complete_change_with_inflight_traffic(change, tmp_path, monkeypat
         assert c.execute(
             "SELECT activated_at FROM releases WHERE version='2.0.0'"
         ).fetchone()[0] == EFFECTIVE
+        assert c.execute("SELECT state FROM pending_changes").fetchone()[0] == "active"
     decision = json.loads((directory() / "discovery/change_decision.json").read_text())
     assert (
         decision["source"] == "reviewed_amendment"
         and decision["effective_at"] == EFFECTIVE
     )
-    assert not desk.payments()
+    # The held tickets resume after activation and are decided once under
+    # 2.0.0: a Nov 20 delivery on day 40 is inside the 45-day window.
+    for _ in range(500):
+        with desk.db.connection() as c:
+            if not c.execute("SELECT count(*) FROM inbox WHERE done=0").fetchone()[0]:
+                break
+        await asyncio.sleep(0.01)
+    assert desk.payments() == [("payments_refund", 9200)] * 5
+    with desk.db.connection() as c:
+        versions = {
+            t: json.loads(plan)["policy_version"]
+            for t, plan in c.execute("SELECT ticket, plan FROM plans")
+        }
+    assert versions == {"pending": "1.0.0", "held": "2.0.0"} | {
+        f"B{i}": "2.0.0" for i in range(4)
+    }
     result = await desk.send("new", days=40, ticket="new")
     assert result["served_by_version"] == "2.0.0"
-    assert desk.payments() == [("payments_refund", 9200)]
+    assert desk.payments() == [("payments_refund", 9200)] * 6
+    # The pre-change approval keeps its frozen 1.0.0 plan.
     desk.item.update(line(25801))
     desk.get_approval = AsyncMock(
         return_value=ok(
@@ -239,7 +263,9 @@ async def test_complete_change_with_inflight_traffic(change, tmp_path, monkeypat
         )
     )
     await asyncio.gather(desk.webhook("one"), desk.webhook("two"))
-    assert desk.payments() == [("payments_refund", 9200), ("payments_refund", 25001)]
+    assert desk.payments() == [("payments_refund", 9200)] * 6 + [
+        ("payments_refund", 25001)
+    ]
     assert desk.app.approvals.get("P", "A")["decision"]["policy_version"] == "1.0.0"
     with desk.db.connection() as c:
         assert c.execute("SELECT count(*) FROM inbox WHERE done=0").fetchone()[0] == 0
@@ -273,3 +299,77 @@ async def test_nested_identity_and_history_mismatch(change):
         "status"
     ] == "deferred"
     assert not change.payments()
+
+
+@pytest.mark.asyncio
+async def test_172_refund_during_change_build_waits_for_new_approval(change):
+    """Run 4 TK-120: an E1-like $172 refund, opened after the change's
+    effective time, arrived during the change build and was paid under the
+    old $250 limit. Here the Pipeline builds the change; the ticket is held,
+    nothing is written, and after verified activation it needs approval
+    under the new $150 limit. It is paid once, after approval."""
+    desk = change
+    desk.app.early_defer = 0.05
+    desk.app.hold_poll = 0.01
+    repo = desk.runtime.pipeline.repositories
+    repo.copy_application = lambda path: None
+    building = asyncio.Event()
+    release_build = asyncio.Event()
+
+    async def verify(path):
+        building.set()
+        await release_build.wait()
+        return "mock verification"
+
+    async def prepare(product_id):
+        return directory()
+
+    repo.prepare = prepare
+    repo.verify = verify
+    repo.publish = AsyncMock(
+        return_value={
+            "product_id": "P",
+            "version": "2.0.0",
+            "repo_url": "https://example.invalid/r",
+            "commit_sha": "c" * 40,
+            "notes": "Halden source " + pipeline.RUNTIME_DIGEST,
+        }
+    )
+    desk.order["delivered_on"] = "2026-12-01"
+    desk.item.update(line(18000))
+    desk.runtime.schedule("halden-change-1")
+    await asyncio.wait_for(building.wait(), 3)
+    answer = await desk.app.deliver(
+        "P",
+        "tk-e1",
+        "ticket.created",
+        "2026-12-14T21:00:00Z",
+        {"ticket_id": "E1", "order_id": "O"},
+    )
+    assert answer["status"] == "deferred"
+    await asyncio.sleep(0.3)
+    assert desk.calls == [] and not desk.notifications
+    release_build.set()
+    assert await asyncio.wait_for(desk.runtime.tasks["halden-change-1"], 10)
+    assert desk.notifications and desk.notifications[0]["version"] == "2.0.0"
+    for _ in range(300):
+        if any(n == "teamchat_request_approval" for n, _, _ in desk.calls):
+            break
+        await asyncio.sleep(0.01)
+    (request,) = [a for n, a, _ in desk.calls if n == "teamchat_request_approval"]
+    assert request["amount"] == 17200 and "R10" in request["reason"]
+    assert not desk.payments()
+    desk.get_approval = AsyncMock(
+        return_value=ok(
+            approval={
+                "amount": 17200,
+                "channel": "refund-approvals",
+                "minute": 900,
+                "reason": request["reason"],
+                "status": "approved",
+                "subject": "E1",
+            }
+        )
+    )
+    await asyncio.gather(desk.webhook("w1"), desk.webhook("w2"))
+    assert desk.payments() == [("payments_refund", 17200)]

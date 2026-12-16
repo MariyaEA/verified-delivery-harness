@@ -44,7 +44,7 @@ OWNERS = {
     "rosa": {"success", "R11", "R11.history"},
     "tomas": {"R5", "R6", "R10", "payment_method"},
     "ivy": {"R1", "R2", "R3", "R4", "R7", "R8", "R9", "R12", "reply_style"},
-    "sam": {"test_mode", "idempotency", "approval_channel", "duplicates"},
+    "sam": {"test_mode", "idempotency", "outage", "approval_channel", "duplicates"},
 }
 
 

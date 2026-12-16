@@ -334,7 +334,11 @@ def test_isolated_attempt(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_change_during_read_pins_old_job_through_retry(desk):
+async def test_change_during_read_decides_by_opening_time_after_retry(desk):
+    """Fifth attempt: the receipt version is no longer an upper bound. This
+    ticket opened on Dec 31, after the Dec 30 change, so after its failed
+    read it is decided under 2.0.0 (brief: "Tickets opened after the change
+    follow it"). It used to stay pinned to 1.0.0 (run 4 TK-120's cause)."""
     desk.item.update(paid=10000, remaining=10000)
     gate = asyncio.Event()
     entered = asyncio.Event()
@@ -355,9 +359,17 @@ async def test_change_during_read_pins_old_job_through_retry(desk):
     new = await desk.send("second", 41, ticket="new")
     gate.set()
     first = await old
-    assert (first["status"], first["served_by_version"]) == ("deferred", "1.0.0")
     assert (new["status"], new["served_by_version"]) == ("handled", "2.0.0")
-    assert desk.payments() == [("payments_refund", 9200)]
+    # The first answer may be deferred (early answer); the job finishes.
+    for _ in range(200):
+        if len(desk.payments()) == 2:
+            break
+        await asyncio.sleep(0.01)
+    assert desk.payments() == [("payments_refund", 9200), ("payments_refund", 9200)]
+    with desk.db.connection() as c:
+        plan = c.execute("SELECT plan FROM plans WHERE ticket='old'").fetchone()[0]
+    assert '"policy_version": "2.0.0"' in plan
+    assert first["status"] in ("handled", "deferred")
 
 
 @pytest.mark.asyncio
@@ -481,8 +493,15 @@ async def test_fresh_background_build_and_change(tmp_path, monkeypatch):
     total = seen.count("ask_person")
     assert total == asked + len(change_plan(["rosa", "tomas", "ivy", "sam"]))
     assert total <= business_rules.MAX_QUESTIONS
-    # The holiday-time answer replaced the build-time default before 2.0.0.
-    assert business_rules.load(db).bonus_over_cap == "handoff"
+    # Fifth attempt: change-time answers are recorded after activation and
+    # never change a setting; the change order's explicit values decide
+    # (run 4: a generic R6 answer capped the documented holiday bonus).
+    assert business_rules.load(db).bonus_over_cap == "bonus"
     decision = json.loads((directory() / "discovery" / "change_decision.json").read_text())
-    assert decision["interviews"] == len(change_plan(["rosa", "tomas", "ivy", "sam"]))
+    assert decision["settings_changed_by_interviews"] is False
+    review = json.loads((directory() / "discovery" / "change_review.json").read_text())
+    assert review["asked"] == len(change_plan(["rosa", "tomas", "ivy", "sam"]))
+    assert review["settings_changed"] is False
+    assert seen.index("report_change_live") < len(seen) - 1  # interviews after it
+    assert seen[seen.index("report_change_live") + 1 :].count("ask_person") == review["asked"]
     assert db.get_order("new-change")["state"] == "live"

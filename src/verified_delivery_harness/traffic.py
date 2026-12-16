@@ -4,7 +4,9 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import re
+import time
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import date, datetime
@@ -14,7 +16,7 @@ from zoneinfo import ZoneInfo
 from .approvals import ApprovalStore
 from .business_rules import BusinessRules
 from .business_rules import load as load_rules
-from .deployment import DeploymentManager
+from .deployment import DeploymentManager, PolicyFailed, PolicyPending, PolicyStale
 from .diagnostics import note, stage, warn
 from .facts import (
     DAMAGE_BY_CUSTOMER,
@@ -36,6 +38,23 @@ from .world_client import WorldToolError, error_code
 
 POLICIES = {p.version: p for p in (BASE_POLICY, HOLIDAY_POLICY)}
 HANDOFF = ("with_person", "A specialist will review your request.", "R11")
+# A change that applies to the ticket failed its gates or did not activate
+# in time: never decide money under the superseded policy.
+POLICY_HANDOFF = (
+    "with_person",
+    "Our returns policy is being updated, so a specialist will review your request.",
+    "policy update",
+)
+# Steps that move money or commit to an amount; each is re-checked against
+# the policy that applies to the ticket before it runs.
+GUARDED_STEPS = (
+    "payments_refund",
+    "payments_credit",
+    "payments_replacement",
+    "payments_exchange",
+    "payments_label",
+    "teamchat_request_approval",
+)
 
 
 def local_date(value):
@@ -650,7 +669,13 @@ async def interpret_ticket(
     version=None,
     rules=None,
     statuses=("open",),
+    opened_hint=None,
 ):
+    """version pins a follow-up to its earlier decision only when the
+    ticket's opening time is unknown. Otherwise the opening time decides:
+    tickets opened at or after a change's effective time follow the change
+    (brief: "Tickets opened after the change follow it"), and wait while it
+    is pending instead of being decided under the old policy."""
     rules = rules or BusinessRules()
     ticket = identifier(payload["ticket_id"])
     with stage("ticket", "helpdesk_get_ticket"):
@@ -663,21 +688,40 @@ async def interpret_ticket(
         or t["status"] not in statuses
     ):
         raise ValueError("Ticket unavailable")
-    opened = t.get("opened_at") or t.get("created_at") or now
-    release = deployment.release_for_ticket(product, opened)
-    # The receipt version is an upper bound, even if activation occurs
-    # during a slow read or between attempts. Older opening dates still win.
-    if release is None:
-        raise ValueError("No applicable release")
-    policy = (
-        BASE_POLICY if version == BASE_POLICY.version else POLICIES[release["version"]]
-    )
+    known_opening = t.get("opened_at") or t.get("created_at") or opened_hint
+    opened = known_opening or now
+    # Run 4 (TK-120, TK-121): tickets opened after the change's effective
+    # time were decided under 1.0.0 while 2.0.0 was being built. The change
+    # is recorded at receipt; until it is active, such tickets are held.
+    state, release, effective_at = deployment.policy_for(product, opened)
+    if state == "pending":
+        raise PolicyPending(opened)
     text = t["text"]
     customer = identifier(t["customer"])
+    digest = hashlib.sha256(text.encode()).hexdigest()[:16]
+    if state == "failed":
+        plan = simple(ticket, *POLICY_HANDOFF)
+        plan["record"] = {
+            "branch": "handoff.policy_change",
+            "opened_at": opened,
+            "text_sha256": digest,
+        }
+        return plan
+    if release is None:
+        raise ValueError("No applicable release")
+    policy = POLICIES[release["version"]]
+    if (
+        not known_opening
+        and version in POLICIES
+        and POLICIES[version].version < policy.version
+    ):
+        policy = POLICIES[version]  # unknown opening: keep the earlier decision's
     # Privacy: no ticket text, names or emails; only a digest and the branch.
     record = {
         "policy_version": policy.version,
-        "text_sha256": hashlib.sha256(text.encode()).hexdigest()[:16],
+        "policy_effective_at": effective_at,
+        "opened_at": opened,
+        "text_sha256": digest,
         "rules": rules.settings(),
     }
 
@@ -941,6 +985,16 @@ async def interpret_ticket(
         return finish(plan, "decide")
 
 
+def early_defer_seconds():
+    """Run 4: three deliveries answered after 61-70 s were late although the
+    brief states 120 s; re-offers began near 30 s. Answer deferred well
+    before that. HALDEN_EARLY_DEFER_SECONDS overrides (1-110)."""
+    try:
+        return min(110.0, max(1.0, float(os.getenv("HALDEN_EARLY_DEFER_SECONDS", "20"))))
+    except ValueError:
+        return 20.0
+
+
 class Traffic(DurableJobs):
     def __init__(self, db, connect=None, model=Interpreter):
         self.db = db
@@ -953,6 +1007,7 @@ class Traffic(DurableJobs):
         self.locks = {}
         self.tasks = {}
         self.limit = asyncio.Semaphore(6)
+        self.early_defer = early_defer_seconds()
         with db.connection() as c:
             c.executescript("""
             CREATE TABLE IF NOT EXISTS inbox(product TEXT, rid TEXT, body TEXT, done INTEGER DEFAULT 0, failure TEXT, PRIMARY KEY(product,rid));
@@ -1018,8 +1073,24 @@ class Traffic(DurableJobs):
         return self.db.get_delivery(p, r)
 
     async def deliver(
-        self, product_id, request_id, kind, virtual_now, payload, timeout=110
+        self,
+        product_id,
+        request_id,
+        kind,
+        virtual_now,
+        payload,
+        timeout=110,
+        received=None,
     ):
+        """Answer within min(timeout, early_defer) seconds of receipt.
+
+        received is the monotonic receipt time (the Relay passes the moment
+        the item came off its inbox), so time spent queued before this call
+        counts. The job is durably in the inbox before any answer; if it has
+        not finished in time the answer is deferred and the job finishes in
+        the background. The first answer stored for a request ID is final.
+        """
+        received = time.monotonic() if received is None else received
         p, r = product_id, request_id
         prior = self.db.get_delivery(p, r)
         if prior:
@@ -1028,8 +1099,9 @@ class Traffic(DurableJobs):
         if not active or kind != "ticket.created":
             return self.save(p, r, "", "rejected", "No deployed handler")
         task = self.enqueue(p, r, kind, virtual_now, payload)
+        wait = min(timeout, self.early_defer) - (time.monotonic() - received)
         try:
-            return await asyncio.wait_for(asyncio.shield(task), timeout)
+            return await asyncio.wait_for(asyncio.shield(task), max(0.0, wait))
         except TimeoutError:
             return self.save(
                 p, r, active["version"], "deferred", "Queued for processing"
@@ -1055,40 +1127,50 @@ class Traffic(DurableJobs):
         ):
             if approval:
                 return await self.decide(service, p, aid, data)
-            with self.db.connection() as c:
-                row = c.execute(
-                    "SELECT plan FROM plans WHERE product=? AND ticket=?", (p, ticket)
-                ).fetchone()
-            if row and asked_customer(json.loads(row[0])):
-                row = await self.follow_up(service, p, ticket, row, data, now, version)
-            if not row:
-                model = self.model()
-                plan = await interpret_ticket(
-                    service,
-                    model,
-                    data,
-                    now,
-                    self.deployment,
-                    p,
-                    version,
-                    load_rules(self.db),
+            try:
+                return await self.ticket(service, p, ticket, data, now)
+            except PolicyStale:
+                return await self.redecide(service, p, ticket, data, now)
+            except PolicyFailed:
+                return await self.execute(
+                    service, p, simple(ticket, *POLICY_HANDOFF), "policy-failed"
                 )
-                with self.db.connection() as c:
-                    if isinstance(getattr(model, "usage", None), dict):
-                        c.execute(
-                            "INSERT OR IGNORE INTO measurements VALUES(?,?,?)",
-                            (p, ticket, json.dumps(model.usage)),
-                        )
+
+    async def ticket(self, service, p, ticket, data, now):
+        with self.db.connection() as c:
+            row = c.execute(
+                "SELECT plan FROM plans WHERE product=? AND ticket=?", (p, ticket)
+            ).fetchone()
+        if row and asked_customer(json.loads(row[0])):
+            row = await self.follow_up(service, p, ticket, row, data, now, None)
+        if not row:
+            model = self.model()
+            plan = await interpret_ticket(
+                service,
+                model,
+                data,
+                now,
+                self.deployment,
+                p,
+                None,
+                load_rules(self.db),
+            )
+            with self.db.connection() as c:
+                if isinstance(getattr(model, "usage", None), dict):
                     c.execute(
-                        "INSERT OR IGNORE INTO plans VALUES(?,?,?)",
-                        (p, ticket, json.dumps(plan)),
+                        "INSERT OR IGNORE INTO measurements VALUES(?,?,?)",
+                        (p, ticket, json.dumps(model.usage)),
                     )
-                    row = c.execute(
-                        "SELECT plan FROM plans WHERE product=? AND ticket=?",
-                        (p, ticket),
-                    ).fetchone()
-            plan = json.loads(row[0])
-            return await self.execute(service, p, plan, plan.get("phase", "return"))
+                c.execute(
+                    "INSERT OR IGNORE INTO plans VALUES(?,?,?)",
+                    (p, ticket, json.dumps(plan)),
+                )
+                row = c.execute(
+                    "SELECT plan FROM plans WHERE product=? AND ticket=?",
+                    (p, ticket),
+                ).fetchone()
+        plan = json.loads(row[0])
+        return await self.execute(service, p, plan, plan.get("phase", "return"))
 
     async def follow_up(self, service, p, ticket, row, data, now, version):
         """A redelivered ticket we asked a question on, with new customer text.
@@ -1124,6 +1206,7 @@ class Traffic(DurableJobs):
             saved.get("policy_version") or version,
             load_rules(self.db),
             statuses=("open", "waiting_on_customer"),
+            opened_hint=(saved.get("record") or {}).get("opened_at"),
         )
         plan["phase"] = "followup-" + plan["record"]["text_sha256"]
         with self.db.connection() as c:
@@ -1134,6 +1217,89 @@ class Traffic(DurableJobs):
             return c.execute(
                 "SELECT plan FROM plans WHERE product=? AND ticket=?", (p, ticket)
             ).fetchone()
+
+    def check_policy(self, p, plan):
+        """Raise unless the plan's policy still applies to its ticket.
+
+        A plan saved before a change order arrived can belong to a ticket
+        opened after the change's effective time. Before such a plan moves
+        money: PolicyPending while the change is being built, PolicyStale
+        once it is active (decide again), PolicyFailed if it failed.
+        Plans without an opening time (older records) are not checked.
+        """
+        record = plan.get("record") if isinstance(plan.get("record"), dict) else {}
+        opened = record.get("opened_at")
+        if not opened or not plan.get("policy_version"):
+            return
+        state, release, _ = self.deployment.policy_for(p, opened)
+        if state == "pending":
+            raise PolicyPending(opened)
+        if state == "failed":
+            raise PolicyFailed()
+        if release and release["version"] != plan["policy_version"]:
+            raise PolicyStale()
+
+    def started(self, p, ticket, phase, index, name):
+        """True once this step was attempted (an effect row exists)."""
+        key = idempotency_key(p, json.dumps([ticket, phase, index]), name)
+        with self.db.connection() as c:
+            return c.execute("SELECT 1 FROM effects WHERE key=?", (key,)).fetchone() is not None
+
+    async def redecide(self, service, p, ticket, data, now):
+        """Decide a stale plan again under the policy now in force, in a new
+        effect phase. Only when none of its guarded steps was attempted;
+        otherwise a person takes over."""
+        with self.db.connection() as c:
+            row = c.execute(
+                "SELECT plan FROM plans WHERE product=? AND ticket=?", (p, ticket)
+            ).fetchone()
+        saved = json.loads(row[0])
+        phase = saved.get("phase", "return")
+        attempted = ("approval" in saved and self.started(
+            p, ticket, "request", 0, "teamchat_request_approval"
+        )) or any(
+            self.started(p, ticket, phase, i, name)
+            for i, (name, _) in enumerate(saved.get("steps", []))
+            if name in GUARDED_STEPS
+        )
+        if attempted:
+            return await self.execute(
+                service, p, simple(ticket, *POLICY_HANDOFF), "policy-failed"
+            )
+        model = self.model()
+        plan = await interpret_ticket(
+            service, model, data, now, self.deployment, p, None, load_rules(self.db),
+            statuses=("open", "waiting_on_customer"),
+            opened_hint=(saved.get("record") or {}).get("opened_at"),
+        )
+        plan["phase"] = "policy-" + str(plan.get("policy_version") or "handoff")
+        with self.db.connection() as c:
+            c.execute(
+                "UPDATE plans SET plan=? WHERE product=? AND ticket=? AND plan=?",
+                (json.dumps(plan), p, ticket, row[0]),
+            )
+            row = c.execute(
+                "SELECT plan FROM plans WHERE product=? AND ticket=?", (p, ticket)
+            ).fetchone()
+        plan = json.loads(row[0])
+        return await self.execute(service, p, plan, plan.get("phase", "return"))
+
+    def served_version(self, p, kind, data):
+        """Policy version of the saved decision for this delivery."""
+        try:
+            if kind == "ticket.created":
+                with self.db.connection() as c:
+                    row = c.execute(
+                        "SELECT plan FROM plans WHERE product=? AND ticket=?",
+                        (p, data["ticket_id"]),
+                    ).fetchone()
+                return json.loads(row[0]).get("policy_version") if row else None
+            if kind == "approval.decided":
+                record = self.approvals.get(p, data["approval_id"])
+                return record["decision"].get("policy_version") if record else None
+        except (KeyError, TypeError, ValueError):
+            return None
+        return None
 
     async def effect(self, service, p, ticket, phase, index, name, args):
         operation = json.dumps([ticket, phase, index])
@@ -1199,7 +1365,14 @@ class Traffic(DurableJobs):
 
     async def execute(self, service, p, plan, phase="return"):
         ticket = plan["ticket_id"]
+        # Fresh decisions only; approval, fallback and handoff phases are
+        # checked where they are decided.
+        guarded = phase == "return" or phase.startswith(("followup-", "policy-"))
         if "approval" in plan and phase != "approved":
+            if guarded and not self.started(
+                p, ticket, "request", 0, "teamchat_request_approval"
+            ):
+                self.check_policy(p, plan)
             value = await self.effect(
                 service,
                 p,
@@ -1231,6 +1404,12 @@ class Traffic(DurableJobs):
                 "pending",
             )
         for i, (name, args) in enumerate(plan["steps"]):
+            if (
+                guarded
+                and name in GUARDED_STEPS
+                and not self.started(p, ticket, phase, i, name)
+            ):
+                self.check_policy(p, plan)
             result = await self.effect(service, p, ticket, phase, i, name, args)
             if result.get("unavailable") and name in (
                 "payments_exchange",
@@ -1258,6 +1437,21 @@ class Traffic(DurableJobs):
         if record["state"] == "pending" and not self.approvals.claim(p, aid):
             raise ValueError("Approval busy")
         if approved:
+            try:
+                # Approved under the policy that applies to the ticket: a
+                # plan for a ticket opened after a change, decided before the
+                # change arrived, is never paid under the old policy.
+                self.check_policy(p, plan)
+            except (PolicyStale, PolicyFailed):
+                result = await self.execute(
+                    service, p, simple(ticket, *POLICY_HANDOFF), "escalated"
+                )
+                with self.db.connection() as c:
+                    c.execute(
+                        "UPDATE approvals SET state='escalated' WHERE product_id=? AND approval_id=?",
+                        (p, aid),
+                    )
+                return result
             order = response(await service.get_order(plan["order_id"]), "order")
             history = response(
                 await service.customer_returns(identifier(plan["customer"]), 90)

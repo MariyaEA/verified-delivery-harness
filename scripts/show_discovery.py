@@ -50,6 +50,13 @@ def main():
         print("\nUNRESOLVED before acceptance:")
         print("  answers that differ from the verified policy page:", unresolved or "none")
         print("  settings still on their default (no clear answer):", defaults or "none")
+    review = folder / "change_review.json"
+    if review.exists():
+        data = json.loads(review.read_text())
+        print("\nChange review (after activation; never changes settings):")
+        for check in data.get("policy_check", []):
+            print(f"  policy {check['rule']} from {check['persona']}: {check['status']}")
+        print("  unresolved:", data.get("unresolved") or "none")
     with closing(sqlite3.connect(database().resolve().as_uri() + "?mode=ro", uri=True)) as c:
         c.execute("PRAGMA query_only=ON")
         has = c.execute(
@@ -60,6 +67,13 @@ def main():
         print("\nRelay will load:", {k: v for k, v in live.items() if k != "sources"} if live else "defaults (nothing stored)")
         for kind, state, stage, note in c.execute("SELECT kind,state,stage,note FROM orders"):
             print("Order", kind, state, stage, note)
+        if c.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_changes'"
+        ).fetchone():
+            for effective, target, state in c.execute(
+                "SELECT effective_at,target_version,state FROM pending_changes"
+            ):
+                print("Change", target, "effective", effective, state)
 
 
 if __name__ == "__main__":

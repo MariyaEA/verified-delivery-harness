@@ -1,5 +1,6 @@
 import json
 
+from verified_delivery_harness.deployment import DeploymentManager
 from verified_delivery_harness.storage import Storage
 
 from .diagnostics import describe_error, warn
@@ -48,6 +49,10 @@ class Worker:
             return True
 
         except Exception as exc:  # noqa: BLE001 - isolate individual jobs and redact errors
+            if order.get("kind") == "change":
+                # Tickets held for this change go to a person; they are
+                # never decided under the superseded policy.
+                DeploymentManager(self.storage).fail_change(order_id)
             stage = self.storage.get_order(order_id)["stage"]
             warn(stage, exc)
             error = describe_error(exc)

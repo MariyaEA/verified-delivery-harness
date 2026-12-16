@@ -556,3 +556,409 @@ async def test_tk121_policy_version_changes_the_outcome_once_defect_is_known():
     holiday = evaluate_return(build(known), HOLIDAY_POLICY)
     assert base.action == "offer_credit_or_exchange"
     assert (holiday.action, holiday.amount) == ("refund", Decimal("92.00"))
+
+
+# ------------------------------------------- D5 policy change while live
+#
+# Run 4: the change order arrived at virtual 20:00; 2.0.0 was recorded 103 s
+# later. TK-120 (opened 21:00, E1-like $172) was paid under 1.0.0 without the
+# new $150 approval.
+
+EFFECTIVE = "2026-12-14T20:00:00Z"
+OBSERVED_APPROVAL = {  # run 4 teamchat_get_approval layout, no approval_id
+    "approval": {
+        "amount": 17200,
+        "channel": "refund-approvals",
+        "minute": 812,
+        "reason": "R1, R6, R5, R10",
+        "status": "approved",
+        "subject": "T",
+    }
+}
+
+
+def change_order(desk, order_id="halden-change-1", effective=EFFECTIVE):
+    """submit_order(kind=change) as the Orchestrator stores it at receipt."""
+    from verified_delivery_harness.orchestrator import Orchestrator
+
+    return Orchestrator(desk.db).submit_order(
+        {
+            "order_id": order_id,
+            "run_id": "run",
+            "product_id": "P",
+            "kind": "change",
+            "client_name": "Halden Trail",
+            "request_text": "holiday",
+            "virtual_now": effective,
+            "world": {},
+        }
+    )
+
+
+def fast(desk):
+    desk.app.early_defer = 0.05
+    desk.app.hold_poll = 0.01
+    desk.app.backoff = 0.001
+
+
+def e1(desk, opened="2026-12-14T21:00:00Z"):
+    """E1: rain jacket $180, delivered Dec 1, day 13, tags on."""
+    desk.order["delivered_on"] = "2026-12-01"
+    desk.item.update(line(18000), name="Rain Jacket", sku="RJ-1")
+    desk.ticket["opened_at"] = opened
+    say(desk, "Rain jacket, tags on, too big. Money back please.", item_description="rain jacket")
+
+
+async def settle(desk, seconds=3):
+    import asyncio
+
+    for _ in range(int(seconds / 0.01)):
+        with desk.db.connection() as c:
+            if not c.execute(
+                "SELECT count(*) FROM inbox WHERE done=0 AND exhausted=0"
+            ).fetchone()[0]:
+                return
+        await asyncio.sleep(0.01)
+    raise AssertionError("jobs did not settle")
+
+
+def inbox(desk, rid="r"):
+    with desk.db.connection() as c:
+        return dict(c.execute("SELECT * FROM inbox WHERE rid=?", (rid,)).fetchone())
+
+
+async def test_d5_change_recorded_at_receipt_once(desk):
+    change_order(desk)
+    change_order(desk)  # duplicate submit_order: one order, one pending change
+    rows = desk.app.deployment.changes("P")
+    assert [(r["order_id"], r["effective_at"], r["target_version"], r["state"]) for r in rows] == [
+        ("halden-change-1", EFFECTIVE, "2.0.0", "pending")
+    ]
+    assert desk.db.get_order("halden-change-1")["state"] == "queued"  # before any build
+
+
+async def test_d5_e1_172_during_build_waits_then_needs_150_approval(desk):
+    import asyncio
+
+    fast(desk)
+    e1(desk)
+    change_order(desk)  # received at 20:00, build in progress
+    first = await at(desk, "2026-12-14T21:00:00Z")
+    assert first["status"] == "deferred"
+    await asyncio.sleep(0.2)  # still building
+    assert desk.calls == [] and not desk.payments()
+    held = inbox(desk)
+    assert (held["held"], held["attempts"], held["done"], held["exhausted"]) == (1, 0, 0, 0)
+    assert (await at(desk, "2026-12-14T21:00:00Z"))["status"] == "deferred"  # same answer
+    desk.activate("2.0.0", EFFECTIVE)  # verified activation
+    await settle(desk)
+    (request,) = [a for n, a, _ in desk.calls if n == "teamchat_request_approval"]
+    assert request["amount"] == 17200 and "R10" in request["reason"]
+    assert not desk.payments()  # $172 > $150 waits for a person
+    desk.get_approval = AsyncMock(return_value=ok(**OBSERVED_APPROVAL))
+    hook = {"approval_id": "A", "subject": "T", "amount": 17200, "decision": "approved"}
+    await desk.app.enqueue("P", "w1", "approval.decided", None, hook)
+    await desk.app.enqueue("P", "w2", "approval.decided", None, dict(hook))
+    assert desk.payments() == [("payments_refund", 17200)]
+    assert statuses(desk) == ["open", "solved"]
+    with desk.db.connection() as c:
+        plan = c.execute("SELECT plan FROM plans WHERE ticket='T'").fetchone()[0]
+    assert '"policy_version": "2.0.0"' in plan and EFFECTIVE in plan
+
+
+async def test_d5_ticket_opened_before_change_is_decided_at_once(desk):
+    fast(desk)
+    e1(desk, opened="2026-12-14T19:00:00Z")
+    change_order(desk)
+    await at(desk, "2026-12-14T19:00:00Z")
+    await settle(desk)
+    assert desk.payments() == [("payments_refund", 17200)]  # 1.0.0: no approval
+
+
+async def test_d5_failed_change_hands_held_tickets_to_a_person(desk):
+    fast(desk)
+    e1(desk)
+    change_order(desk)
+    await at(desk, "2026-12-14T21:00:00Z")
+    desk.app.deployment.fail_change("halden-change-1")
+    await settle(desk)
+    assert not desk.payments()
+    assert statuses(desk) == ["with_person"]
+    assert "policy" in replies(desk)[0]
+
+
+async def test_d5_hold_limit_hands_off_without_old_policy(desk, monkeypatch):
+    fast(desk)
+    monkeypatch.setenv("HALDEN_CHANGE_HOLD_SECONDS", "30")
+    e1(desk)
+    change_order(desk)
+    with desk.db.connection() as c:
+        c.execute("UPDATE pending_changes SET received_at=received_at-31")
+    await at(desk, "2026-12-14T21:00:00Z")
+    await settle(desk)
+    assert not desk.payments() and statuses(desk) == ["with_person"]
+
+
+async def test_d5_restart_while_held_resumes_and_decides_once(desk):
+    import asyncio
+
+    fast(desk)
+    e1(desk)
+    change_order(desk)
+    await at(desk, "2026-12-14T21:00:00Z")
+    for task in list(desk.app.tasks.values()):  # the process stops
+        task.cancel()
+    await asyncio.sleep(0.02)
+    desk.restart()
+    fast(desk)
+    desk.app.recover()
+    desk.activate("2.0.0", EFFECTIVE)
+    desk.app.schedule_due()
+    await settle(desk)
+    assert [n for n, _, _ in desk.calls].count("teamchat_request_approval") == 1
+    assert inbox(desk)["attempts"] == 1
+
+
+async def test_d5_concurrent_duplicates_while_held_decide_once(desk):
+    import asyncio
+
+    fast(desk)
+    e1(desk)
+    change_order(desk)
+    answers = await asyncio.gather(
+        *(at(desk, "2026-12-14T21:00:00Z", r=f"r{i % 3}") for i in range(9))
+    )
+    assert {a["status"] for a in answers} == {"deferred"}
+    desk.activate("2.0.0", EFFECTIVE)
+    await settle(desk)
+    assert [n for n, _, _ in desk.calls].count("teamchat_request_approval") == 1
+    assert desk.model.interpret.await_count == 1
+
+
+async def test_d5_plan_made_before_change_arrived_is_redecided(desk):
+    """The change arrives while the old-policy decision is being made: the
+    1.0.0 plan never pays; after activation the ticket is decided again."""
+    fast(desk)
+    e1(desk)
+    facts = desk.facts
+
+    async def interpret(_):
+        change_order(desk)  # arrives during the model call
+        return facts
+
+    desk.model.interpret.side_effect = interpret
+    await at(desk, "2026-12-14T21:00:00Z")
+    import asyncio
+
+    await asyncio.sleep(0.1)
+    assert not desk.payments() and not desk.calls
+    desk.model.interpret.side_effect = None
+    desk.activate("2.0.0", EFFECTIVE)
+    await settle(desk)
+    assert not desk.payments()
+    (request,) = [a for n, a, _ in desk.calls if n == "teamchat_request_approval"]
+    assert request["amount"] == 17200
+
+
+async def test_d5_old_policy_approval_for_post_change_ticket_never_pays(desk):
+    """Approval requested under 1.0.0 before the change was known, for a
+    ticket opened after its effective time: approved later, it goes to a
+    person instead of paying under the superseded policy."""
+    fast(desk)
+    e1(desk)
+    desk.item.update(line(30000))
+    await at(desk, "2026-12-14T21:00:00Z")
+    await settle(desk)
+    assert [n for n, _, _ in desk.calls].count("teamchat_request_approval") == 1
+    change_order(desk)
+    desk.activate("2.0.0", EFFECTIVE)
+    desk.get_approval = AsyncMock(return_value=ok(status="approved"))
+    hook = {"approval_id": "A", "subject": "T", "amount": 29200, "decision": "approved"}
+    await desk.app.enqueue("P", "w", "approval.decided", None, hook)
+    assert not desk.payments()
+    assert statuses(desk)[-1] == "with_person"
+
+
+async def test_d5_pre_change_approval_keeps_frozen_plan_after_activation(desk):
+    fast(desk)
+    e1(desk, opened="2026-12-14T19:00:00Z")
+    desk.item.update(line(30000))
+    await at(desk, "2026-12-14T19:00:00Z")
+    await settle(desk)
+    change_order(desk)
+    desk.activate("2.0.0", EFFECTIVE)
+    desk.get_approval = AsyncMock(return_value=ok(status="approved"))
+    hook = {"approval_id": "A", "subject": "T", "amount": 29200, "decision": "approved"}
+    await desk.app.enqueue("P", "w", "approval.decided", None, hook)
+    assert desk.payments() == [("payments_refund", 29200)]
+
+
+# ------------------------------------------- D6/D7 holiday bonus, review
+
+R6_TEXT = (
+    "R6 Cap. A refund or credit never exceeds what was paid for the returned "
+    "items, less anything already refunded on them."
+)
+
+
+def e3_holiday(desk):
+    """E3 after the change: boots $160, delivered Oct 20, ticket Dec 14 (day
+    55), unworn, wants a refund. Expected: offer $167.20 ($152 plus 10%)."""
+    change_order(desk)
+    desk.activate("2.0.0", EFFECTIVE)
+    desk.order["delivered_on"] = "2026-10-20"
+    desk.item.update(line(16000), name="Hiking Boots", sku="HB-1")
+    desk.ticket["opened_at"] = "2026-12-14T21:00:00Z"
+    say(desk, "Hiking boots, unworn. I want a refund.", item_description="hiking boots")
+
+
+async def test_d6_r6_restatement_as_follow_up_leaves_bonus(tmp_path):
+    from verified_delivery_harness import business_rules as b
+    from verified_delivery_harness.pipeline import save_rules
+
+    question = b.SETTING_QUESTIONS["bonus_over_cap"][1]
+    follow = b.FOLLOW_UPS["bonus_over_cap"][0]
+    records = [  # run 4 interviews #22 and #43, verbatim R6 both times
+        {"persona_id": "tomas", "question": question, "reply": R6_TEXT, "setting": "bonus_over_cap"},
+        {"persona_id": "tomas", "question": follow, "reply": R6_TEXT, "setting": None},
+    ]
+    from verified_delivery_harness.storage import Storage
+
+    db = Storage(str(tmp_path / "db.sqlite3"))
+    rules = save_rules(db, tmp_path, records, R6_TEXT)
+    assert rules.bonus_over_cap == "bonus"
+    assert rules.sources["bonus_over_cap"]["from"] == "default"
+    assert b.classify("bonus_over_cap", "Yes.", follow_up=True) == ("cap", "clear answer")
+    assert b.classify("bonus_over_cap", "No, pay the bonus.", follow_up=True)[0] == "bonus"
+    # A follow-up that is neither yes/no nor about the bonus changes nothing.
+    assert b.classify("bonus_over_cap", "Never exceed the amount paid.", follow_up=True)[0] is None
+
+
+async def test_d6_e3_under_holiday_policy_offers_167_20(desk):
+    e3_holiday(desk)
+    await at(desk, "2026-12-14T21:00:00Z")
+    assert not money(desk)
+    (reply,) = replies(desk)
+    assert "store credit of $167.20 or an exchange" in reply
+    assert statuses(desk) == ["waiting_on_customer"]
+
+
+async def test_d6_holiday_bonus_credit_respects_payment_service_refusal(desk):
+    """$167.20 credit on a $160 line: approval (> $150), then the payment
+    service refuses. The same request is retried unchanged; no other
+    amount, split or refund is ever tried."""
+    e3_holiday(desk)
+    say(desk, "Hiking boots, unworn. Store credit please.", item_description="hiking boots",
+        requested_action="credit")
+    fast(desk)
+    desk.app.attempts_limit = 2
+    await at(desk, "2026-12-14T21:00:00Z")
+    await settle(desk)
+    (request,) = [a for n, a, _ in desk.calls if n == "teamchat_request_approval"]
+    assert request["amount"] == 16720
+    write = desk.write
+
+    async def refuse(name, args, key):
+        if name == "payments_credit":
+            desk.calls.append((name, args, key))
+            return {"ok": False, "error": {"code": "exceeds_remaining"}}
+        return await write(name, args, key)
+
+    desk.write = refuse
+    desk.get_approval = AsyncMock(return_value=ok(status="approved"))
+    hook = {"approval_id": "A", "subject": "T", "amount": 16720, "decision": "approved"}
+    await desk.app.enqueue("P", "w", "approval.decided", None, hook)
+    await settle(desk)
+    credit = [a["amount"] for n, a, _ in desk.calls if n == "payments_credit"]
+    assert credit and set(credit) == {16720}
+    assert not [n for n, _, _ in desk.calls if n == "payments_refund"]
+    assert "solved" not in statuses(desk)
+
+
+async def test_d7_change_answers_checked_against_amended_limit():
+    from verified_delivery_harness import business_rules as b
+
+    base = "R10 Approval. Any single refund or credit above $250 waits for approval in #refund-approvals. $250 exactly does not."
+    old = {"persona_id": "tomas", "reply": base}
+    new = {"persona_id": "tomas", "reply": "R10 Approval. Any refund or credit above $150 waits for approval."}
+    vague = {"persona_id": "tomas", "reply": "R10 Approval. Large refunds wait for approval."}
+    # Build time: the base page confirms $250.
+    assert b.policy_check([old], base)[0]["status"] == "confirmed"
+    # Change time (run 4 change interview #3): $250 conflicts with $150.
+    checks = b.policy_check([old, new, vague], base, amendment=b.HOLIDAY_AMENDMENT_VALUES)
+    assert [c["status"] for c in checks] == ["conflicts_with_change", "confirmed", "differs"]
+    assert checks[0]["superseded"] == ["250"]
+
+
+async def test_d7_change_review_lists_conflicts_and_changes_no_setting(tmp_path, monkeypatch):
+    import json
+
+    from verified_delivery_harness import business_rules as b
+    from verified_delivery_harness.pipeline import Pipeline
+    from verified_delivery_harness.storage import Storage
+
+    db = Storage(str(tmp_path / "db.sqlite3"))
+    b.save(db, b.BusinessRules())
+
+    class Ask:
+        async def people(self):
+            return ["rosa", "tomas", "ivy", "sam"]
+
+        async def interview(self, plan, path):
+            records = [
+                {"persona_id": p, "question": q, "setting": s,
+                 "reply": "R10 Approval. Any single refund or credit above $250 waits." if p == "tomas" else R6_TEXT}
+                for p, q, s in plan
+            ]
+            path.write_text(json.dumps(records))
+            return records
+
+    await Pipeline(db).change_review(Ask(), tmp_path, "page", {"order_id": "c"})
+    review = json.loads((tmp_path / "change_review.json").read_text())
+    assert review["settings_changed"] is False
+    assert {"conflicts_with_change"} <= {c["status"] for c in review["unresolved"]}
+    assert all(c["status"] != "confirmed" or c["rule"] != "R10" for c in review["policy_check"]
+               if "250" in str(c))
+    assert b.load(db).bonus_over_cap == "bonus"
+
+
+# ------------------------------------------------- D8 outage requirement
+
+
+async def test_d8_idempotency_reply_does_not_cover_outage():
+    from verified_delivery_harness import business_rules as b
+
+    plan = {r[0]: r for r in b.REQUIREMENTS}
+    idem, outage = plan["idempotency"], plan["outage"]
+    assert idem[1] == outage[1] == "sam" and idem[2] != outage[2]
+    assert "503" in outage[2] and len(outage[2]) <= 500
+
+    def rec(q, reply):
+        return {"persona_id": "sam", "question": q, "reply": reply}
+
+    run4 = "Use an idempotency key on every money call, so a retry never pays twice."
+    hint = "Ask me about our systems, errors, approvals or retries."
+    coverage = b.requirement_coverage([rec(idem[2], run4), rec(outage[2], hint)])
+    assert coverage["idempotency"]["status"] == "addressed"
+    assert coverage["outage"]["status"] == "unrelated"  # generic retry words do not count
+    follow = b.follow_up_plan([rec(idem[2], run4), rec(outage[2], hint)], ["sam"], 60)
+    assert ("sam", outage[4], None) in follow
+    fact = "The help desk sometimes returns 503, so retry."
+    assert b.requirement_coverage([rec(outage[4], fact)])["outage"]["status"] == "addressed"
+    assert b.requirement_coverage([rec(idem[2], fact)])["idempotency"]["status"] == "unrelated"
+
+
+async def test_d8_question_budget_still_60():
+    from verified_delivery_harness import business_rules as b
+    from verified_delivery_harness.discovery import (
+        KNOWN_PEOPLE,
+        change_plan,
+        new_product_plan,
+    )
+
+    plan = new_product_plan(KNOWN_PEOPLE)
+    assert len({q for _, q, _ in plan}) == len(plan)
+    records = [{"persona_id": p, "question": q, "reply": "mock", "setting": s} for p, q, s in plan]
+    budget = b.MAX_QUESTIONS - len(change_plan(KNOWN_PEOPLE)) - 1 - len(plan)
+    follow = b.follow_up_plan(records, KNOWN_PEOPLE, budget)
+    assert len(plan) + len(follow) + len(change_plan(KNOWN_PEOPLE)) <= b.MAX_QUESTIONS

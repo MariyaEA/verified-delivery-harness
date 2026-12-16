@@ -179,14 +179,17 @@ def test_questions_cover_every_rule_and_operation():
         "R4": "final-sale", "R5": "label fee", "R6": "already partly refunded",
         "R7": "parts missing", "R8": "gift recipient", "R9": "identify",
         "R10": "approval limit", "R11": "always go to your team", "R12": "kit part",
-        "retries": "retry", "webhook": "approval.decided", "repeats": "more than once",
+        "retries": "temporary errors", "webhook": "approval.decided", "repeats": "more than once",
         "stock": "out of stock", "test mode": "test mode", "replies": "signed",
         "statuses": "ticket status",
     }
     assert {k for k, v in topics.items() if v not in text} == set()
     holiday = " ".join(q for _, q, _ in change_plan(KNOWN_PEOPLE)).casefold()
-    for term in ("10% bonus", "$150", "45-day", "from exactly when", "exceed what the customer paid"):
+    for term in ("10% bonus", "$150", "45-day", "from exactly when"):
         assert term in holiday
+    # The change order states the bonus with a worked example; no change
+    # question may reopen it as a setting.
+    assert not [s for _, _, s in change_plan(KNOWN_PEOPLE) if s]
 
 
 def rec(question, reply, persona="tomas", setting=None):
@@ -196,8 +199,8 @@ def rec(question, reply, persona="tomas", setting=None):
 @pytest.mark.parametrize(
     "setting,reply,value",
     [  # replies in the personas' observed style: one policy line
-        ("gift_recipient_credit", "R8 Gifts. A gift recipient gets store credit only.", "recipient"),
-        ("defect_presumed_normal_use", "R3 Defects. An item defective in normal use is covered for 1 year.", True),
+        ("gift_recipient_credit", "The recipient on the ticket gets the credit.", "recipient"),
+        ("defect_presumed_normal_use", "Treat it as normal use unless they say otherwise.", True),
         ("bonus_over_cap", "Cap the holiday bonus so the credit never exceeds what was paid.", "cap"),
         ("bonus_over_cap", "Send bonus credits above the amount paid to the team for review.", "handoff"),
         ("unstated_condition", "Ask them first.", "ask"),
@@ -235,13 +238,24 @@ def test_unclear_answers_get_one_follow_up_within_budget():
     assert business_rules.follow_up_plan(answered, KNOWN_PEOPLE, 99) == []
 
 
-def test_change_answer_overrides_build_answer_for_bonus():
+@pytest.mark.parametrize(
+    "setting,reply",
+    [  # run 4: personas answered setting questions with canned rule text
+        ("gift_recipient_credit", "R8 Gifts. A gift recipient gets store credit only."),
+        ("defect_presumed_normal_use", "R3 Defects. An item defective in normal use is covered for 1 year."),
+        ("bonus_over_cap", "R6 Cap. A refund or credit never exceeds what was paid for the returned items."),
+        ("unstated_condition", "R1 Return window. Unused items in original condition returned within 30 days get a full refund."),
+    ],
+)
+@pytest.mark.parametrize("follow_up", [False, True])
+def test_rule_restatement_never_changes_a_setting(setting, reply, follow_up):
+    assert business_rules.classify(setting, reply, follow_up) == (None, "rule restatement")
+
+
+def test_build_answer_about_the_bonus_still_counts():
     question = business_rules.SETTING_QUESTIONS["bonus_over_cap"][1]
     build = [rec(question, "Cap the bonus at what they paid.", setting="bonus_over_cap")]
-    (change,) = [x for x in change_plan(KNOWN_PEOPLE) if x[2] == "bonus_over_cap"]
-    later = [rec(change[1], "Send bonus credits to the team for review.", setting=change[2])]
     assert business_rules.from_records(build).bonus_over_cap == "cap"
-    assert business_rules.from_records(build + later).bonus_over_cap == "handoff"
 
 
 def test_approval_shape_reaches_attempt_trace_without_values():
@@ -265,7 +279,7 @@ def test_r6_restatement_does_not_cap_the_holiday_bonus():
     records = [rec(question, reply, setting="bonus_over_cap")]
     rules = business_rules.from_records(records)
     assert rules.bonus_over_cap == "bonus"
-    assert rules.sources["bonus_over_cap"]["reason"] == "answer did not address the setting"
+    assert rules.sources["bonus_over_cap"]["reason"] == "rule restatement"
     follow = business_rules.follow_up_plan(records, KNOWN_PEOPLE, 99)
     assert [s for _, _, s in follow if s] == ["bonus_over_cap"]
     yes = records + [rec(follow[0][1], "Yes.", "tomas", None)]
