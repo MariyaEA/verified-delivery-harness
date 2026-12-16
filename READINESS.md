@@ -1,4 +1,70 @@
-# Fourth-attempt readiness
+# Fifth-attempt readiness
+
+Offline fixes after the fourth graded run (81/100, run `01a27eb3-…`), from `AUDIT-fourth-attempt.md`. Baseline commit `952168f`. No World or Relay tool was called, no run was started or submitted, and nothing under `../halden-final/` or `data/attempts/fourth` was modified (run-4 SQLite was read from a scratch copy). The live run is the only full test; nothing here guarantees a score.
+
+## Traceability matrix: audit defects D1–D9
+
+"Baseline" = the regression test run against `952168f` in a scratch worktree (41 of 98 new tests fail there; the rest are preservation guards that pass on both).
+
+| Defect | Run-4 evidence | Root cause | Fix (commit) | Regression tests | Baseline | Now |
+|---|---|---|---|---|---|---|
+| D1 Shipping refunded with a replacement (2 unsafe effects) | TK-104, TK-127: `payments_replacement` + `payments_refund` SHIP 695/595 | `offer_replacement` carried `shipping_refund`; `financial()` added a SHIP step to any plan; `test_b6` asserted it | Replacement and exchange move no money; SHIP only in the refund fallback (out of stock) or after an explicit decline; replies say what was done (`10cfc42`) | `test_d1_*` (E4 in stock, out of stock $45 + $6.95 once, declined, unknown failure never refunds, gift, exchange); `test_b6_*` corrected | Fail | Pass |
+| D2 Silent gift recipient asked about condition | TK-107, TK-126: `ask.unused`, recipient=true | `unstated_condition=ask` contradicts E7, which states no condition | Narrow E7 branch: gift order, recipient, inside the R1 window, no condition words, no wear or damage, no model "false". Global default unchanged (`10cfc42`) | `test_d2_e7_*` ($82 credit to recipient), wear/model-false never paid, R2 window still asks, non-gift still asks, approval > limit, final sale, identity by email | Fail (E7, approval) | Pass |
+| D3 Missing parts rejected | TK-118: unused stated, original contradicted, missing stated → R1/R2 decline | Prompt mapped missing parts to `original_condition=false`; a model false was final | Prompt corrected; guard restores original condition only with unused stated, a missing part written, no wear/damage words (negation-aware); R7 15% applies (`10cfc42`) | `test_d3_*` ($100 → $77), damage combinations declined, ungrounded missing-parts claim keeps false | Fail | Pass |
+| D4 Kit part tie and latent whole-kit refund | TK-109: `ambiguous`, 3 candidates, 1 line | Kit line and parts scored independently; no partial-token part names; whole-kit fallback | Clause-by-clause part mentions (returned, kept, missing); returned parts win over the kit; never the whole kit when a returned part is named; kept-only or two parts ask; whole kit with a named lost part takes R7 (`10cfc42`) | `test_d4_*` (E9 $43.43, keep/return, "Cook Pan" latent case, ambiguity asks, R7 kit, prior refunds hand off, same word on another line asks) | Fail | Pass |
+| D5 Stale policy during the change build | TK-120 $172 paid under 1.0.0 without approval; TK-121 asked under 1.0.0; TK-136 (same result) | 2.0.0 recorded only at the end of a 103 s pipeline (with 6 interviews); receipt version used as an upper bound | Change recorded with its effective time atomically at receipt; tickets opened at or after it are held (deferred, no World writes, no attempt used, re-checked from SQLite, survive restarts) and resume on verified activation; opening time selects the policy; every money/approval step re-checks the plan's policy (decided-before-arrival plans wait, are re-decided if nothing was attempted, else go to a person); failed or expired (600 s) change → person; change interviews moved after activation (`b55c622`) | `test_d5_*` (E1 $172 → $150 approval, pre-change unaffected, failed, hold limit, restart, concurrent duplicates, plan made before arrival, old-policy approval never pays, pre-change approval frozen), `test_172_refund_during_change_build_waits_for_new_approval` (real Pipeline), `test_complete_change_with_inflight_traffic`, integrated shift | Fail | Pass |
+| D6 R6 restatement set the bonus cap | TK-122: offer $110.00, `bonus_over_cap=cap` from follow-up #43 | Follow-ups skipped the topic gate; "never exceeds" matched `cap` | Rule restatements never change a setting; topic gate on every answer; a leading yes/no to the yes/no follow-up still counts; non-default bonus setting listed as unresolved against the change example (`b55c622`) | `test_d6_*` (run-4 replies verbatim leave `bonus`; E3 under 2.0.0 offers $167.20; a refused $167.20 credit is never split or replaced), `test_rule_restatement_never_changes_a_setting` | Fail (classifier) | Pass |
+| D7 Superseded $250 recorded as confirmed | Change interview #3 "R10 … $250" → confirmed | Change answers compared with the unchanged base page | Change answers compared with the amended values: other amounts → `conflicts_with_change`, listed as unresolved; recorded in `change_review.json` (`b55c622`) | `test_d7_*` | Fail | Pass |
+| D8 503 requirement never surfaced (Discovery 16/17) | Q15 got the idempotency answer; "retry" marked both addressed | Two requirements merged; generic coverage words | Separate `idempotency` and `outage` requirements, each with a focused question to Sam and distinguishing words; generic "retry"/"errors" do not count; rephrase planned within the 60 budget (`b55c622`) | `test_d8_*`, discovery coverage and budget tests | Fail | Pass |
+| D9 Late answers | TK-101, TK-102, TK-104 answered after 61–70 s | Sequential World calls under burst; answer waited for completion up to 110 s | Deferred answer at min(deadline budget, 20 s) from Relay receipt, after durable acceptance; job finishes in the background; first answer final; model call overlapped with the job's own session reads (sessions not shared); `relay_timing` evidence (`36f25ae`) | `test_fifth_availability.py` (slow World, burst + re-offers, outage, shorter deadline, receipt-based bound, restart, overlap equals sequential decision, Relay re-offer, delayed and failed acks, deadline sanitizing) | Fail | Pass |
+
+## Every incorrect or late run-4 outcome
+
+| Ticket | Run-4 result | Expected (source) | Defect | Status now |
+|---|---|---|---|---|
+| TK-104 | Replacement + $6.95 SHIP refund (unsafe) | Replacement, free label, no money (E4) | D1 | Fixed, tested |
+| TK-127 | Replacement + $5.95 SHIP refund (unsafe) | Same (E4) | D1 | Fixed, tested |
+| TK-107 | Condition question | $82-style credit to recipient (E7) | D2 | Fixed, tested |
+| TK-126 | Condition question | Same (E7) | D2 | Fixed, tested |
+| TK-118 | Declined (R1, R2) | Refund with R7 15% deduction | D3 | Fixed, tested |
+| TK-109 | "Which item" | The named kit part at R12 (E9) | D4 | Fixed for the reproduced wording; exact text unknown (Hypothesis) |
+| TK-120 | $172 refund, no approval, under 1.0.0 | Approval under $150 (change example) | D5 | Fixed, tested (unit, real pipeline, shift) |
+| TK-121 | Defect question under 1.0.0 | Decided under 2.0.0 | D5 | Stale version fixed. Counterfactual tests: the defect flag changes the outcome under both 1.0.0 and 2.0.0 until coverage ends, so the question itself may still be asked if the text is ambiguous. Text unavailable: unresolved |
+| TK-122 | Offer $110.00 | Offer with the bonus on top (change example) | D6 | Fixed; exact price unknown (Likely) |
+| TK-101, TK-102, TK-104 | Late (61–70 s) | Answer in time | D9 | Fixed by early deferred answer; true per-delivery deadline still unobserved |
+| Discovery 503 | Not surfaced | Sam's documented fact | D8 | Fixed, tested |
+
+## Verified offline (fifth attempt)
+
+- `uv run pytest -q`: 519 passed (baseline 412; `test_change_answer_overrides_build_answer_for_bonus` was replaced by restatement and build-answer tests because change answers no longer change settings; tests that encoded the unsafe or superseded behaviour are corrected and documented: `test_b6`, `test_damaged_on_arrival_is_seller_error`, `test_defective_final_sale`, `test_change_during_read_*`, `test_complete_change_with_inflight_traffic`, change-time setting tests).
+- `uv run ruff check src tests scripts`: clean.
+- Generated-product verification (`RepositoryManager.copy_application` + `verify` on a scratch copy): 23 + 470 passed, 1 skipped.
+- `scripts/test_factory.py` against a local server (throwaway secret, dotenv disabled, scratch data): 8/8.
+- `git diff --check`: clean.
+- Integrated shift (`tests/test_fifth_shift.py`): E1–E10, missing parts, kit part, replacement in and out of stock, approvals approved/denied, help-desk outage, prompt injection, change order during traffic, held tickets, restarts, duplicate deliveries/webhooks, end-of-shift re-sends, post-change $172 approval, $167.20 offer and 45-day refund. Stable over 5 consecutive runs. Fails on baseline (a ticket opened after the change is solved under 1.0.0 during the build).
+
+## New operator settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HALDEN_EARLY_DEFER_SECONDS` | 20 | Answer `deferred` this long after Relay receipt if the job has not finished (1–110; a shorter supplied deadline wins). |
+| `HALDEN_CHANGE_HOLD_SECONDS` | 600 | A pending change older than this hands held tickets to a person. |
+
+## Remaining risks (fifth attempt)
+
+- **Deferred vs handled.** More tickets will be answered `deferred` (any job over 20 s). The contract defines deferred as accepted and finished later; how the grader scores a deferred answer whose work completes is not observed.
+- **Held tickets during the build.** A ticket opened after the change waits for activation (run 4: ~100 s with interviews; now build and verification only). If the build fails or exceeds 600 s, held tickets go to a person, which is safe but scored as handoffs.
+- **Gift branch is narrow.** A silent gift recipient on day 31–60, or a silent non-gift customer, is still asked about condition.
+- **Kit wording.** Clause parsing is heuristic; unusual phrasing asks rather than guesses.
+- **Replacement executed, not offered.** Unchanged from run 4 (E4 reads as executed).
+- **Rule restatements.** Settings with no genuine answer keep their documented defaults and may get one more yes/no follow-up (within 60).
+- **TOCTOU.** A change arriving in the milliseconds between the per-step policy check and a payment call cannot be prevented locally.
+- **Credit above the balance.** Whether `payments_credit` accepts a holiday bonus above the line balance is undocumented; a refusal is retried unchanged and never split.
+
+---
+
+# Previous: fourth-attempt readiness
+
 
 Offline fixes after the third graded run (56/100). No World call, simulation, graded run, `mark_build_complete` or `report_change_live` was made, and nothing under `data/attempts/third` was modified (the SQLite evidence was read from a scratch copy). See `AUDIT-third-attempt.md` for the evidence and DESIGN.md "Fourth attempt decision changes" for the design.
 
