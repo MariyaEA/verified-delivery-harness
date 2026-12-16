@@ -15,7 +15,7 @@ from .approvals import ApprovalStore
 from .business_rules import BusinessRules
 from .business_rules import load as load_rules
 from .deployment import DeploymentManager
-from .diagnostics import stage, warn
+from .diagnostics import note, stage, warn
 from .facts import USED, condition_evidence, presumed_normal_use
 from .halden import ReturnRequest, evaluate_return
 from .halden_services import HaldenServices
@@ -97,7 +97,8 @@ APPROVAL_STATES = ("pending", "approved", "rejected")
 def approval_shape(obj):
     """Sanitized key layout for diagnostics: field names only, never values."""
     return sorted(
-        f"{k}:{type(v).__name__}" + (f"{{{','.join(sorted(v))}}}" if isinstance(v, dict) else "")
+        f"{str(k)[:60]}:{type(v).__name__}"
+        + (f"{{{','.join(sorted(str(x)[:60] for x in v))}}}" if isinstance(v, dict) else "")
         for k, v in obj.items()
     )
 
@@ -145,6 +146,14 @@ def verified_decision(raw, aid, plan, event):
         problems.append("pending")
     if not problems and any(h != states[0] for h in hooks):
         problems.append("webhook_disagrees")
+    # Key names and value types only, stored in attempts_log so the real
+    # teamchat_get_approval layout is visible even when it differs from mocks.
+    note(
+        "approval_shape",
+        keys=approval_shape(obj)[:40],
+        problems=problems,
+        webhook_keys=sorted(k for k in event if isinstance(k, str))[:20],
+    )
     if problems:
         logging.getLogger("halden").warning(
             "approval unverified %s keys=%s",

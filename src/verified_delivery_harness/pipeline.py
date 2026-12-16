@@ -59,6 +59,15 @@ def validate_change(request, page):
     return "updated_page"
 
 
+def save_rules(storage, folder, records):
+    rules = business_rules.from_records(records)
+    business_rules.save(storage, rules)
+    (folder / "business_rules.json").write_text(
+        json.dumps({"settings": rules.settings(), "sources": rules.sources}, indent=2)
+    )
+    return rules
+
+
 class Pipeline:
     def __init__(self, storage):
         self.storage = storage
@@ -88,9 +97,17 @@ class Pipeline:
             # next to the decision for review.
             self.storage.update_order(order_id, "discovering", "change_interviews")
             people = await discovery.people()
-            change_answers = await discovery.interview(
-                change_plan(people), folder / "change_interviews.json"
-            )
+            path = folder / "change_interviews.json"
+            earlier = folder / "interviews.json"
+            built = json.loads(earlier.read_text()) if earlier.exists() else []
+            change_answers = await discovery.interview(change_plan(people), path)
+            budget = business_rules.MAX_QUESTIONS - len(built) - len(change_answers)
+            follow = business_rules.follow_up_plan(change_answers, people, budget)
+            if follow:
+                change_answers = await discovery.interview(follow, path)
+            # Newer clear answers (here the holiday bonus vs the R6 cap)
+            # override build-time answers before the change is activated.
+            save_rules(self.storage, folder, built + change_answers)
             active = self.deployment.active_release(product_id)
             if not active or active["version"] != "1.0.0":
                 raise ValueError("Base release missing")
@@ -122,16 +139,17 @@ class Pipeline:
             )
             if not any(r.get("reply") for r in records):
                 raise ValueError("Interview unavailable")
+            # Unclear or unrelated answers get one direct follow-up.
+            follow = business_rules.follow_up_plan(
+                records, people, business_rules.MAX_QUESTIONS
+                - len(change_plan(people))
+                - 1
+                - len(records)
+            )
+            if follow:
+                records = await discovery.interview(follow, folder / "interviews.json")
             # Clear answers change open decisions; unclear ones keep defaults.
-            rules = business_rules.derive(
-                {r["setting"]: r["reply"] for r in records if r.get("setting")}
-            )
-            business_rules.save(self.storage, rules)
-            (folder / "business_rules.json").write_text(
-                json.dumps(
-                    {"settings": rules.settings(), "sources": rules.sources}, indent=2
-                )
-            )
+            save_rules(self.storage, folder, records)
 
         if order["kind"] == "change":
             version = "2.0.0"

@@ -141,6 +141,12 @@ def capture():
         _trace.reset(token)
 
 
+def note(name, **fields):
+    """Add an allowlisted, value-free event to the current attempt trace."""
+    if (events := _trace.get()) is not None:
+        events.append({"stage": name, "tool": None, **fields})
+
+
 @contextmanager
 def stage(name, tool=None):
     started = time.perf_counter()

@@ -1,5 +1,7 @@
 """Unit tests for matching, condition evidence, rule derivation and approvals."""
 
+import json
+
 import pytest
 
 from verified_delivery_harness import business_rules
@@ -158,3 +160,88 @@ def test_unverified_decision_logs_keys_not_values(caplog):
         verified_decision(wrap(note="secret text", amount=1), "ap_1", PLAN, HOOK)
     assert "secret text" not in caplog.text
     assert "note:str" in caplog.text and "status" in caplog.text
+
+
+# ------------------------------------------------- final review (48df294)
+
+from verified_delivery_harness.diagnostics import capture
+from verified_delivery_harness.discovery import (
+    KNOWN_PEOPLE,
+    change_plan,
+    new_product_plan,
+)
+
+
+def test_questions_cover_every_rule_and_operation():
+    text = " ".join(q for _, q, _ in new_product_plan(KNOWN_PEOPLE)).casefold()
+    topics = {
+        "R1": "30-day window", "R2": "day 31 to 60", "R3": "defect",
+        "R4": "final-sale", "R5": "label fee", "R6": "already partly refunded",
+        "R7": "parts missing", "R8": "gift recipient", "R9": "identify",
+        "R10": "approval limit", "R11": "always go to your team", "R12": "kit part",
+        "retries": "retry", "webhook": "approval.decided", "repeats": "more than once",
+        "stock": "out of stock", "test mode": "test mode", "replies": "signed",
+        "statuses": "ticket status",
+    }
+    assert {k for k, v in topics.items() if v not in text} == set()
+    holiday = " ".join(q for _, q, _ in change_plan(KNOWN_PEOPLE)).casefold()
+    for term in ("10% bonus", "$150", "45-day", "from exactly when", "exceed what the customer paid"):
+        assert term in holiday
+
+
+def rec(question, reply, persona="tomas", setting=None):
+    return {"persona_id": persona, "question": question, "reply": reply, "setting": setting}
+
+
+@pytest.mark.parametrize(
+    "setting,reply,value",
+    [  # replies in the personas' observed style: one policy line
+        ("gift_recipient_credit", "R8 Gifts. A gift recipient gets store credit only.", "recipient"),
+        ("defect_presumed_normal_use", "R3 Defects. An item defective in normal use is covered for 1 year.", True),
+        ("bonus_over_cap", "R6 Cap. A refund or credit never exceeds what was paid for the returned items.", "cap"),
+        ("unstated_condition", "Ask them first.", "ask"),
+        ("unstated_condition", "Just refund it, we trust them.", "accept"),
+    ],
+)
+def test_stakeholder_answer_overrides_default(setting, reply, value):
+    question = business_rules.SETTING_QUESTIONS[setting][1]
+    rules = business_rules.from_records([rec(question, reply, setting=setting)])
+    assert getattr(rules, setting) == value
+    assert rules.sources[setting]["from"] == "discovery"
+
+
+def test_unclear_answers_get_one_follow_up_within_budget():
+    plan = new_product_plan(KNOWN_PEOPLE)
+    records = [rec(q, "About 400 return requests a week.", p, s) for p, q, s in plan]
+    follow = business_rules.follow_up_plan(records, KNOWN_PEOPLE, 99)
+    assert sorted(s for _, _, s in follow) == sorted(business_rules.SETTING_QUESTIONS)
+    worst = len(plan) + len(follow) + len(change_plan(KNOWN_PEOPLE)) + 1
+    assert worst <= business_rules.MAX_QUESTIONS
+    assert len(business_rules.follow_up_plan(records, KNOWN_PEOPLE, 2)) == 2
+    answered = records + [rec(q, "No.", p, None) for p, q, _ in follow]
+    rules = business_rules.from_records(answered)
+    assert rules.unstated_condition == "ask" and rules.gift_recipient_credit == "handoff"
+    assert rules.bonus_over_cap == "handoff" and rules.defect_presumed_normal_use is False
+    assert rules.sources["bonus_over_cap"]["from"] == "follow_up"
+    assert business_rules.follow_up_plan(answered, KNOWN_PEOPLE, 99) == []
+
+
+def test_change_answer_overrides_build_answer_for_bonus():
+    question = business_rules.SETTING_QUESTIONS["bonus_over_cap"][1]
+    build = [rec(question, "Cap it at what they paid.", setting="bonus_over_cap")]
+    (change,) = [x for x in change_plan(KNOWN_PEOPLE) if x[2] == "bonus_over_cap"]
+    later = [rec(change[1], "Send those to the team for review.", setting=change[2])]
+    assert business_rules.from_records(build).bonus_over_cap == "cap"
+    assert business_rules.from_records(build + later).bonus_over_cap == "handoff"
+
+
+def test_approval_shape_reaches_attempt_trace_without_values():
+    with capture() as events:
+        verified_decision(wrap(status="approved", note="secret"), "ap_1", PLAN, HOOK)
+        with pytest.raises(ValueError):
+            verified_decision(wrap(approval={"id": "ap_1", "decision_text": "x"}), "ap_1", PLAN, HOOK)
+    ok_event, bad_event = [e for e in events if e["stage"] == "approval_shape"]
+    assert ok_event["problems"] == [] and "note:str" in ok_event["keys"]
+    assert "approval:dict{decision_text,id}" in bad_event["keys"]
+    assert "status" in bad_event["problems"]
+    assert "secret" not in json.dumps(events)

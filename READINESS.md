@@ -46,6 +46,14 @@ Offline fixes after the third graded run (56/100). No World call, simulation, gr
 - Multi-item returns in one ticket still ask which item (one line per plan).
 - R10 still compares item plus shipping together (more approvals, never fewer).
 
+## Final review of 48df294
+
+- Added an R4 (final sale) question; the plan now covers R1 to R12, replies, statuses, retries, webhooks, repeats, stock and test mode (asserted by test).
+- A missing, unclear or unrelated answer to a decision setting gets one direct yes/no follow-up. The whole attempt is capped at 40 questions (no limit is documented): 28 at build, up to 6 follow-ups, 5 + 1 for the change order.
+- The bonus-over-cap question is asked again with the change order. The latest clear answer is stored before 2.0.0 is activated.
+- Each approval check writes its key layout (names and types, never values) and any problems to `attempts_log`, which the monitor prints.
+- `scripts/show_discovery.py` shows the interviews and settings offline during the frozen order phase.
+
 ## Readiness
 
 Ready for the fourth attempt, with the uncertainties above. The confirmed incident (the approval KeyError) and the confirmed causes of 20 of the 27 run-3 questions are fixed and covered by workflow tests. Safety, exactly-once and pinning behaviour are unchanged and still tested. Readiness does not cover what cannot be verified offline: the live approval response shape and how the personas answer the new questions. Before starting, confirm explicit authorization, a fresh `HALDEN_ATTEMPT` directory, and that the Relay runs this commit.

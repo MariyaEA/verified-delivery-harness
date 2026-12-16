@@ -142,6 +142,7 @@ GENERAL_QUESTIONS = {
         "Which ticket status should we set after a refund, a decline, a question, and a handoff?",
         "How should we handle a customer who names an item loosely, like 'the jacket', when the order has only one item?",
         "How should we handle wrong items and items damaged on arrival?",
+        "Can a final-sale item ever be returned, for example when it is defective or we sent the wrong one?",
         "How do we identify a gift recipient who is not the buyer on the order?",
         "What should happen when a customer returns one part of a kit, or a kit with parts missing?",
         "What should we do when a customer asks for an exchange but does not name the item they want instead?",
@@ -164,6 +165,7 @@ GENERAL_QUESTIONS = {
 
 CHANGE_QUESTIONS = {
     "tomas": [
+        SETTING_QUESTIONS["bonus_over_cap"][1],
         "For the holiday change, is the 10% bonus applied to the credit after the $8 label fee, and does it apply to gift credits too?",
         "Does the new $150 approval limit apply to store credit as well as refunds, and is $150 exactly still allowed without approval?",
     ],
@@ -176,6 +178,41 @@ CHANGE_QUESTIONS = {
 }
 
 
+# One direct yes/no follow-up per setting, asked only when the first answer
+# was missing, unclear or about something else.
+FOLLOW_UPS = {
+    "unstated_condition": (
+        "To confirm: if a customer inside 30 days does not mention the item's condition, should we refund without asking? Please answer yes or no.",
+        [(r"^\W*yes\b", "accept"), (r"^\W*no\b", "ask")],
+    ),
+    "unused_implies_original": (
+        "To confirm: is a customer saying the item is unused or has its tags on enough for original condition? Please answer yes or no.",
+        [(r"^\W*yes\b", True), (r"^\W*no\b", False)],
+    ),
+    "defect_presumed_normal_use": (
+        "To confirm: when a customer reports a defect and does not describe misuse, should we treat it as normal use? Please answer yes or no.",
+        [(r"^\W*yes\b", True), (r"^\W*no\b", False)],
+    ),
+    "late_return_default": (
+        "To confirm: on day 31 to 60, if the customer asks for money back, should we issue store credit without asking? Please answer yes or no.",
+        [(r"^\W*yes\b", "credit"), (r"^\W*no\b", "ask")],
+    ),
+    "bonus_over_cap": (
+        "To confirm: if the 10% holiday bonus would take a credit above what the customer paid, should we cap it at the amount paid? Please answer yes or no.",
+        [(r"^\W*yes\b", "cap"), (r"^\W*no\b", "handoff")],
+    ),
+    "gift_recipient_credit": (
+        "To confirm: may a gift recipient who gives the order number receive store credit in their own name? Please answer yes or no.",
+        [(r"^\W*yes\b", "recipient"), (r"^\W*no\b", "handoff")],
+    ),
+}
+FOLLOW_UP_SETTING = {q: s for s, (q, _) in FOLLOW_UPS.items()}
+
+# No limit is documented for ask_person. Keep the whole attempt (build,
+# follow-ups and change order) within a fixed, reviewable budget.
+MAX_QUESTIONS = 40
+
+
 def interview_plan(people=None):
     """(persona, question, setting_or_None) in asking order."""
     plan = [(p, q, s) for s, (p, q, _) in SETTING_QUESTIONS.items()]
@@ -186,11 +223,16 @@ def interview_plan(people=None):
     return plan
 
 
-def classify(setting, reply):
+def classify(setting, reply, follow_up=False):
     """Return (value, reason). value is None when the reply is unclear."""
     if not isinstance(reply, str) or not reply.strip():
         return None, "no reply"
-    _, _, options = SETTING_QUESTIONS[setting]
+    options = SETTING_QUESTIONS[setting][2]
+    if follow_up:
+        yes_no = FOLLOW_UPS[setting][1]
+        for pattern, value in yes_no:
+            if re.search(pattern, reply, re.IGNORECASE):
+                return value, "clear answer"
     hits = {
         value
         for pattern, value in options
@@ -216,6 +258,59 @@ def derive(answers):
             "reason": reason,
         }
     return BusinessRules(**values, sources=sources)
+
+
+def setting_of(record):
+    return record.get("setting") or FOLLOW_UP_SETTING.get(record.get("question"))
+
+
+def from_records(records):
+    """Rules from interview records, in asking order; the latest clear answer
+    for a setting wins (a follow-up or a change-order answer is newer)."""
+    values = dict(DEFAULTS)
+    sources = {}
+    for setting in SETTING_QUESTIONS:
+        sources[setting] = {
+            "persona": SETTING_QUESTIONS[setting][0],
+            "value": values[setting],
+            "from": "default",
+            "reason": "not asked",
+        }
+    for record in records:
+        setting = setting_of(record)
+        if setting not in SETTING_QUESTIONS:
+            continue
+        follow_up = record.get("question") in FOLLOW_UP_SETTING
+        value, reason = classify(setting, record.get("reply"), follow_up)
+        if value is not None:
+            values[setting] = value
+            sources[setting] = {
+                "persona": record.get("persona_id"),
+                "value": value,
+                "from": "follow_up" if follow_up else "discovery",
+                "reason": reason,
+            }
+        elif sources[setting]["from"] == "default":
+            sources[setting]["reason"] = reason
+    return BusinessRules(**values, sources=sources)
+
+
+def follow_up_plan(records, people, budget):
+    """Follow-ups for settings without a clear answer, within budget."""
+    rules = from_records(records)
+    asked = {r.get("question") for r in records}
+    plan = []
+    for setting, source in rules.sources.items():
+        persona = SETTING_QUESTIONS[setting][0]
+        question = FOLLOW_UPS[setting][0]
+        if (
+            source["from"] == "default"
+            and source["reason"] != "not asked"
+            and question not in asked
+            and persona in people
+        ):
+            plan.append((persona, question, setting))
+    return plan[: max(0, budget)]
 
 
 def save(db, rules):

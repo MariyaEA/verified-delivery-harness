@@ -7,7 +7,7 @@ from verified_delivery_harness.world_client import (
     WorldClient,
 )
 
-from .business_rules import CHANGE_QUESTIONS, interview_plan
+from .business_rules import CHANGE_QUESTIONS, SETTING_QUESTIONS, interview_plan
 
 KNOWN_PEOPLE = ("rosa", "tomas", "ivy", "sam")
 
@@ -150,8 +150,9 @@ def new_product_plan(people):
 
 
 def change_plan(people):
+    settings = {q: name for name, (_, q, _) in SETTING_QUESTIONS.items()}
     plan = [
-        (persona, q, None)
+        (persona, q, settings.get(q))
         for persona, questions in CHANGE_QUESTIONS.items()
         for q in questions
     ]

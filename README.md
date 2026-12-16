@@ -36,6 +36,12 @@ uv run python scripts/monitor_halden.py
 uv run python scripts/start_halden_acceptance.py
 ```
 
+Before acceptance, review discovery offline (no World calls): every question and reply, unanswered questions, the derived decision settings with their source, and what the Relay will load:
+
+```sh
+uv run python scripts/show_discovery.py
+```
+
 Only after checking the new order, run, release and successful preflight, explicitly start the timed shift:
 
 ```sh

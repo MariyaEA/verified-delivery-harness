@@ -410,6 +410,10 @@ async def test_fresh_background_build_and_change(tmp_path, monkeypatch):
         if name == "ask_person":
             if arguments["question"].startswith("If a customer asks to return"):
                 return {"ok": True, "data": {"reply": "Ask them first."}}
+            if arguments["question"].startswith("To confirm: may a gift"):
+                return {"ok": True, "data": {"reply": "Yes."}}
+            if page == change and "exceed what the customer paid" in arguments["question"]:
+                return {"ok": True, "data": {"reply": "Send those to the team for review."}}
             return {"ok": True, "data": {"reply": "mock interview"}}
         assert name == "report_change_live"
         assert runtime.pipeline.deployment.active_release(product)["version"] == "2.0.0"
@@ -438,11 +442,14 @@ async def test_fresh_background_build_and_change(tmp_path, monkeypatch):
     from verified_delivery_harness import business_rules
     from verified_delivery_harness.discovery import new_product_plan
 
-    asked = len(new_product_plan(["rosa", "tomas", "ivy", "sam"]))
-    assert asked >= 20 and seen.count("ask_person") == asked
+    # 5 settings got an unrelated mock answer, so each gets one follow-up.
+    asked = len(new_product_plan(["rosa", "tomas", "ivy", "sam"])) + 5
+    assert seen.count("ask_person") == asked
     rules = business_rules.load(db)
     assert rules.unstated_condition == "ask"
     assert rules.sources["unstated_condition"]["from"] == "discovery"
+    assert rules.sources["gift_recipient_credit"]["from"] == "follow_up"
+    assert rules.bonus_over_cap == "cap"
     assert rules.sources["bonus_over_cap"]["from"] == "default"
     assert (directory() / "discovery" / "business_rules.json").exists()
     with db.connection() as c:
@@ -463,9 +470,11 @@ async def test_fresh_background_build_and_change(tmp_path, monkeypatch):
     assert seen.count("report_change_live") == 1
     from verified_delivery_harness.discovery import change_plan
 
-    assert seen.count("ask_person") == asked + len(
-        change_plan(["rosa", "tomas", "ivy", "sam"])
-    )
+    total = seen.count("ask_person")
+    assert total == asked + len(change_plan(["rosa", "tomas", "ivy", "sam"]))
+    assert total <= business_rules.MAX_QUESTIONS
+    # The holiday-time answer replaced the build-time default before 2.0.0.
+    assert business_rules.load(db).bonus_over_cap == "handoff"
     decision = json.loads((directory() / "discovery" / "change_decision.json").read_text())
     assert decision["interviews"] == len(change_plan(["rosa", "tomas", "ivy", "sam"]))
     assert db.get_order("new-change")["state"] == "live"
