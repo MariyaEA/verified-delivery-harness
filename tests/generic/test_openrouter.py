@@ -409,3 +409,9 @@ async def test_crosscheck_disagreement_is_recorded_in_advisory_mode(harness, mon
     assert release["version"] == "1.0.0"
     private = json.loads((harness.root / "examiner" / "fern-1" / "crosscheck-1.0.0.json").read_text())
     assert private["disagree"] == ["approval_threshold"]
+
+
+def test_runtime_openrouter_requests_are_small(openrouter_env, monkeypatch):
+    monkeypatch.delenv("HARNESS_RUNTIME_MAX_TOKENS", raising=False)
+    interpreter = RuntimeInterpreter([("openrouter", "vendor/cheap")])
+    assert interpreter.provider("openrouter").max_output("vendor/cheap") == 300

@@ -423,11 +423,13 @@ def default_routes():
 TRANSIENT_CODES = (408, 429, 500, 502, 503, 504)
 
 
-def make_provider(name):
+def make_provider(name, max_tokens=None):
     factory = {"gemini": ("GEMINI_API_KEY", GeminiProvider),
                "openrouter": ("OPENROUTER_API_KEY", OpenRouterProvider)}.get(name)
     if factory and os.getenv(factory[0]):
         try:
+            if name == "openrouter" and max_tokens:
+                return OpenRouterProvider(max_tokens=max_tokens)
             return factory[1]()
         except Exception:  # noqa: BLE001 - unavailable provider means fallback
             return None
@@ -596,7 +598,9 @@ class RuntimeInterpreter:
 
     def provider(self, name):
         if name not in self.providers:
-            self.providers[name] = make_provider(name)
+            # Extraction answers are a few booleans: a small output bound keeps
+            # each call's cost, and its reservation under the cap, small.
+            self.providers[name] = make_provider(name, int(os.getenv("HARNESS_RUNTIME_MAX_TOKENS", "300")))
         return self.providers[name]
 
     def schema(self, fields):

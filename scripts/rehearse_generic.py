@@ -164,7 +164,10 @@ async def main(out: Path, model_provider="gemini", max_usd=0.5):
         env.update(OPENROUTER_API_KEY=OPENROUTER_KEY, OPENROUTER_BASE_URL=f"http://127.0.0.1:{ports['openrouter']}/api/v1",
                    OPENROUTER_MODEL=BUILDER_MODEL, OPENROUTER_EXAMINER_MODEL=EXAMINER_MODEL,
                    OPENROUTER_RUNTIME_MODEL=RUNTIME_MODEL,
-                   HARNESS_EXAMINER_CROSSCHECK="gate", HARNESS_MODEL_MAX_USD="0.5")
+                   HARNESS_EXAMINER_CROSSCHECK="gate", HARNESS_MODEL_MAX_USD="0.5",
+                   # As docs/PRIVATE_CONFIG.md recommends: priced reservations, not the flat reserve.
+                   HARNESS_MODEL_PRICES=json.dumps({m: {"input_per_mtok": 2.0, "output_per_mtok": 10.0}
+                                                    for m in (BUILDER_MODEL, EXAMINER_MODEL, RUNTIME_MODEL)}))
     relay = Relay(work, env)
     relay.start()
     started = time.monotonic()
@@ -398,7 +401,9 @@ async def main(out: Path, model_provider="gemini", max_usd=0.5):
             check("builder stages used the builder model and the examiner cross-check used a different model",
                   {("analysis", BUILDER_MODEL), ("planning", BUILDER_MODEL), ("evaluation", EXAMINER_MODEL)} <= used
                   and not any(m == EXAMINER_MODEL for st, m in used if st != "evaluation"), sorted(used))
-            costs = [e for e in ledger if e["provider"] == "openrouter"]
+            refused = [e for e in ledger if e["provider"] == "openrouter" and e["outcome"].startswith("budget_exceeded")]
+            check("no model call refused under the dollar cap with configured prices", not refused, len(refused))
+            costs = [e for e in ledger if e["provider"] == "openrouter" and not e["outcome"].startswith("budget_exceeded")]
             check("product runtime extraction used its own model and was ledgered",
                   any(e["stage"] == "runtime" and e["model"] == RUNTIME_MODEL for e in ledger))
             check("OpenRouter usage and provider-reported cost recorded for every call",
