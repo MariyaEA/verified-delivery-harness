@@ -272,7 +272,47 @@ def deterministic(order, discovery, change=False, first_id=1):
         )
         if m:
             value, ev = m.group(1), [interview_evidence(r)]
+    if value is None:
+        # Any clear answer that names one "#channel" in a sentence about
+        # approval (a tool or area question often does). Two different
+        # channels for approvals stay unresolved; nothing is guessed.
+        named = {}
+        for r in records:
+            reply = r.get("reply") or ""
+            if not reply or unclear(reply, "text"):
+                continue
+            for sentence in re.split(r"(?<=[.!?])\s+", reply):
+                if re.search(r"(?i)approv|sign.?off", sentence):
+                    for m in re.finditer(r"(?<![\w#])#([a-z0-9][a-z0-9_\-]{1,40})", sentence.casefold()):
+                        named.setdefault(m.group(1), r)
+        if len(named) == 1:
+            (value, row), = named.items()
+            ev = [interview_evidence(row)]
+        elif len(named) > 1:
+            open_questions.append("unresolved: approval_channel " + ", ".join(sorted("#" + k for k in named)))
     decide("approval_channel", "Where approval requests go", "channel", value, ev, "approvals")
+
+    # Every chat channel a person, a policy page or the order named, each with
+    # the verbatim sentence naming it. Only these are verified resources; the
+    # approval_channel default above is never one of them.
+    chan_ev: dict[str, Evidence] = {}
+    def _sentences(text):
+        return [x for x in re.split(r"(?<=[.!?])\s+|\n+", text or "") if x.strip()]
+    for r in records:
+        if r.get("reply") and not unclear(r["reply"], "text"):
+            for sentence in _sentences(r["reply"]):
+                for m in re.finditer(r"(?<![\w#])#([a-z0-9][a-z0-9_\-]{1,40})", sentence.casefold()):
+                    chan_ev.setdefault(m.group(1), interview_evidence(r, sentence))
+    for pid, text in (pages or {}).items():
+        for sentence in _sentences(text):
+            for m in re.finditer(r"(?<![\w#])#([a-z0-9][a-z0-9_\-]{1,40})", sentence.casefold()):
+                chan_ev.setdefault(m.group(1), Evidence(source="policy", ref=f"page:{pid}", quote=sentence[:400]))
+    for sentence in _sentences(order["request_text"]):
+        for m in re.finditer(r"(?<![\w#])#([a-z0-9][a-z0-9_\-]{1,40})", sentence.casefold()):
+            chan_ev.setdefault(m.group(1), Evidence(source=source, ref="request_text", quote=sentence[:400]))
+    decide("chat_channels", "Chat channels people named (verified resources)", "channels",
+           sorted(chan_ev) or None, [chan_ev[k] for k in sorted(chan_ev)], [],
+           "No channel was named: hand-offs are deferred for review, never posted to a guess.")
 
     terms, ev = [], []
     for r in usable("people_only"):
@@ -341,6 +381,13 @@ def deterministic(order, discovery, change=False, first_id=1):
             open_questions.append(f"unanswered: {r['topic']} ({r['persona']})")
     return {"requirements": requirements, "decisions": decisions, "defaults": defaults,
             "open_questions": open_questions, "examples": [], "amendments": amendments}
+
+
+class QuestionsEnvelope(BaseModel):
+    """Model-written discovery follow-ups: a JSON array of
+    {"persona", "question", "topic"}; validated by discovery.valid_written."""
+
+    questions_json: str
 
 
 class AnalysisEnvelope(BaseModel):
@@ -439,6 +486,27 @@ def untrusted_money(example, catalog, grounded):
             if isinstance(value, int) and not isinstance(value, bool) and not derivable(value, trusted):
                 problems.append(f"{tool}.{arg}={value} is not derivable from trusted tool data or grounded decisions")
     return problems
+
+
+def drop_unrealistic(result, observed_fields=()):
+    """Removes, before generation, examples that could never happen live: a
+    payload field deliveries do not carry, or a post to a channel nobody
+    named. Each removal is recorded; coverage is then rechecked, so a
+    requirement left without an example is asked about again, never assumed."""
+    from . import realism
+
+    verified = realism.verified_channels({"decisions": result["decisions"], "requirements": result["requirements"],
+                                          "examples": []})
+    kept, notes = [], []
+    for ex in result["examples"]:
+        why = realism.example_findings(ex, verified, set(observed_fields))
+        if why:
+            result.setdefault("rejected_examples", []).append({"example": ex.id, "reasons": why})
+            notes.append(f"example {ex.id} removed: {why[0]}")
+        else:
+            kept.append(ex)
+    result["examples"] = kept
+    return notes
 
 
 def drop_untrusted_money(result, catalog):
@@ -808,6 +876,17 @@ def check_mapping(requirements, examples, decisions, tools, worked=()):
     obls = {r.id: obligations(r, decisions, tools, worked) for r in requirements}
     corrections, unlabeled = [], []
     for ex in examples:
+        if len(ex.requirement_ids) > 1:
+            # One example, several labels: kept only for the single label whose
+            # evidence it quotes and whose obligation it shows (recorded).
+            fits = [rid for rid in ex.requirement_ids if rid in obls and maps_to(ex, obls[rid])]
+            if len(fits) == 1:
+                o = next(o for o in obls[fits[0]] if quotes(ex, o) and shows(ex, o))
+                corrections.append({"example": ex.id, "from": "+".join(ex.requirement_ids), "to": fits[0],
+                                    "evidence": {"ref": o["ref"], "quote": o["quote"]},
+                                    "shows": {"decisions": o["decisions"], "tools": o["tools"]}})
+                ex.requirement_ids = [fits[0]]
+            continue
         if len(ex.requirement_ids) != 1:
             continue
         label = ex.requirement_ids[0]

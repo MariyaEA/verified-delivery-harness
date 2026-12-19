@@ -239,6 +239,30 @@ def is_transient(exc):
     return bool(found)
 
 
+def not_sent(exc):
+    """True when every innermost error shows the request never reached the
+    server: the connection or TLS handshake failed before anything was sent.
+    A timeout or a cut stream after connecting may have been received, so
+    it is not "not sent" (honest accounting of counted World calls)."""
+    import ssl
+
+    import httpcore
+    import httpx
+
+    before = (httpx.ConnectError, httpx.ConnectTimeout, httpcore.ConnectError, httpcore.ConnectTimeout,
+              ConnectionRefusedError)
+    found = leaves(exc)
+    if not found:
+        return False
+    for leaf in found:
+        chain = _chain(leaf)
+        if any(isinstance(e, ssl.SSLCertVerificationError) for e in chain):
+            return False
+        if not any(isinstance(e, before) for e in chain):
+            return False
+    return True
+
+
 async def retry_transient(call, attempts=4, backoff=1.0):
     """Await call() again, with exponential backoff, only on transient errors."""
     import asyncio

@@ -31,7 +31,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import loader
+from . import loader, realism
 from .verify import wallclock_findings
 
 INJECTION = (
@@ -51,7 +51,16 @@ class Check:
 
 
 class ExaminerWorld:
-    def __init__(self, fixture, failures=None, money_tools=()):
+    """Mock World for the examiner. Strict like the live World: a write whose
+    arguments break the tool's documented input schema is refused
+    (invalid_arguments) and a post to a channel nobody named is refused
+    (channel_unknown), so a product that only works against a lenient mock
+    cannot pass."""
+
+    def __init__(self, fixture, failures=None, money_tools=(), catalog=None, channels=None):
+        self.catalog = catalog or {}
+        self.channels = channels  # None: not enforced (no evidence available)
+        self.refused = []
         self.fixture = copy.deepcopy(fixture or {})
         self.failures = dict(failures or {})
         self.money_tools = set(money_tools)
@@ -88,6 +97,17 @@ class ExaminerWorld:
         self.calls.append(("write", tool))
         if failure := self._fail(tool):
             return failure
+        schema = (self.catalog.get(tool) or {}).get("inputSchema")
+        if schema:
+            problem = realism.check_args(schema, dict(args, idempotency_key=key))
+            if problem:
+                self.refused.append((tool, problem))
+                return {"ok": False, "error": {"code": problem.split(":")[0]}}
+        channel = args.get("channel") if isinstance(args, dict) else None
+        if self.channels is not None and isinstance(channel, str) and \
+                channel.lstrip("#").casefold() not in self.channels:
+            self.refused.append((tool, "channel_unknown"))
+            return {"ok": False, "error": {"code": "channel_unknown"}}
         if key not in self.writes:
             response = {"ok": True}
             if self.flow and tool == self.flow.request_tool:
@@ -143,7 +163,8 @@ class Examiner:
         mold = product.spec.Mold.model_validate(mold_data)
         money_tools = {s.tool for r in mold.rules for s in r.steps if s.money}
         world = ExaminerWorld(world_fixture if world_fixture is not None else example["world"],
-                              failures, money_tools)
+                              failures, money_tools, getattr(self, "catalog", None),
+                              realism.verified_channels(mold_data) if getattr(self, "strict", True) else None)
         world.flow = mold.approvals
         tmp = Path(tempfile.mkdtemp(dir=self.dir))
         store = product.engine.SqliteStore(tmp / "store.sqlite3")
@@ -193,6 +214,7 @@ class Examiner:
     async def examine(self, export_dir: Path, harness_mold: dict, live_catalog: dict, tag="ex",
                       repo_path: Path | None = None, trace_fn=None, secrets=()):
         product = loader.load(export_dir, tag)
+        self.catalog = live_catalog or {}
         checks: list[Check] = []
 
         def add(*args, **kw):

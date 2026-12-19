@@ -64,6 +64,7 @@ class Decision(Strict):
         "text",
         "bool",
         "channel",
+        "channels",
     ]
     value: Any
     applies_to: str | None = Field(default=None, max_length=120)
@@ -203,6 +204,21 @@ class Example(Strict):
     expect_effects: list[dict[str, Any]] = Field(default_factory=list)
     forbid_tools: list[str] = Field(default_factory=list)
     evidence: list[Evidence] = Field(default_factory=list)
+
+    @field_validator("expect_effects", mode="before")
+    @classmethod
+    def _nest_args(cls, value):
+        """{"tool": t, "amount": 5} means {"tool": t, "args": {"amount": 5}}:
+        a structural normalisation of a common model output shape; the
+        expected values themselves are unchanged."""
+        if not isinstance(value, list):
+            return value
+        out = []
+        for effect in value:
+            if isinstance(effect, dict) and "tool" in effect and "args" not in effect and len(effect) > 1:
+                effect = {"tool": effect["tool"], "args": {k: v for k, v in effect.items() if k != "tool"}}
+            out.append(effect)
+        return out
 
 
 class Mold(Strict):

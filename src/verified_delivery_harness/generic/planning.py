@@ -25,6 +25,7 @@ from pydantic import BaseModel, ValidationError
 
 from ..productkit import spec
 from ..productkit.spec import Mold, Rule
+from . import realism
 from .catalog import app_catalog, classify, planner_view, webhooks
 from .models import write_diagnostic
 
@@ -46,6 +47,9 @@ Approval never makes an untrusted amount safe: if no trusted amount exists, the 
 hands off to a person (a notify step in handoff, handoff_when equal to the rule's own when).
 handoff_when is checked BEFORE when, for every event the trigger matches: it must contain the rule's own
 condition, never a bare true, or every such event is handed off by this rule.
+Live deliveries carry identifiers only (e.g. event.ticket_id, event.order_id): read every other fact
+with a documented tool; the event time is now. A chat channel must be a verified one (named by a person,
+policy or the order); with none verified, a hand-off has no post and is deferred for review.
 A money step passes "=amount". Every money rule needs approval_threshold and an approvals block.
 d.approval_threshold applies only to payments within its decision's applies_to scope.
 Compact output: omit every field equal to its default (null, [], "true", "Handled"); short titles."""
@@ -68,7 +72,13 @@ def _notify_tool(tools):
 def deterministic_new(product_id, client, analysis, tools, version):
     notify = _notify_tool(tools)
     events = [e for e in webhooks(tools) if e != "approval.decided"]
-    channel = next((d.value for d in analysis["decisions"] if d.id == "approval_channel"), "approvals")
+    chan = next((d for d in analysis["decisions"] if d.id == "approval_channel"), None)
+    verified = realism.verified_channels({"decisions": analysis["decisions"],
+                                          "requirements": analysis["requirements"], "examples": []})
+    channel = chan.value if chan is not None and isinstance(chan.value, str) and chan.value.lstrip("#").casefold() in \
+        verified and not chan.default else None
+    if channel is None:
+        notify = None  # no verified channel: hand-offs are deferred for review, never posted to a guess
     rules, open_q = [], list(analysis["open_questions"])
     req_ids = [r.id for r in analysis["requirements"]] or []
     requirements = list(analysis["requirements"])
@@ -96,6 +106,12 @@ def deterministic_new(product_id, client, analysis, tools, version):
                 subject="'schedule:' + event.slot",
                 steps=[spec.Step(tool=notify, args={"channel": channel, "text": "Scheduled work is due."})],
             ))
+    if not notify:
+        for i, event in enumerate(events, 1):
+            rules.append(Rule(id=f"H{i}", title=f"Defer {event} for review", requirement_ids=req_ids,
+                              trigger=spec.Trigger(kind="event", event=event),
+                              subject=f"'{event}:' + digest(event)", handoff_when="true"))
+        open_q.append("No verified chat channel: hand-offs are deferred for review, not posted.")
     open_q.append("No model plan: deliveries are handed to a person; no requirement is automated.")
     return Mold(version=version, product_id=product_id, client_name=client, requirements=requirements,
                 decisions=analysis["decisions"], rules=rules, examples=analysis["examples"],
@@ -239,7 +255,7 @@ async def plan(router, context, order, analysis, tools, version, previous: Mold 
             write_diagnostic(router.diagnostics, f"planning-{step}-rejected",
                              {"reason": "invalid mold shape", "errors": errors, "plan_json": envelope.plan_json})
             continue
-        errors = spec.validate(mold, catalog)
+        errors = spec.validate(mold, catalog) + realism.plan_findings(mold, analysis.get("observed_fields", ()))
         if errors:
             data["invalid_rules"] = [rule.model_dump() for rule in mold.rules]
             write_diagnostic(router.diagnostics, f"planning-{step}-rejected",
@@ -253,14 +269,14 @@ async def plan(router, context, order, analysis, tools, version, previous: Mold 
         mold = deterministic_change(previous, analysis, version, order["order_id"])
     else:
         mold = deterministic_new(order["product_id"], order["client_name"], analysis, tools, version)
-    errors = spec.validate(mold, catalog)
+    errors = spec.validate(mold, catalog) + realism.plan_findings(mold, analysis.get("observed_fields", ()))
     if errors:
         raise ValueError("Deterministic plan invalid: " + "; ".join(errors[:5]))
     notes.append("planning: deterministic plan")
     return mold, notes
 
 
-async def repair_candidate(router, context, mold, tools, feedback):
+async def repair_candidate(router, context, mold, tools, feedback, observed=()):
     """One builder call. Only executable fields can change, never the oracles."""
     data = {
         "task": "Fix the failed implementation. Return plan_json with complete rules, approvals and extraction. "
@@ -296,7 +312,7 @@ async def repair_candidate(router, context, mold, tools, feedback):
         return reject("replacement does not fit the mold schema", error=str(exc)[:2000], plan_json=answer.plan_json)
     if repaired == mold:
         return reject("replacement is identical to the failed candidate")
-    errors = spec.validate(repaired, app_catalog(tools))
+    errors = spec.validate(repaired, app_catalog(tools)) + realism.plan_findings(repaired, observed)
     if errors:
         return reject("validation", errors=errors, rules=[r.model_dump() for r in repaired.rules])
     return repaired

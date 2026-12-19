@@ -63,6 +63,26 @@ class GenericTransient(Exception):
         self.code = code
 
 
+class MoneyHeldPort:
+    """The verified release serves a ticket whose change failed its gates,
+    but money never moves under the superseded policy: a money write is
+    refused (the delivery goes to review); every other effect proceeds."""
+
+    def __init__(self, port, money_tools, error):
+        self.port, self.money_tools, self.error = port, money_tools, error
+
+    async def read(self, tool, args):
+        return await self.port.read(tool, args)
+
+    async def write(self, tool, args, key):
+        if tool in self.money_tools:
+            raise self.error("money_held:change_not_active")
+        return await self.port.write(tool, args, key)
+
+    def __getattr__(self, name):
+        return getattr(self.port, name)
+
+
 class ServicesPort:
     """The product's view of the World: app token only, schema-validated."""
 
@@ -309,12 +329,16 @@ class GenericTraffic(DurableJobs):
     # ----- processing ---------------------------------------------------------
     async def process(self, p, world, kind, now, data, version=None):
         store = None
+        held_money = False
         if kind == "slot":
             state, release, _ = self.deployment.policy_for(p, now)
             if state == "pending":
                 raise PolicyPending(now)
             if state == "failed":
-                return "deferred", "A policy update did not activate. Review required."
+                # The replacement never passed its gates: the verified release
+                # keeps serving (attributed to its own version), money held.
+                release = self.deployment.active_release(p)
+                held_money = True
             version = release["version"] if release else data["version"]
             if version != data["version"]:
                 selected = self.product(p, version)
@@ -341,12 +365,22 @@ class GenericTraffic(DurableJobs):
                 if state == "pending":
                     raise PolicyPending(event_time)
                 if state == "failed":
-                    return "deferred", "A policy update did not activate. Review required."
+                    # A change that failed its gates never replaces the
+                    # verified release; that release serves, under its own
+                    # version, instead of every later ticket going to review.
+                    # Money is held (MoneyHeldPort): the superseded policy
+                    # may have paid where the new one requires approval.
+                    release = active
+                    held_money = True
                 version = (release or active)["version"]
         product = self.product(p, version)
         store = self.store(product)
         _served.set(version)
         async with self.connect(p, world) as port:
+            if held_money:
+                money = {st.tool for r in product.mold.rules for g in ("steps", "otherwise", "handoff", "on_rejected")
+                         for st in getattr(r, g) or [] if st.money}
+                port = MoneyHeldPort(port, money, product.engine.PermanentError)
             engine = product.engine.Engine(product.mold, port, store, self.interpreter, version)
             try:
                 if kind == "slot":

@@ -258,7 +258,8 @@ async def test_a_failing_check_blocks_the_change_and_keeps_the_base_release(tmp_
     assert harness.traffic.deployment.active_release(PRODUCT) == base
     assert await harness.forge.remote_head(repo_name(PRODUCT)) == base["commit_sha"]
     assert harness.world.change_reports == []
-    # The held delivery was never decided under the superseded policy.
+    # The verified base release served the held delivery, but no money moved
+    # under the superseded policy: the deposit return went to review.
     saved = harness.db.get_delivery(PRODUCT, "after")
     assert saved["status"] == "deferred"
     assert not [e for e in harness.world.effects("deposits_return") if e[1]["loan_id"] == "N1"]

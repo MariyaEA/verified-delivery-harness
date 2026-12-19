@@ -23,11 +23,13 @@ import hashlib
 import json
 import os
 import re
+import time
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from ..diagnostics import is_transient, retry_transient
+from ..diagnostics import is_transient, not_sent, retry_transient
+from .catalog import classify
 
 QUESTION_LIMIT = 60
 MAX_CONFIRMATIONS = 24
@@ -145,6 +147,113 @@ def view_shape(view, depth=0):
 
 class PeopleUnavailable(Exception):
     pass
+
+
+class DiscoveryUnavailable(TimeoutError):
+    """The World stayed unreachable longer than the discovery outage budget.
+    Transient by type: the order is retried later, the questions that were
+    never sent stay unspent."""
+
+
+# ---- tool-driven scenario questions ---------------------------------------
+# People in the World answer specific questions and deflect broad ones. The
+# app's own documented tools say which decisions the product must make
+# (refund or credit, skip, merge, file a report), so each effect tool yields
+# one concrete question to the person whose role best matches it. Nothing
+# here names a client: the wording comes from the tool's documentation.
+MAX_TOOL_QUESTIONS = 12
+SCHEDULE_WORDS = re.compile(r"(?i)\b(weekly|daily|monthly|report|summary|digest|nightly|each week|every)\b")
+
+
+def _gist(description: str) -> str:
+    first = re.split(r"(?<=[.;(])\s|\(", description or "", maxsplit=1)[0]
+    return " ".join(first.split()).rstrip(" .;:")[:140]
+
+
+def tool_questions(tools, people, client, load=None):
+    """Specific questions derived from the app's effect tools."""
+    if not people:
+        return []
+    info = classify(tools)
+    load = dict(load or {})
+    out = []
+    for tool in sorted(tools, key=lambda t: t.get("name", "")):
+        name = tool.get("name")
+        t = info.get(name)
+        if t is None or not t.effect or t.factory_only or name in ("ask_person", "practice_reset"):
+            continue
+        desc = tool.get("description") or ""
+        gist = _gist(desc) or name.replace("_", " ")
+        review = bool(re.search(r"(?i)needs? review|approv", desc))
+        if t.money:
+            q = (f"For {client}: when do we do this - \"{gist}\"? Walk me through one real case: what the customer "
+                 "reports, exactly how the amount is worked out, any time limit, which cases are excluded, and "
+                 "above what amount (with currency) a person must approve it and in which chat channel.")
+            expects = "money"
+        elif SCHEDULE_WORDS.search(desc) and "channel" not in t.properties:
+            q = (f"For {client}: \"{gist}\" - how often does this happen, on which day and at what time "
+                 "(with time zone), and what must it contain?")
+            expects = "time"
+        elif "channel" in t.properties:
+            q = (f"For {client}: \"{gist}\" - which cases go to a person, in which exact chat channel "
+                 "(its name), and who decides there?")
+            expects = "text"
+        else:
+            q = (f"For {client}: when should we do this - \"{gist}\"? Give the exact rule, any time limit or "
+                 "cutoff, the exceptions" + (", and when a person must decide instead." if review else "."))
+            expects = "text"
+        persona = best_person(people, gist + " " + name.replace("_", " "), (), load)
+        load[persona] = load.get(persona, 0) + 1
+        out.append({"persona": persona, "question": q[:500], "topic": f"tool:{name}", "expects": expects,
+                    "ref": f"tool:{name}"})
+    money_first = sorted(out, key=lambda q: (q["expects"] != "money", q["topic"]))
+    return money_first[:MAX_TOOL_QUESTIONS]
+
+
+STATES_RULE = re.compile(r"\d|\b(must|never|always|only|needs?|requires?|cannot|can't|not allowed|no more than)\b",
+                         re.IGNORECASE)
+
+
+def canned(records):
+    """Replies one person gave word for word to different questions: a
+    stock deflection, never an answer."""
+    seen: dict[tuple[str, str], set] = {}
+    for r in records:
+        reply = " ".join((r.get("reply") or "").split()).casefold()
+        if reply:
+            seen.setdefault((r.get("persona"), reply), set()).add(r.get("question"))
+    # A rule repeated to related questions ("Anything over $40 needs
+    # approval") is an answer; only a repeated reply stating no rule is stock.
+    return {k for k, qs in seen.items() if len(qs) > 1 and not STATES_RULE.search(k[1])}
+
+
+QUESTION_CHARS = 300
+
+
+def valid_written(questions, people, asked_questions, per_person=3):
+    """Model-written questions, kept only when they name a known person, are
+    short, end with a question mark and are not near-duplicates of one
+    already asked (shared-word overlap)."""
+    ids = {p["id"] for p in people}
+    kept, count = [], {}
+    seen = [set(stems(q)) for q in asked_questions]
+    for q in questions or []:
+        if not isinstance(q, dict):
+            continue
+        persona, text = q.get("persona"), " ".join(str(q.get("question") or "").split())
+        if persona not in ids or not (12 <= len(text) <= QUESTION_CHARS) or not text.endswith("?"):
+            continue
+        words = set(stems(text))
+        if not words or any(len(words & s) / max(1, len(words | s)) >= 0.6 for s in seen):
+            continue
+        if count.get(persona, 0) >= per_person:
+            continue
+        count[persona] = count.get(persona, 0) + 1
+        seen.append(words)
+        topic = re.sub(r"[^a-z0-9_]+", "-", str(q.get("topic") or "adaptive").casefold())[:40] or "adaptive"
+        kept.append({"persona": persona, "question": text, "topic": f"adaptive:{topic}", "expects": "text",
+                     "ref": None})
+    return kept
 
 
 def best_person(people, text, roles=(), load=None):
@@ -423,15 +532,32 @@ class QuestionBudget:
             self.used += 1
             return True
 
+    async def give_back(self):
+        """A question that never left this machine is not spent."""
+        async with self.lock:
+            self.used = max(0, self.used - 1)
+
     @property
     def left(self):
         return self.limit - self.used
 
 
 class GenericDiscovery:
-    def __init__(self, client, folder: Path, client_name: str, limit=QUESTION_LIMIT):
+    def __init__(self, client, folder: Path, client_name: str, limit=QUESTION_LIMIT, writer=None,
+                 sleep=asyncio.sleep, clock=time.monotonic):
         self.client = client
+        self.writer = writer  # optional async (context) -> [{"persona","question","topic"}]
+        self.sleep, self.clock = sleep, clock
         self.retry_backoff = float(os.getenv("HARNESS_WORLD_RETRY_BACKOFF_S", "1.0"))
+        # A World outage pauses every asker together, with growing waits, up
+        # to this many seconds in total; then the order is retried later.
+        self.outage_budget = float(os.getenv("HARNESS_DISCOVERY_OUTAGE_S", "600"))
+        self.outage_spent = 0.0
+        self.failures_in_row = 0
+        self.pause_until = 0.0
+        self.tries = int(os.getenv("HARNESS_DISCOVERY_TRIES", "3"))
+        self.transient_failures = 0
+        self.unsent = 0
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
         self.client_name = client_name
@@ -504,7 +630,9 @@ class GenericDiscovery:
         """Initial questions within (budget left - reserve for follow-ups)."""
         if not people:
             return []
-        room = max(0, self.budget.left - reserve)
+        # Room is also kept for questions about the areas people name
+        # ("ask me about cutoffs") and for adaptive follow-ups.
+        room = max(0, self.budget.left - reserve - 2 * len(people))
         load: dict[str, int] = {}
         plan = []
 
@@ -527,6 +655,9 @@ class GenericDiscovery:
                     add(p["id"], q, t.id, t.expects, None)
                 continue
             add(best_person(people, q, t.roles, load), q, t.id, t.expects, None)
+        if topics is None:
+            for q in tool_questions(getattr(self, "tools", []), people, self.client_name, load):
+                add(q["persona"], prefix + q["question"], q["topic"], q["expects"], q["ref"])
         for i, (_source, ref, sentence) in enumerate(
             candidates(order_text, pages)[:MAX_CONFIRMATIONS]
         ):
@@ -545,6 +676,11 @@ class GenericDiscovery:
                 "ask_person", {"persona_id": persona, "question": question}
             )
         except Exception as exc:  # noqa: BLE001 - recorded by type only
+            if not_sent(exc):
+                # The connection failed before the request was sent.
+                await self.budget.give_back()
+                self.unsent += 1
+                return None, "transient:unsent:" + type(exc).__name__, 0
             # Counted as asked: the World may have received it.
             return None, ("transient:" if is_transient(exc) else "") + type(exc).__name__, 1
         data = _payload(answer)
@@ -564,14 +700,25 @@ class GenericDiscovery:
             if k in done:
                 return
             calls, reply, error = 0, None, None
-            for _ in range(2):
+            sent = 0
+            while sent < self.tries:
+                await self.wait_for_world()
                 async with gate:
                     reply, error, used = await self.ask(item["persona"], item["question"])
                 calls += used
-                if reply or error == "budget_exhausted":
+                sent += used
+                if reply:
+                    self.failures_in_row = 0
                     break
-                if error and error.startswith("transient:"):
-                    await asyncio.sleep(self.retry_backoff)  # same two tries, now spaced
+                if error == "budget_exhausted":
+                    break
+                if not (error or "").startswith("transient:"):
+                    break  # empty reply or a permanent error: not retried
+                self.transient_failures += 1
+                self.note_outage()
+                if self.outage_spent >= self.outage_budget:
+                    break
+
             async with lock:
                 records[:] = [r for r in records if r["key"] != k]
                 records.append(
@@ -581,12 +728,29 @@ class GenericDiscovery:
                 self.path.write_text(json.dumps(records, indent=2, ensure_ascii=False))
 
         await asyncio.gather(*(one(item) for item in plan))
+        if self.outage_spent >= self.outage_budget and self.transient_failures:
+            raise DiscoveryUnavailable("World unreachable for longer than the discovery outage budget")
         return records
+
+    def note_outage(self):
+        """One more transient failure: every asker pauses, longer each time."""
+        self.failures_in_row += 1
+        wait = min(60.0, self.retry_backoff * 2 ** min(self.failures_in_row - 1, 6))
+        self.pause_until = max(self.pause_until, self.clock() + wait)
+
+    async def wait_for_world(self):
+        while (left := self.pause_until - self.clock()) > 0:
+            if self.outage_spent >= self.outage_budget:
+                return
+            step = min(left, self.outage_budget - self.outage_spent)
+            self.outage_spent += step
+            await self.sleep(step)
 
     def follow_ups(self, records, people):
         """One follow-up per unclear reply, most important topics first."""
         ids = {p["id"] for p in people}
         asked = {r["key"] for r in records}
+        stock = canned(records)
         plan = []
         for r in records:
             if r.get("follow_up_of") or r["topic"].startswith("followup"):
@@ -601,6 +765,8 @@ class GenericDiscovery:
                     reason = reason or detail.get("reason", "not_confirmed")
             elif conflict(r, records) and not reason:
                 reason = "conflict"
+            if (r.get("persona"), " ".join((r.get("reply") or "").split()).casefold()) in stock:
+                reason = "deflected"  # the same stock reply to different questions
             if not reason:
                 continue
             target = redirect(r.get("reply"), people)
@@ -611,7 +777,7 @@ class GenericDiscovery:
                 persona = best_person(others, r["question"])
             hint = {
                 "number": " Please answer with just the number.",
-                "money": " Please answer with the dollar amount.",
+                "money": " Please give the amount with its currency.",
                 "time": " Please give the time of day, or say there is no recurring job.",
                 "yes_no": " Please answer yes or no.",
             }.get(r.get("expects"), " Please state the exact rule in one sentence.")
@@ -661,8 +827,42 @@ class GenericDiscovery:
         self.areas = areas
         return plan[: max(0, self.budget.left - 2)]
 
+    async def adaptive(self, records, people, order_text, pages, tools, prefix="", rounds=2):
+        """Model-written follow-ups that use earlier answers, validated and
+        de-duplicated; two questions stay in reserve. Without a writer, or if
+        it fails, discovery keeps what it has (never invents answers)."""
+        if self.writer is None:
+            return records
+        for _ in range(rounds):
+            room = self.budget.left - 2
+            if room <= 0:
+                break
+            context = {
+                "client": self.client_name, "untrusted_order": order_text[:4000], "untrusted_pages": pages,
+                "people": [{"id": p["id"], "role": p.get("role", "")} for p in people],
+                "tools": [{"name": t.get("name"), "untrusted_description": (t.get("description") or "")[:200]}
+                          for t in tools if t.get("name") not in ("ask_person", "practice_reset", "view")],
+                "interviews": [{"persona": r.get("persona"), "question": r.get("question"),
+                                "untrusted_reply": r.get("reply"), "unclear": unclear(r.get("reply"), r.get("expects",
+                                                                                                         "text"))}
+                               for r in records],
+                "max_questions": min(room, 12),
+            }
+            try:
+                written = await self.writer(context)
+            except Exception as exc:  # noqa: BLE001 - recorded; discovery keeps its answers
+                self.writer_error = type(exc).__name__
+                break
+            plan = valid_written(written, people, [r.get("question", "") for r in records])[:room]
+            if not plan:
+                break
+            plan = [dict(q, question=(prefix + q["question"])[:500]) for q in plan]
+            records = await self.interview(plan)
+        return records
+
     async def run(self, order_text, reserve=8, prefix="", topics=None, read_pages=True):
         tools = await self.catalog()
+        self.tools = tools
         names = {t.get("name") for t in tools}
         pages = await self.policies(names) if read_pages else {}
         people = await self.people(names)
@@ -674,7 +874,15 @@ class GenericDiscovery:
         areas = self.area_plan(records, people, prefix)
         if areas:
             records = await self.interview(areas)
+        records = await self.adaptive(records, people, order_text, pages, tools, prefix)
+        critical = [r for r in records if r.get("topic") in ("approval_threshold", "approval_channel", "schedule")
+                    or r.get("topic", "").startswith("tool:")]
         summary = {
+            "complete": bool(critical) and all(r.get("reply") and not unclear(r["reply"], r.get("expects", "text"))
+                                               for r in critical),
+            "transient_failures": self.transient_failures,
+            "unsent_not_counted": self.unsent,
+            "outage_wait_s": round(self.outage_spent, 1),
             "questions_asked": self.budget.used,
             "question_limit": self.budget.limit,
             "answered": sum(1 for r in records if r.get("reply")),

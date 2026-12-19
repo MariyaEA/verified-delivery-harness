@@ -94,7 +94,7 @@ def test_tls_termination_is_transient_but_certificate_failure_is_not():
 
 
 @pytest.mark.asyncio
-async def test_discovery_spaces_its_two_tries_on_transient_errors_and_counts_both(tmp_path, monkeypatch):
+async def test_discovery_does_not_count_a_question_whose_connection_failed_before_sending(tmp_path, monkeypatch):
     import httpcore
 
     from verified_delivery_harness.generic import discovery as disc
@@ -114,8 +114,9 @@ async def test_discovery_spaces_its_two_tries_on_transient_errors_and_counts_bot
     d = disc.GenericDiscovery(client, tmp_path, "c")
     await d.interview([{"persona": "aoife", "question": "q", "topic": "t", "expects": "text"}])
     rec = d.records()[0]
-    assert rec["reply"] == "Refunds within 7 days." and rec["calls"] == 2 and client.calls == 2
-    assert d.budget.used == 2, "every try still counts against the question limit"
+    assert rec["reply"] == "Refunds within 7 days." and rec["calls"] == 1 and client.calls == 2
+    assert d.budget.used == 1, "a connection refused before sending is not a question the World received"
+    assert d.unsent == 1
 
 
 @pytest.mark.asyncio

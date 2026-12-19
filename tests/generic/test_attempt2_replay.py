@@ -184,17 +184,25 @@ def order(h):
 
 
 @pytest.mark.asyncio
-async def test_attempt_two_replays_to_a_verified_release(replay):
+async def test_attempt_two_capture_stops_before_generation_on_unrealistic_examples(replay):
+    """The real attempt-two examples put created_at in ticket payloads. Live
+    deliveries carry only identifiers (attempt three: every ticket.created was
+    {order_id, ticket_id}), so a product verified on them fails live. They are
+    removed before generation and the build stops rather than ship."""
+    from verified_delivery_harness.generic.pipeline import GateFailed
+
     h = replay
-    release = await h.build(order(h))
-    assert release["version"] == "1.0.0" and release["commit_sha"]
+    with pytest.raises(GateFailed, match="Requirement without an executable example"):
+        await h.build(order(h))
     folder = h.root / "orders" / "larkspur-order-1"
     analysis = json.loads((folder / "analysis.json").read_text())
 
     # The customer's "320.00 EUR" never becomes an expected approval amount.
-    (rejected,) = analysis["rejected_examples"]
-    assert rejected["example"] == "ex-req3-large-refund-pending-approval"
-    assert "teamchat_request_approval.amount=32000 is not derivable" in rejected["reasons"][0]
+    rejected = {r["example"]: r["reasons"] for r in analysis["rejected_examples"]}
+    assert "teamchat_request_approval.amount=32000 is not derivable" in \
+        rejected["ex-req3-large-refund-pending-approval"][0]
+    unrealistic = [k for k, why in rejected.items() if any("created_at" in w for w in why)]
+    assert len(unrealistic) >= 4
 
     # €300.00 "or more", refunds only, from the reply where Aoife said it.
     threshold = next(d for d in analysis["decisions"] if d["id"] == "approval_threshold")
@@ -205,27 +213,17 @@ async def test_attempt_two_replays_to_a_verified_release(replay):
 
     # Deflections led to questions about each person's own areas, within budget.
     summary = json.loads((folder / "discovery" / "summary.json").read_text())
-    assert summary["questions_asked"] <= 60 and summary["area_questions"] >= 6
+    # Specific questions: per-tool scenario questions plus questions about each person's own areas.
+    records = json.loads((folder / "discovery" / "interviews.json").read_text())
+    tool_qs = [r for r in records if r["topic"].startswith("tool:")]
+    assert summary["questions_asked"] <= 60 and summary["area_questions"] >= 3 and len(tool_qs) >= 6
     assert {"declan", "aoife", "tomas"} <= set(summary["stated_areas"])
     areas = [q for p, q in h.world.asked if q.startswith("About ")]
-    assert any("cutoffs" in q for q in areas) and any("refunds" in q for q in areas)
+    assert any("cutoffs" in q for q in areas)
+    # Refunds are asked about specifically (per-tool or area question), of the accounts person.
+    assert any("refund" in q.casefold() for p, q in h.world.asked if p == "aoife")
 
-    # The unsafe plan was refused with an actionable reason, kept privately.
-    repair = next(c for c in h.provider.calls if isinstance(c, tuple))
-    assert any("money amount depends on untrusted model" in e and "reads.*" in e for e in repair[1])
-    diagnostics = sorted((folder / "diagnostics").glob("planning-plan-rejected-*.json"))
-    assert diagnostics and "untrusted model" in diagnostics[0].read_text()
-
-    # Every gate ran on the safe plan, and the shipped rules are the model's, not the fallback.
-    mold = json.loads((folder / "mold-1.0.0.json").read_text())
-    assert {r["id"] for r in mold["rules"]} == {"skip", "pause", "swap", "missing"}
-    tests = json.loads((folder / "product-tests-1.0.0.json").read_text())
-    assert tests["passed"]
-    verification = json.loads((folder / "verification-1.0.0.json").read_text())
-    passed, total = map(int, verification["examiner"].split()[0].split("/"))
-    assert passed == total and not verification["failed_checks"]
-    applicable = {k: v for k, v in verification["mutation_results"].items() if v != "not_applicable"}
-    assert applicable and set(applicable.values()) == {"killed"}, applicable
-    assert applicable.get("resend_journaled_effect") == "killed", "re-sent non-money effects are detected"
-    ledger = [json.loads(line) for line in (h.root / "ledger" / "stages.jsonl").read_text().splitlines()]
-    assert not any(e.get("step") == "automatic_repair" for e in ledger), "no repair needed after planning"
+    # Planning is never reached: no product is generated from examples that
+    # could not happen live. (Money-safety planning checks for this capture
+    # are in test_attempt2_regressions.py.)
+    assert not (folder / "mold-1.0.0.json").exists()

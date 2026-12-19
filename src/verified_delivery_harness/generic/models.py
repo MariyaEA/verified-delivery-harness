@@ -320,9 +320,13 @@ class GeminiProvider:
     name = "gemini"
 
     def max_output(self, model):
-        return 8192
+        # Gemini 3.x counts thinking tokens against this limit, so 8192 cut
+        # real analysis answers short. GEMINI_MAX_OUTPUT_TOKENS sets it; a
+        # truncated answer is retried once with a larger limit (boost).
+        return int(self.boost.get(model) or os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "24000"))
 
     def __init__(self):
+        self.boost: dict[str, int] = {}
         from google import genai
         from google.genai import types
 
@@ -352,10 +356,15 @@ class GeminiProvider:
         except errors.APIError as exc:
             raise ProviderError(exc.code) from None
         usage = getattr(response, "usage_metadata", None)
-        return response.text or "", {
+        result = {
             "input_tokens": getattr(usage, "prompt_token_count", None),
             "output_tokens": getattr(usage, "candidates_token_count", None),
         }
+        candidates = getattr(response, "candidates", None) or []
+        reason = str(getattr(candidates[0], "finish_reason", "") or "") if candidates else ""
+        if reason.upper().endswith("MAX_TOKENS"):
+            result["truncated"] = True  # incomplete JSON: never parsed as an answer
+        return response.text or "", result
 
 
 def strict_schema(schema: type[BaseModel]) -> dict:
@@ -514,6 +523,23 @@ class OpenRouterProvider:
         await self.client.aclose()
 
 
+def allowed_providers():
+    """HARNESS_MODEL_PROVIDERS (e.g. "gemini") restricts every route, the
+    runtime chain and provider construction to these providers, so a paid
+    provider whose key is present is never called. Unset: all configured."""
+    raw = os.getenv("HARNESS_MODEL_PROVIDERS", "").strip()
+    return {p.strip() for p in raw.split(",") if p.strip()} or None
+
+
+def _allowed(route):
+    allowed = allowed_providers()
+    if allowed is None:
+        return route
+    kept = [part.strip() for part in route.split(",")
+            if ":" in part and part.split(":", 1)[0].strip() in allowed]
+    return ",".join(kept) or "harness"
+
+
 def default_routes():
     chain = []
     if os.getenv("GEMINI_API_KEY"):
@@ -535,7 +561,7 @@ def default_routes():
     for stage, route in (custom or {}).items():
         if stage in STAGES and isinstance(route, str):
             routes[stage] = route
-    return routes
+    return {k: _allowed(v) for k, v in routes.items()}
 
 
 TRANSIENT_CODES = (408, 429, 500, 502, 503, 504)
@@ -544,6 +570,9 @@ TRANSIENT_CODES = (408, 429, 500, 502, 503, 504)
 def make_provider(name, max_tokens=None):
     factory = {"gemini": ("GEMINI_API_KEY", GeminiProvider),
                "openrouter": ("OPENROUTER_API_KEY", OpenRouterProvider)}.get(name)
+    allowed = allowed_providers()
+    if allowed is not None and name not in allowed:
+        return None
     if factory and os.getenv(factory[0]):
         try:
             if name == "openrouter" and max_tokens:
@@ -576,10 +605,23 @@ class StageRouter:
         self.guard = SpendGuard.for_ledger(ledger, self.budget.max_usd)
         self.diagnostics = None  # private folder for invalid or truncated outputs, set per order
 
-    def start_order(self):
-        """Calls and tokens are budgeted per order; the dollar cap is not."""
+    def start_order(self, order_id=None):
+        """Calls and tokens are budgeted per order; the dollar cap is not.
+        A retried or restarted order resumes its own count from the ledger
+        (every model call is a ledger row), so a retry never resets it."""
         self.budget.calls = 0
         self.budget.tokens = 0
+        path = getattr(self.ledger, "path", None)
+        if not order_id or not path or not path.exists():
+            return
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("order_id") == order_id and row.get("provider") not in (None, "harness"):
+                self.budget.calls += 1
+                self.budget.tokens += (row.get("input_tokens") or 0) + (row.get("output_tokens") or 0)
 
     def chain(self, stage):
         """[(provider, model)] in the order they are tried."""
@@ -635,7 +677,12 @@ class StageRouter:
         """Up to two calls on one provider: a transient error or a truncated
         answer is retried once (truncation with a larger output limit, up to
         HARNESS_MODEL_MAX_OUTPUT_CAP), anything else falls through."""
-        for retry in range(2):
+        # Rate limits (429) and overload (503) on free tiers need real waits:
+        # HARNESS_MODEL_TRANSIENT_RETRIES extra tries per provider, spaced by
+        # HARNESS_MODEL_RETRY_BACKOFF_S doubling. Every try is a counted call.
+        transient_tries = max(1, int(os.getenv("HARNESS_MODEL_TRANSIENT_RETRIES", "1")))
+        backoff = float(os.getenv("HARNESS_MODEL_RETRY_BACKOFF_S", "1"))
+        for retry in range(1 + transient_tries):
             try:
                 self.admit()
             except BudgetExceeded as exc:
@@ -660,7 +707,7 @@ class StageRouter:
                 except Truncated:
                     cap = int(os.getenv("HARNESS_MODEL_MAX_OUTPUT_CAP", "32000"))
                     limit = provider.max_output(current) if hasattr(provider, "max_output") else cap
-                    if retry == 0 and hasattr(provider, "boost") and limit < cap:
+                    if not provider_boosted(provider, current) and hasattr(provider, "boost") and limit < cap:
                         provider.boost[current] = min(cap, limit * 2)
                         entry["note"] = f"truncated at {limit} output tokens; retrying at {provider.boost[current]}"
                         continue
@@ -672,8 +719,8 @@ class StageRouter:
                     if exc.code == 402:
                         self.exhausted.add(provider_name)  # out of credits: stop using it
                         break
-                    if exc.code in TRANSIENT_CODES and retry == 0:
-                        await self.sleep(2.0 if exc.code == 429 else 1.0)
+                    if exc.code in TRANSIENT_CODES and retry < transient_tries:
+                        await self.sleep(backoff * 2 ** retry * (2.0 if exc.code == 429 else 1.0))
                         continue
                     break
                 except Exception:  # noqa: BLE001 - timeouts and provider failures fall back
@@ -692,6 +739,10 @@ class StageRouter:
             raise BudgetExceeded("tokens")
 
 
+def provider_boosted(provider, model):
+    return bool(getattr(provider, "boost", {}).get(model))
+
+
 def runtime_route():
     """Runtime extraction chain. HARNESS_RUNTIME_ROUTE overrides. Default:
     Gemini (GEMINI_RUNTIME_MODEL or GEMINI_MODEL) when its key is set, then
@@ -706,7 +757,9 @@ def runtime_route():
         if os.getenv("OPENROUTER_API_KEY") and os.getenv("OPENROUTER_RUNTIME_MODEL"):
             chain.append(("openrouter", os.environ["OPENROUTER_RUNTIME_MODEL"]))
     builder = os.getenv("OPENROUTER_MODEL")
-    return [(p, m) for p, m in chain if not (p == "openrouter" and builder and m == builder)]
+    allowed = allowed_providers()
+    return [(p, m) for p, m in chain if not (p == "openrouter" and builder and m == builder)
+            and (allowed is None or p in allowed)]
 
 
 class RuntimeInterpreter:
