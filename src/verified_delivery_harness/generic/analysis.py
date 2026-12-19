@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 from decimal import Decimal, InvalidOperation
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ValidationError
 
@@ -165,9 +166,11 @@ def deterministic(order, discovery, change=False, first_id=1):
         evidence = [Evidence(source=source if src == "order" else "policy", ref=ref, quote=sentence[:400])]
         confirm = [r for r in records if r.get("ref") == ref and sentence[:60].casefold() in r.get("question", "").casefold() and r.get("reply")]
         text = sentence
-        evidence.extend(interview_evidence(r, quote=r["reply"]) for r in confirm)
         # Each reply is read against this statement, number by number in context.
+        # Only replies that confirm or correct it are its evidence; an unclear,
+        # off-topic or deflecting reply stays discovery evidence only.
         clear = [(r, v) for r in confirm if (v := classify_confirmation(sentence, r["reply"])[0]) != "unclear"]
+        evidence.extend(interview_evidence(r, quote=r["reply"]) for r, _ in clear)
         if any(v == "corrected" for _, v in clear):
             # The answer to "which rule applies now?" settles the reply it
             # followed up; replies of different people must agree.
@@ -457,6 +460,59 @@ def drop_untrusted_money(result, catalog):
     return notes
 
 
+def ungrounded_detail(evidence, index):
+    """Which evidence item failed the verbatim check, and how (for diagnosis)."""
+    for e in evidence or []:
+        text = index.get(e.ref)
+        if text is None:
+            return f" (unknown ref {e.ref[:60]})"
+        if not e.quote or " ".join(e.quote.split()).casefold() not in " ".join(text.split()).casefold():
+            return f" (quote not found in {e.ref[:60]}: {e.quote[:80]!r})"
+    return " (no evidence)" if not evidence else ""
+
+
+HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def replace_default(baseline, dec):
+    """(decision, reason) when a grounded model decision may replace a marked
+    default of the same id; (None, reason) otherwise."""
+    if dec.kind != baseline.kind:
+        return None, f"kind {dec.kind} differs from {baseline.kind}"
+    v = dec.value
+    if dec.kind == "bool" or dec.id == "test_mode":
+        return None, "safety defaults are not replaced"
+    if dec.kind == "risk_terms":
+        if not isinstance(v, list) or not all(isinstance(t, str) and 0 < len(t) <= 60 for t in v):
+            return None, "invalid risk terms"
+        # Never narrower than the default: stated terms are added to it.
+        merged = list(dict.fromkeys([*baseline.value, *(t.casefold() for t in v)]))[:40]
+        return dec.model_copy(update={"value": merged}), "stated terms added to the default list"
+    if dec.kind in ("minutes", "days", "window_days", "percent", "cents"):
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+            return None, "invalid number"
+        return dec, "stated value"
+    if dec.kind == "approval_threshold_cents":
+        stated = {limit[0] - (1 if limit[1] else 0) for e in dec.evidence
+                  if (limit := approval_limit(e.quote, bare_ok=True))}
+        if not isinstance(v, int) or isinstance(v, bool) or stated != {v}:
+            return None, "threshold does not match the limit its evidence states"
+        return dec, "stated limit"
+    if dec.kind == "schedule":
+        if not isinstance(v, dict) or not HHMM.match(str(v.get("daily_at", ""))):
+            return None, "schedule needs daily_at HH:MM"
+        try:
+            ZoneInfo(str(v.get("timezone") or "UTC"))
+        except (ZoneInfoNotFoundError, ValueError):
+            return None, "unknown timezone"
+        return dec, "stated schedule"
+    if dec.kind in ("text", "channel"):
+        if not isinstance(v, str) or not v.strip():
+            return None, "empty value"
+        return dec, "stated value"
+    return None, f"kind {dec.kind} is not replaced"
+
+
 def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
     """Add grounded model requirements and examples. Returns notes."""
     notes = []
@@ -476,7 +532,7 @@ def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
             notes.append("model requirement rejected: invalid shape")
             continue
         if not grounded(req.evidence, index):
-            notes.append("model requirement rejected: evidence not verbatim")
+            notes.append("model requirement rejected: evidence not verbatim" + ungrounded_detail(req.evidence, index))
             continue
         if req.text.casefold() in known:
             continue
@@ -493,11 +549,23 @@ def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
         except ValidationError:
             notes.append("model decision rejected: invalid shape")
             continue
-        if dec.id in known_ids:
+        baseline = next((d for d in base["decisions"] if d.id == dec.id), None)
+        if baseline is not None and not baseline.default:
             notes.append(f"model decision {dec.id} ignored: baseline decision kept")
             continue
         if dec.default or not grounded(dec.evidence, index) or any(unclear(index.get(e.ref), "text") for e in dec.evidence):
-            notes.append(f"model decision {dec.id} rejected: evidence not verbatim")
+            notes.append(f"model decision {dec.id} rejected: evidence not verbatim" + ungrounded_detail(dec.evidence, index))
+            continue
+        if baseline is not None:
+            # A marked default yields to a grounded answer of the same kind,
+            # never to a less safe one.
+            replacement, why = replace_default(baseline, dec)
+            if replacement is None:
+                notes.append(f"model decision {dec.id} rejected: {why}")
+                continue
+            base["decisions"][base["decisions"].index(baseline)] = replacement
+            base["defaults"] = [x for x in base.get("defaults", []) if x != dec.id]
+            notes.append(f"model decision {dec.id} replaced the default: {why}")
             continue
         known_ids.add(dec.id)
         base["decisions"].append(dec)
@@ -631,6 +699,19 @@ def _same_statement(a, b):
     return bool(a and b) and (a in b or b in a)
 
 
+# A business rule says what must, may or will happen: a modal, a condition or
+# a limit, or a present-tense passive ("are refunded"). A report of what
+# happened ("went up this month") is not one.
+NORMATIVE = re.compile(
+    r"(?i)\b(must|needs?|needed|never|always|only|can(?:not|'t)?|may|should|shall|require[sd]?|"
+    r"allowed|if|unless|when(?:ever)?|without|within|up to|before|after|until|no later|at least|"
+    r"or more|or less|over|above|below|under|per|each|every|gets?|goes|go to|(?:is|are) \w+ed)\b")
+
+
+def normative(text):
+    return bool(text) and bool(NORMATIVE.search(text))
+
+
 def obligations(req, decisions, tools, worked=()):
     """The material obligations of one requirement, each with what an
     example must show to exercise it. ``worked`` are interview refs whose
@@ -643,6 +724,8 @@ def obligations(req, decisions, tools, worked=()):
     for n, e in enumerate(req.evidence):
         if not _material(e.quote, tools) or _statement(e.quote) in seen or unclear(e.quote, "text"):
             continue  # confirmations and hedged replies are not obligations
+        if e.source == "interview" and not normative(e.quote):
+            continue  # descriptive remarks are discovery evidence, not rules
         if amended and n == 0 and _statement(e.quote) != _statement(req.text):
             continue
         seen.add(_statement(e.quote))
