@@ -183,6 +183,23 @@ def test_schedule_examples_use_slot_or_are_rejected_alone():
     assert sum("model example rejected: expected" in n for n in notes) == 2
 
 
+def test_only_a_requirement_stating_nothing_new_is_linked():
+    from verified_delivery_harness.productkit.spec import Evidence, Requirement
+
+    def req(rid, text, *quotes):
+        return Requirement(id=rid, text=text, evidence=[Evidence(source="order", ref="request_text", quote=q)
+                                                        for q in quotes])
+    base = req("REQ-1", "Audit daily at 11:00 local time.", "Audit daily at 11:00 local time.")
+    same = req("REQ-2", "The audit runs at 11:00 local time each day.", "Audit daily at 11:00 local time.")
+    more = req("REQ-3", "Audit at 11:00 and above $20 ask.", "Audit daily at 11:00 local time.", "Above $20.")
+    example = {"id": "e1", "requirement_ids": ["REQ-1"], "evidence": [{"quote": "x"}],
+               "expect_effects": [{"tool": "audit"}], "forbid_tools": []}
+    links, oracles = analysis.link_duplicates([same, more], [base, same, more], [example])
+    assert [(link["requirement"], link["same_as"], link["examples"]) for link in links] == [("REQ-2", "REQ-1", ["e1"])]
+    assert [(o["id"], o["requirement_ids"]) for o in oracles] == [("e1~REQ-2", ["REQ-2"])]
+    assert oracles[0]["evidence"][0]["quote"] == "Audit daily at 11:00 local time."
+
+
 # ---------------------------------------------------------------- verification
 
 

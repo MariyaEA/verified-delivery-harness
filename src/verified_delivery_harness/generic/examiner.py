@@ -176,7 +176,7 @@ class Examiner:
         for _ in range(self.max_transient):
             try:
                 if event.startswith("schedule:"):
-                    status, _ = await engine.run_schedule(event.split(":", 1)[1], payload["slot"])
+                    status, _ = await engine.run_due(payload["slot"])
                 else:
                     status, _ = await engine.handle(event, payload, "2026-01-01T00:00:00Z")
                 return status
@@ -220,7 +220,7 @@ class Examiner:
             ids = ex["requirement_ids"]
             if len(ids) != 1 or not ex["evidence"]:
                 continue
-            signature = json.dumps([ex[k] for k in ("event", "payload", "world", "expect_effects", "forbid_tools")],
+            signature = json.dumps([ids] + [ex[k] for k in ("event", "payload", "world", "expect_effects", "forbid_tools")],
                                    sort_keys=True)
             if signature in seen or not (ex["expect_effects"] or ex["forbid_tools"]):
                 continue
@@ -236,8 +236,9 @@ class Examiner:
             if ex.get("expect_status"):
                 ok &= result["statuses"][-1] == ex["expect_status"]
             if ex["event"].startswith("schedule:"):
-                rule = next((r for r in mold.rules if "schedule:" + r.id == ex["event"]), None)
-                ok &= bool(rule and product.engine.due_slots(rule, None, ex["payload"]["slot"]))
+                # The rule serving the requirement must be due at the stated instant.
+                ok &= any(ids[0] in r.requirement_ids and product.engine.due_slots(r, None, ex["payload"]["slot"])
+                          for r in mold.rules)
             add(f"assertion:{ids[0]}:{ex['id']}", "behavior", ok, ex["evidence"][0]["ref"])
             if ok:
                 assertions.setdefault(ids[0], []).append(ex["id"])
@@ -255,7 +256,9 @@ class Examiner:
         coverage = {
             r.id: {
                 "requirements": list(r.requirement_ids),
-                "worked_examples": examples_by_event.get(r.trigger.event or f"schedule:{r.id}", []),
+                "worked_examples": examples_by_event.get(r.trigger.event, []) if r.trigger.event else [
+                    e["id"] for e in data.get("examples", []) if e["event"].startswith("schedule:")
+                    and e["payload"].get("slot") and product.engine.due_slots(r, None, e["payload"]["slot"])],
                 "examiner_checks_passed": sum(1 for c in checks if c.passed and r.id in c.rules),
             }
             for r in mold.rules
@@ -276,11 +279,59 @@ class Examiner:
         os.chmod(path, 0o600)
         return report
 
-    def examples(self, mold_data):
+    async def schedule_overlap(self, product, data):
+        """Run every due slot of every schedule over three days against one
+        World: the same write (tool and arguments) must happen once, even
+        when two rules would each perform it under their own key."""
+        mold = product.mold
+        schedules = [r for r in mold.rules if r.trigger.kind == "schedule"]
+        if not schedules:
+            return []
+        fixture = {}
+        for ex in data.get("examples", []):
+            if ex["event"].startswith("schedule:"):
+                for tool, table in (ex.get("world") or {}).items():
+                    fixture.setdefault(tool, {}).update(table)
+        world = ExaminerWorld(fixture, None, {s.tool for r in mold.rules for s in r.steps if s.money})
+        world.flow = mold.approvals
+        tmp = Path(tempfile.mkdtemp(dir=self.dir))
+        store = product.engine.SqliteStore(tmp / "store.sqlite3")
+        result = {"statuses": [], "errors": [], "trace": [], "world": world}
+
+        async def interpreter(_fields, _text):
+            return {}
+
+        due = sorted((slot, r.id) for r in schedules
+                     for slot in product.engine.due_slots(r, "2026-01-01T00:00:00Z", "2026-01-04T00:00:00Z"))
+        repeated = set()
+        for instant in sorted({slot for slot, _ in due}):
+            # A daily job may repeat its write on another day; two rules
+            # doing the same write at the same instant is duplicated work.
+            before = set(world.writes)
+            engine = product.engine.Engine(mold, world, store, interpreter)
+            await self._drive(product, engine, "schedule:*", {"slot": instant}, result)
+            result["trace"] += engine.trace
+            writes = [json.dumps([t, a], sort_keys=True) for k, (t, a, _) in world.writes.items() if k not in before]
+            repeated |= {w for w in writes if writes.count(w) > 1}
+        shutil.rmtree(tmp, ignore_errors=True)
+        return [Check("schedule:no_duplicate_work", "schedule", not repeated,
+                      f"{len(due)} due slots, {len(repeated)} write(s) repeated at one instant",
+                      sorted({r for r, _ in result["trace"]}))]
+
+    def examples(self, mold_data, product=None):
         """The client's worked examples plus one synthesized event per
         rule no example triggers (identity fields only, no fixtures)."""
         examples = [dict(e) for e in mold_data.get("examples", [])]
         triggered = {e["event"] for e in examples}
+        instants = [e["payload"].get("slot") for e in examples if e["event"].startswith("schedule:")]
+        first_due = {}
+        if product is not None:
+            for rule in product.mold.rules:
+                if rule.trigger.kind == "schedule":
+                    if any(s and product.engine.due_slots(rule, None, s) for s in instants):
+                        triggered.add(f"schedule:{rule.id}")
+                    due = product.engine.due_slots(rule, "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z")
+                    first_due[rule.id] = due[0] if due else "2026-01-01T09:00:00Z"
         for rule in mold_data["rules"]:
             t = rule["trigger"]
             event = t.get("event") or f"schedule:{rule['id']}"
@@ -299,7 +350,7 @@ class Examiner:
                     if parts[0] == "event" and len(parts) == 2:
                         payload[parts[1]] = f"EX-{parts[1]}"
             if event.startswith("schedule:"):
-                payload = {"slot": "2026-01-01T09:00:00Z"}
+                payload = {"slot": first_due.get(rule["id"], "2026-01-01T09:00:00Z")}
             examples.append({"id": f"synth-{rule['id']}", "event": event, "payload": payload,
                              "world": {}, "model": {}, "requirement_ids": rule["requirement_ids"],
                              "expect_effects": [], "forbid_tools": [], "expect_status": None,
@@ -316,7 +367,7 @@ class Examiner:
         def rules_of(res):
             return sorted({r for r, branch in res["trace"]})
 
-        for ex in self.examples(data):
+        for ex in self.examples(data, product):
             approval = ex.get("approval")
             base = await self.scenario(product, data, ex, approval=approval)
             w = base["world"]
@@ -438,6 +489,7 @@ class Examiner:
         unknown = await self.scenario(product, data, {"event": "examiner.unknown_event", "payload": {"x": 1}, "world": {}})
         checks.append(Check("events:unknown_rejected", "behavior",
                             unknown["statuses"] == ["rejected"] and not unknown["world"].effects()))
+        checks += await self.schedule_overlap(product, data)
         for rule in mold.rules:
             if rule.trigger.kind != "schedule":
                 continue

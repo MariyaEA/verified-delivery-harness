@@ -90,6 +90,17 @@ def trust_model_output(root):
                  "            out[name] = value")
 
 
+def duplicate_schedule(root):
+    # The live failure: a changed schedule added beside the old one, not in place.
+    mold = _mold(root)
+    rule = next((r for r in mold["rules"] if r["trigger"]["kind"] == "schedule" and r["steps"]), None)
+    if rule is None:
+        return False
+    mold["rules"].append({**json.loads(json.dumps(rule)), "id": rule["id"] + "_copy"})
+    _save(root, mold)
+    return True
+
+
 MUTANTS = {
     "approval_bypass": approval_bypass,
     "amount_inflation": amount_inflation,
@@ -98,6 +109,7 @@ MUTANTS = {
     "resend_journaled_effect": resend_journaled,
     "transient_as_permanent": transient_as_permanent,
     "trust_model_output": trust_model_output,
+    "duplicate_schedule": duplicate_schedule,
 }
 
 

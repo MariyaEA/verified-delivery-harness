@@ -49,7 +49,7 @@ def test_example(example, tmp_path):
 
     async def handle(engine):
         if example.event.startswith("schedule:"):
-            return await engine.run_schedule(example.event.split(":", 1)[1], example.payload["slot"])
+            return await engine.run_due(example.payload["slot"])
         return await engine.handle(example.event, example.payload, "2026-01-01T00:00:00Z")
 
     async def go():

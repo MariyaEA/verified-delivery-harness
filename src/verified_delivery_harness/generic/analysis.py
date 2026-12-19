@@ -338,3 +338,51 @@ def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
             continue
         base["examples"].append(ex)
     return notes
+
+
+# ---- requirement coverage before generation --------------------------------
+
+def executable(example) -> bool:
+    """An oracle the examiner can assert: one requirement, quoted evidence,
+    and something observable (expected effects or forbidden tools)."""
+    ex = example if isinstance(example, dict) else example.model_dump()
+    return (len(ex["requirement_ids"]) == 1 and bool(ex["evidence"])
+            and bool(ex["expect_effects"] or ex["forbid_tools"]))
+
+
+def _statement(text):
+    return " ".join(str(text).split()).casefold().rstrip(".")
+
+
+def link_duplicates(new_requirements, prior_requirements, examples):
+    """Connect a new requirement without its own example to an earlier
+    requirement that states nothing more.
+
+    Evidence rule: every quote the new requirement rests on must equal the
+    earlier requirement's text or one of its quotes, and at least one quote
+    is a full statement (four words or more). A requirement adding anything
+    (another quote, a threshold, a time) is not a duplicate. The earlier
+    requirement's executable examples are then copied as oracles for the
+    new one; the examiner runs them independently like any other oracle.
+    Returns (links, oracles)."""
+    links, oracles = [], []
+    covered = {ex["requirement_ids"][0] for ex in examples if executable(ex)}
+    for req in new_requirements:
+        if req.id in covered:
+            continue
+        quotes = {_statement(e.quote) for e in req.evidence}
+        if not quotes or not any(len(q.split()) >= 4 for q in quotes):
+            continue
+        for other in prior_requirements:
+            if other.id == req.id or other.id not in covered:
+                continue
+            if not quotes <= {_statement(other.text)} | {_statement(e.quote) for e in other.evidence}:
+                continue
+            sources = [ex for ex in examples if executable(ex) and ex["requirement_ids"] == [other.id]]
+            links.append({"requirement": req.id, "same_as": other.id,
+                          "evidence": sorted(e.quote for e in req.evidence),
+                          "examples": [ex["id"] for ex in sources]})
+            oracles += [{**ex, "id": f"{ex['id']}~{req.id}", "requirement_ids": [req.id],
+                         "evidence": [e.model_dump() for e in req.evidence[:1]]} for ex in sources]
+            break
+    return links, oracles

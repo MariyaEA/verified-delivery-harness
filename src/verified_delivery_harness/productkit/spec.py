@@ -166,8 +166,9 @@ class Extraction(Strict):
 
 
 EXECUTION_CONTRACT = """An example describes one delivery. Use its literal payload keys for event fields.
-Schedule examples use event "schedule:<rule_id>" and exactly payload {"slot":"2026-01-01T09:00:00Z"}
-with the actual due UTC minute. The engine exposes ONLY event.slot (UTC string) and event.rule (rule ID).
+Schedule examples use event "schedule:<name>" and exactly payload {"slot":"2026-01-01T09:00:00Z"}
+with the actual due UTC minute; every schedule rule due at that instant runs, so the name binds no rule.
+The engine exposes ONLY event.slot (UTC string) and event.rule (rule ID).
 Use event.slot in recurring subjects. Tool args use =expressions. The engine supplies idempotency_key.
 handled means completed work, including a completed staff handoff via successful handoff steps.
 An empty or fully skipped handoff blocks work and is deferred for review. Never pay on handoff.
@@ -423,6 +424,19 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
             if mold.approvals is None or not rule.approval_threshold:
                 errors.append(f"{where}: money steps need an approval threshold")
     event_fields = None
+    # A replaced schedule must be edited in place: a second rule with the same
+    # timing, condition and step repeats the same work under a different key.
+    seen_schedules = {}
+    for rule in mold.rules:
+        t = rule.trigger
+        if t.kind != "schedule":
+            continue
+        for step in rule.steps:
+            work = repr((t.daily_at, t.timezone, t.every_minutes, rule.when, step.when, step.tool,
+                         sorted(step.args.items(), key=str)))
+            if work in seen_schedules and seen_schedules[work] != rule.id:
+                errors.append(f"rule {rule.id}: duplicates scheduled work of rule {seen_schedules[work]}")
+            seen_schedules.setdefault(work, rule.id)
     if mold.approvals:
         a = mold.approvals
         check_tool("approvals request", a.request_tool, a.request_args, mutation=True)
@@ -449,8 +463,8 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
         check_expr("extraction source", mold.extraction.source)
     for ex in mold.examples:
         if ex.event.startswith("schedule:"):
-            if not any(r.trigger.kind == "schedule" and ex.event == "schedule:" + r.id for r in mold.rules):
-                errors.append(f"example {ex.id}: unknown schedule")
+            if not any(r.trigger.kind == "schedule" for r in mold.rules):
+                errors.append(f"example {ex.id}: no schedule rule")
             if problem := schedule_payload_error(ex.payload):
                 errors.append(f"example {ex.id}: {problem}")
         if not set(ex.requirement_ids) <= requirement_ids:

@@ -198,7 +198,10 @@ async def plan(router, context, order, analysis, tools, version, previous: Mold 
     data = {
         "language": LANGUAGE, "execution_contract": spec.EXECUTION_CONTRACT,
         "task": "Return plan_json with rules, approvals and optional extraction. Preserve previous rules unless changed. "
-                "Use schedule IDs matching examples. Examples are immutable. Use d.approval_threshold for payments.",
+                "Schedule examples state what happens at an instant (all rules due then run); rule ids are yours. "
+                "Examples are immutable. Use d.approval_threshold for payments. "
+                "Edit a changed rule in place under its id; never add a second rule doing the same work. "
+                "Read amounts and rates from decisions (d.<id>) where a decision records them.",
         "rule_schema": Rule.model_json_schema(), "approvals_schema": spec.Approvals.model_json_schema(),
         "client_name": order["client_name"],
         "untrusted_request_text": order["request_text"][:6000],
@@ -207,6 +210,7 @@ async def plan(router, context, order, analysis, tools, version, previous: Mold 
         "examples": base["examples"],
         "tools": planner_view(tools),
         "documented_webhooks": webhooks(tools),
+        "requirement_links": analysis.get("requirement_links") or [],
         "previous_rules": [r.model_dump() for r in previous.rules] if previous else None,
         "previous_approvals": previous.approvals.model_dump() if previous and previous.approvals else None,
     }
@@ -300,7 +304,7 @@ async def reconcile_examples(mold: Mold, previous: Mold, change_examples) -> Mol
             engine = Engine(mold, world, store, interpreter)
             try:
                 if ex.event.startswith("schedule:"):
-                    status, _ = await engine.run_schedule(ex.event.split(":", 1)[1], ex.payload["slot"])
+                    status, _ = await engine.run_due(ex.payload["slot"])
                 else:
                     status, _ = await engine.handle(ex.event, ex.payload, None)
                 if status == "deferred" and ex.approval in ("approved", "rejected"):

@@ -327,6 +327,16 @@ class Engine:
         outcomes = await self.run_rule(rule, {"slot": slot, "rule": rule_id}, slot)
         return self.summarize(outcomes)
 
+    async def run_due(self, slot: str):
+        """Every schedule rule due at this instant, as the runtime runs them.
+        A worked schedule example states what happens at an instant; which
+        rule does it is an implementation detail."""
+        outcomes = []
+        for rule in self.mold.rules:
+            if rule.trigger.kind == "schedule" and due_slots(rule, None, slot) == [slot]:
+                outcomes += await self.run_rule(rule, {"slot": slot, "rule": rule.id}, slot)
+        return self.summarize(outcomes)
+
     # ----- internals ---------------------------------------------------
     def summarize(self, outcomes):
         if any(o == "awaiting_approval" for o in outcomes):

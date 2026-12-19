@@ -62,6 +62,19 @@ class CandidateFailed(GateFailed):
         self.feedback = feedback
 
 
+def link_rules(mold, links):
+    """Traceability only: a linked requirement is served by the rules that
+    serve the requirement it restates. Behavior is unchanged."""
+    if not links:
+        return mold
+    rules = []
+    for rule in mold.rules:
+        extra = [link["requirement"] for link in links
+                 if link["same_as"] in rule.requirement_ids and link["requirement"] not in rule.requirement_ids]
+        rules.append(rule.model_copy(update={"requirement_ids": rule.requirement_ids + extra}) if extra else rule)
+    return mold.model_copy(update={"rules": rules})
+
+
 class GenericPipeline:
     def __init__(self, storage, traffic, *, root=None, forge=None, router=None,
                  factory_client=None, app_tools=None, runner=None, examiner_root=None,
@@ -155,8 +168,7 @@ class GenericPipeline:
         catalog = app_catalog(app_tools)
         result = analysis_mod.deterministic(order, discovery, change=change)
         result["change_text"] = order["request_text"] if change else ""
-        envelope = await self.router.call(
-            "analysis", "refine",
+        refine = (
             {"execution_contract": spec.EXECUTION_CONTRACT,
              "task": "Produce grounded executable examples. Each must have one baseline requirement_id in requirement_ids, "
                      "a distinct input, evidence quoted verbatim, World read fixtures by tool then first argument value, "
@@ -169,16 +181,30 @@ class GenericPipeline:
                              "untrusted_reply": r.get("reply")} for r in discovery["records"]],
              "baseline_requirements": [r.model_dump() for r in result["requirements"]],
              "baseline_decisions": [d.model_dump() for d in result["decisions"]],
-             "app_tools": sorted(catalog)},
-            analysis_mod.AnalysisEnvelope, ctx,
-        )
-        notes = analysis_mod.merge_model(result, envelope, analysis_mod.evidence_index(order, discovery), set(catalog))
-        (folder / "analysis.json").write_text(json.dumps({
-            "requirements": [r.model_dump() for r in result["requirements"]],
-            "decisions": [d.model_dump() for d in result["decisions"]],
-            "examples": [e.model_dump() for e in result["examples"]],
-            "defaults": result["defaults"], "open_questions": result["open_questions"], "notes": notes,
-        }, indent=2))
+             "app_tools": sorted(catalog)})
+        if previous:
+            # A change that alters an earlier decision returns it under the same
+            # id with new verbatim evidence, so the record matches the behavior.
+            refine["task"] += (" previous_decisions are in force: for each one this change alters, return it in "
+                               "decisions_json with the same id, the new value and verbatim evidence.")
+            refine["previous_decisions"] = [d.model_dump() for d in previous.decisions]
+        envelope = await self.router.call("analysis", "refine", refine, analysis_mod.AnalysisEnvelope, ctx)
+        index = analysis_mod.evidence_index(order, discovery)
+        notes = analysis_mod.merge_model(result, envelope, index, set(catalog))
+        for d in result["decisions"]:
+            if previous and any(p.id == d.id and p.value != d.value for p in previous.decisions):
+                notes.append(f"decision {d.id} updated by this change")
+
+        def write_analysis(**extra):
+            (folder / "analysis.json").write_text(json.dumps({
+                "requirements": [r.model_dump() for r in result["requirements"]],
+                "decisions": [d.model_dump() for d in result["decisions"]],
+                "examples": [e.model_dump() for e in result["examples"]],
+                "defaults": result["defaults"], "open_questions": result["open_questions"], "notes": notes,
+                **extra,
+            }, indent=2))
+
+        write_analysis()
 
         if any(q.startswith("unresolved:") and not q.startswith(("unresolved: reply_style", "unresolved: outages"))
                for q in result["open_questions"]):
@@ -189,10 +215,48 @@ class GenericPipeline:
             raise GateFailed("No evidenced requirement to verify")
         offset = len(previous.requirements) if previous else 0
         ids = {r.id: f"REQ-{i}" for i, r in enumerate(result["requirements"], offset + 1)}
+
+        # ---- requirement coverage, before any product is generated ------------
+        # Every new requirement needs its own executable oracle. Planning cannot
+        # write oracles, so a gap goes back to analysis, never to planning.
+        with self.ledger.stage("analysis", step="coverage", **ctx) as entry:
+            links, link_oracles, uncovered = self.coverage(result, ids, previous)
+            asked = False
+            if uncovered and self.router.uses_model("analysis"):
+                asked = True
+                local = {v: k for k, v in ids.items()}
+                missing = {local[i] for i in uncovered}
+                cover = await self.router.call("analysis", "cover", {
+                    **refine,
+                    "task": "Produce grounded executable examples ONLY for requirements_to_cover, one or more each, "
+                            "with requirement_ids naming exactly that requirement. Inputs must differ from "
+                            "existing_examples. Evidence quoted verbatim; concrete expected effects or forbidden tools. "
+                            "JSON encode each array.",
+                    "requirements_to_cover": [r.model_dump() for r in result["requirements"] if r.id in missing],
+                    "existing_examples": [e.model_dump() for e in result["examples"]],
+                }, analysis_mod.AnalysisEnvelope, ctx)
+                if cover is not None:
+                    try:
+                        offered = json.loads(cover.examples_json or "[]")
+                    except json.JSONDecodeError:
+                        offered = []
+                    # Examples only, and only for the requirements asked about.
+                    offered = [x for x in offered if isinstance(x, dict)
+                               and set(x.get("requirement_ids") or []) <= missing and x.get("requirement_ids")]
+                    notes += analysis_mod.merge_model(
+                        result, analysis_mod.AnalysisEnvelope(examples_json=json.dumps(offered)), index, set(catalog))
+                links, link_oracles, uncovered = self.coverage(result, ids, previous)
+            entry["note"] = (f"{len(ids)} new requirement(s); {len(links)} linked to an earlier requirement; "
+                             f"analysis asked: {asked}; uncovered: {sorted(uncovered)}")[:300]
+            entry["outcome"] = "covered" if not uncovered else "uncovered"
+        write_analysis(requirement_ids=ids, requirement_links=links, uncovered=sorted(uncovered))
+        if uncovered:
+            raise GateFailed("Requirement without an executable example")
         for ex in result["examples"]:
             ex.requirement_ids = [ids[r] for r in ex.requirement_ids if r in ids]
+        result["requirement_links"] = links
 
-        frozen_examples = [e.model_dump() for e in result["examples"]]
+        frozen_examples = [e.model_dump() for e in result["examples"]] + link_oracles
         # ---- planning ------------------------------------------------------
         self.status(oid, "discovering", "planning")
         version = spec.bump(previous.version) if previous else "1.0.0"
@@ -200,6 +264,7 @@ class GenericPipeline:
             raise GateFailed("Release already exists")
         with self.ledger.stage("planning", step="mold", version=version, **ctx) as entry:
             mold, plan_notes = await plan(self.router, ctx, order, result, app_tools, version, previous)
+            mold = link_rules(mold, links)
             if previous:
                 mold = await reconcile_examples(mold, previous, result["examples"])
                 plan_notes.append(f"{len(mold.superseded) - len(previous.superseded)} example(s) superseded")
@@ -375,6 +440,10 @@ class GenericPipeline:
         if not report["passed"]:
             if any(c["family"] == "static" and not c["passed"] for c in report["checks"]):
                 raise GateFailed("Examiner checks failed")
+            if all(c["id"] in ("coverage:observable", "coverage:requirements") for c in report["checks"]
+                   if c["applicable"] and not c["passed"]):
+                # No rule edit can create a missing oracle: that is analysis work.
+                raise GateFailed("Requirement without an executable example")
             raise CandidateFailed("Examiner checks failed", {"gate": "behavior_or_coverage"})
         if not mutations["all_killed"]:
             raise CandidateFailed("A planted defect was not detected", {"gate": "fault_detection"})
@@ -382,6 +451,22 @@ class GenericPipeline:
             raise GateFailed("Independent cross-check disagrees with the mold")
 
         return path, issues, report, summary
+
+    @staticmethod
+    def coverage(result, ids, previous):
+        """(links, link oracles, uncovered final ids) for this order's requirements."""
+        final = [r.model_copy(update={"id": ids[r.id]}) for r in result["requirements"]]
+        examples = [{**e.model_dump(), "requirement_ids": [ids.get(i, i) for i in e.requirement_ids]}
+                    for e in result["examples"]]
+        prior, pool = list(final), list(examples)
+        if previous:
+            superseded = {s["example"] for s in previous.superseded}
+            prior = list(previous.requirements) + final
+            pool = [e.model_dump() for e in previous.examples if e.id not in superseded] + examples
+        links, oracles = analysis_mod.link_duplicates(final, prior, pool)
+        own = {e["requirement_ids"][0] for e in examples if analysis_mod.executable(e)}
+        uncovered = {r.id for r in final} - own - {link["requirement"] for link in links}
+        return links, oracles, uncovered
 
     async def health(self, release_dir, digest, order):
         product = loader.load(release_dir, "health")

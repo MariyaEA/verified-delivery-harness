@@ -1,6 +1,7 @@
 """Offline replay of the failed solar build and independent repair-gate regressions."""
 import asyncio
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -84,7 +85,7 @@ class FaultyBuilder(Offline):
         if data["previous_rules"]:
             broken["rules"][0]["amount"] = "reads.m.kwh * 5"
         else:
-            # A direct example invocation passes but the slot is not due.
+            # The audit moves off its due time: the example's instant now runs nothing.
             broken["rules"][1]["trigger"]["daily_at"] = "12:00"
         return json.dumps({"plan_json": json.dumps(broken)}), usage
 
@@ -98,9 +99,10 @@ async def test_new_and_changed_builds_require_reverified_replacement(harness, tm
     h.heartbeat()
     change = await h.build(dict(order, kind="change", order_id="grid-change", request_text=CHANGE,
                                 virtual_now="2026-03-14T07:00:00Z"))
-    assert builder.feedback[0] == {"gate": "behavior_or_coverage"}
-    assert len(builder.feedback) == 2 and builder.feedback[1]["gate"] == "product_tests"
-    assert builder.feedback[1]["example_indexes"]
+    # Both defects are caught by the product's own tests, which run what is due
+    # at each example's instant; the builder learns only example positions.
+    assert len(builder.feedback) == 2 and all(f["gate"] == "product_tests" and f["example_indexes"]
+                                               for f in builder.feedback)
     for oid, release in [(order["order_id"], base), ("grid-change", change)]:
         version = release["version"]
         folder = h.root / "orders" / oid
@@ -153,7 +155,7 @@ class NoRepair(FaultyBuilder):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("builder", "message", "outcome"), [
     (SlowRepair, "Automatic repair timed out", "timeout"),
-    (NoRepair, "Examiner checks failed", "no_valid_replacement"),
+    (NoRepair, "Product tests failed", "no_valid_replacement"),
 ])
 async def test_failed_repair_never_publishes(harness, tmp_path, builder, message, outcome):
     h = solar(tmp_path / outcome, builder())
@@ -165,4 +167,124 @@ async def test_failed_repair_never_publishes(harness, tmp_path, builder, message
     assert h.traffic.deployment.active_release(PRODUCT) is None
     assert not [e for e in h.ledger.entries() if e.get("step") == "release_commit"]
     # The first candidate's failure evidence is preserved.
-    assert (h.root / "orders" / "fern-1" / "verification-1.0.0-first.json").exists()
+    first = json.loads((h.root / "orders" / "fern-1" / "product-tests-1.0.0-first.json").read_text())
+    assert not first["passed"] and first["attempts"][-1]["failures"]
+
+
+CHANGE_CAPTURE = Path(__file__).parents[1] / "fixtures/grid_live_change.json"
+EXPECTED = Path(__file__).parents[1] / "fixtures/grid_expected.json"
+
+
+class ChangeReplay:
+    """Replays the captured real-model analysis and plans of both orders.
+
+    Captured: requirements, decisions, examples and the first plan of each
+    order. Simulated, not captured: the builder's answer to the validator's
+    duplicate-schedule errors, which drops the duplicating rule and keeps its
+    requirement ids on the rule it duplicated."""
+
+    def __init__(self):
+        self.saved = json.loads(CHANGE_CAPTURE.read_text())
+        self.calls = []
+
+    async def generate(self, model, system, data, schema):
+        if schema.__name__ == "AnalysisEnvelope":
+            if "requirements_to_cover" in data:
+                self.calls.append("cover")
+                return json.dumps({"examples_json": "[]"}), {}
+            part = self.saved["change" if "previous_decisions" in data else "base"]["analysis"]
+            self.calls.append("refine")
+            return json.dumps({k + "_json": json.dumps(part[k]) for k in ("requirements", "decisions", "examples")}), {}
+        if schema.__name__ == "PlanEnvelope":
+            plan = json.loads(json.dumps(self.saved["change" if data.get("previous_rules") else "base"]["plan"]))
+            errors = " ".join(data.get("validation_errors") or [])
+            self.calls.append("plan-fix" if errors else "plan")
+            for dup, kept in re.findall(r"rule (\S+): duplicates scheduled work of rule (\S+)", errors):
+                gone = next(r for r in plan["rules"] if r["id"] == dup)
+                plan["rules"].remove(gone)
+                keep = next(r for r in plan["rules"] if r["id"] == kept)
+                keep["requirement_ids"] += [i for i in gone["requirement_ids"] if i not in keep["requirement_ids"]]
+            return json.dumps({"plan_json": json.dumps(plan)}), {}
+        return "not captured", {}
+
+
+@pytest.mark.asyncio
+async def test_captured_failed_change_now_completes(harness, tmp_path):
+    original = spec.Mold.model_validate({
+        **json.loads(CAPTURE.read_text()), **json.loads(CHANGE_CAPTURE.read_text())["change"]["plan"],
+        "examples": []})
+    assert any("duplicates scheduled work" in e for e in spec.validate(original, app_catalog(TOOLS)))
+
+    provider = ChangeReplay()
+    h = solar(tmp_path / "change", provider)
+    world = h.world
+    expected = json.loads(EXPECTED.read_text())
+    order = h.order(client_name="Solstice Cooperative", request_text=ORDER, virtual_now="2026-03-13T07:55:00Z")
+    await h.build(order)
+
+    def settled():
+        return [[t, a["batch"], a["quantum"]] for t, a in world.writes.values() if "quantum" in a]
+
+    async def send(rid, kind, body, now="2026-03-13T08:00:00Z"):
+        await h.deliver(rid, kind, now, body)
+        await h.settle()
+
+    for i, batch in enumerate("AABBC"):
+        await send(str(i), "meter.closed", {"batch": batch})
+    assert settled() == expected["before"]
+    world.verdict = "approved"
+    for rid in ("one", "two"):
+        await send(rid, "review.closed", {"ticket": "T1"})
+    assert settled() == expected["after_approval"]
+
+    h.heartbeat()
+    change = await h.build(dict(order, kind="change", order_id="grid-change", request_text=CHANGE,
+                                virtual_now="2026-03-14T07:00:00Z"))
+    analysis = json.loads((h.root / "orders" / "grid-change" / "analysis.json").read_text())
+    # The restated audit requirement is linked by its quote to the base audit
+    # requirement and its examples, not sent back to planning or invented.
+    links = analysis["requirement_links"]
+    assert [(link["same_as"], bool(link["examples"])) for link in links] == [("REQ-5", True)]
+    assert analysis["uncovered"] == [] and "cover" not in provider.calls
+    assert provider.calls.count("plan-fix") == 1
+    mold = spec.Mold.model_validate_json((h.root / "orders" / "grid-change" / "mold-1.1.0.json").read_text())
+    assert [r.id for r in mold.rules if r.trigger.kind == "schedule"] == ["daily_audit"]
+    proof = json.loads((h.root / "orders" / "grid-change" / "verification-1.1.0.json").read_text())
+    assert proof["product_tests"]["passed"] and not proof["failed_checks"]
+    assert "survived" not in proof["mutation_results"].values()
+    assert proof["mutation_results"]["duplicate_schedule"] == "killed"
+    assert h.traffic.deployment.active_release(PRODUCT) == change and change["version"] == "1.1.0"
+    assert len(world.reports) == 1
+
+    await send("changed", "meter.closed", {"batch": "D"}, "2026-03-14T08:00:00Z")
+    await send("repeat", "clock.tick", {}, "2026-03-14T08:00:00Z")
+    assert settled() == expected["after_change"]
+    assert [a["slot"] for t, a in world.writes.values() if t == "audit_grid"] == expected["audits"]
+
+
+class NoOracle(Offline):
+    """A requirement the analysis leaves without an executable example, even when asked again."""
+    def __init__(self):
+        self.cover_requests = []
+
+    async def generate(self, model, system, data, schema):
+        if "requirements_to_cover" in data:
+            self.cover_requests.append([r["id"] for r in data["requirements_to_cover"]])
+            return json.dumps({"examples_json": "[]"}), {}
+        raw, usage = await super().generate(model, system, data, schema)
+        if "baseline_requirements" in data:
+            examples = json.loads(json.loads(raw)["examples_json"])
+            return json.dumps({"examples_json": json.dumps(examples[1:])}), usage
+        return raw, usage
+
+
+@pytest.mark.asyncio
+async def test_missing_oracle_goes_back_to_analysis_and_stops_before_generation(harness, tmp_path):
+    provider = NoOracle()
+    h = solar(tmp_path / "uncovered", provider)
+    with pytest.raises(GateFailed, match="Requirement without an executable example"):
+        await h.build(h.order(request_text=ORDER, client_name="Solar"))
+    assert len(provider.cover_requests) == 1 and len(provider.cover_requests[0]) == 1
+    steps = [(e["stage"], e.get("step"), e["outcome"]) for e in h.ledger.entries()]
+    assert ("analysis", "coverage", "uncovered") in steps
+    assert not any(stage in ("planning", "implementation", "evaluation") for stage, _, _ in steps)

@@ -77,6 +77,7 @@ MESSAGES = {
     "Independent cross-check disagrees with the mold",
     "Change active but not reported live",
     "Automatic repair timed out",
+    "Requirement without an executable example",
 }
 CODES = {
     "503",
