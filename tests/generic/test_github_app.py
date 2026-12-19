@@ -122,32 +122,42 @@ def test_private_key_must_be_owner_only(tmp_path):
         AppTokens("1", "2", "not a key").app_jwt()
 
 
+NOT_FOUND = '{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}'
+
+
 class FakeGh:
-    """Records gh/git subprocess calls; answers like the GitHub REST API."""
+    """Records gh/git subprocess calls and answers like the real gh: (exit
+    code, stdout), with GitHub's error body on stdout when a request fails."""
 
     def __init__(self):
         self.calls = []
         self.repos = set()
         self.issues = []
+        self.lookup = None  # e.g. (1, error body) to simulate a failing lookup
 
-    async def __call__(self, *args, cwd=None, env=None, check=True):
+    async def __call__(self, *args, cwd=None, env=None):
         self.calls.append((args, env))
         assert env["GH_TOKEN"].startswith(("ghs_", "github_pat_"))
         assert not any(env["GH_TOKEN"] in a for a in args)  # never in argv
         if args[:2] == ("gh", "api") and args[2] == "users/MariyaEA-Factory":
-            return "Organization"
+            return 0, "Organization"
         if args[:2] == ("gh", "api") and args[2].startswith("repos/") and len(args) == 5:
-            return "MariyaEA-Factory/x" if args[2].split("/", 1)[1] in self.repos else ""
+            if self.lookup:
+                return self.lookup
+            full = args[2].removeprefix("repos/")
+            return (0, full) if full in self.repos else (1, NOT_FOUND)
         if args[:4] == ("gh", "api", "-X", "POST") and args[4].endswith("/repos"):
             self.repos.add("MariyaEA-Factory/" + args[6].removeprefix("name="))
-            return "ok"
+            return 0, "ok"
         if args[:3] == ("gh", "api", "--paginate"):
-            return "\n".join(json.dumps({"number": n, "title": t}) for n, t in self.issues)
+            if args[3].split("/issues")[0].removeprefix("repos/") not in self.repos:
+                return 1, NOT_FOUND
+            return 0, "\n".join(json.dumps({"number": n, "title": t}) for n, t in self.issues)
         if args[:4] == ("gh", "api", "-X", "POST") and args[4].endswith("/issues"):
             self.issues.append((len(self.issues) + 1, args[6].removeprefix("title=")))
-            return str(len(self.issues))
+            return 0, str(len(self.issues))
         if args[:2] == ("git", "ls-remote"):
-            return "abc123\trefs/heads/main"
+            return 0, "abc123\trefs/heads/main"
         raise AssertionError(args)
 
 
@@ -155,7 +165,7 @@ class FakeGh:
 async def test_app_forge_creates_org_repo_and_issue_and_verifies_bot(gh, monkeypatch):
     fake, tokens, _ = gh
     calls = FakeGh()
-    monkeypatch.setattr(forge_mod, "run", calls)
+    monkeypatch.setattr(forge_mod, "run_status", calls)
     forge = GitHubForge("MariyaEA-Factory", "private", tokens)
     url = await forge.ensure_repo("lark-product")
     assert url == "https://github.com/MariyaEA-Factory/lark-product.git"
@@ -180,7 +190,7 @@ async def test_app_forge_creates_org_repo_and_issue_and_verifies_bot(gh, monkeyp
 async def test_app_forge_refuses_wrong_identity_or_installation(gh, monkeypatch, problem, message):
     fake, tokens, _ = gh
     calls = FakeGh()
-    monkeypatch.setattr(forge_mod, "run", calls)
+    monkeypatch.setattr(forge_mod, "run_status", calls)
     if problem == "identity":
         monkeypatch.setenv("HARNESS_GIT_NAME", "Verified Delivery Harness")
     elif problem == "owner":
@@ -232,3 +242,19 @@ def test_pat_configuration_still_works(monkeypatch):
     monkeypatch.setenv("HARNESS_GH_TOKEN", "github_pat_test_0000000000")
     forge = forge_mod.forge_from_env(None)
     assert forge.app is None and forge.git_env()["GH_TOKEN"] == "github_pat_test_0000000000"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_lookup_is_never_mistaken_for_missing_or_existing(gh, monkeypatch):
+    """Regression (live check 2026-12-19): gh api prints GitHub's 404 body on
+    stdout, which was read as "the repository exists", so it was never created."""
+    _, tokens, _ = gh
+    calls = FakeGh()
+    monkeypatch.setattr(forge_mod, "run_status", calls)
+    forge = GitHubForge("MariyaEA-Factory", "private", tokens)
+    await forge.ensure_repo("fresh")
+    assert "MariyaEA-Factory/fresh" in calls.repos  # 404 -> created
+    calls.lookup = (1, '{"message":"Resource not accessible by integration","status":"403"}')
+    with pytest.raises(ForgeError, match="HTTP 403"):
+        await forge.ensure_repo("other")
+    assert "MariyaEA-Factory/other" not in calls.repos  # 403 -> refused, not created

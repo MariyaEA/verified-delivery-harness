@@ -61,7 +61,7 @@ async def main(options):
         bot = identity_env()["GIT_AUTHOR_NAME"]
         try:
             url = await forge.ensure_repo(name)
-            report("identity and installation verified, repository created", True, f"{owner}/{name}")
+            report("identity and installation verified, repository ready", True, f"{owner}/{name}")
             issue = await forge.ensure_issue(name, "Publishing check",
                                              "Harmless check by the verified delivery harness. Safe to delete.")
             report("issue created", True, f"#{issue}")

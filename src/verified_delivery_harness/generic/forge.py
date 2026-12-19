@@ -39,16 +39,33 @@ def identity_env():
     return env
 
 
-async def run(*args, cwd=None, env=None, check=True):
+async def run_status(*args, cwd=None, env=None):
+    """(exit code, stdout). ``gh api`` prints GitHub's error body on stdout
+    when a request fails, so callers must decide by the exit code."""
     process = await asyncio.create_subprocess_exec(
         *args, cwd=cwd, env=env or identity_env(),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     out, _err = await process.communicate()
-    if check and process.returncode != 0:
+    return process.returncode, out.decode().strip()
+
+
+def http_status(out):
+    """The HTTP status in a ``gh api`` error body, if any (never the body itself)."""
+    try:
+        return str(json.loads(out).get("status", ""))
+    except (ValueError, AttributeError):
+        return ""
+
+
+async def run(*args, cwd=None, env=None, check=True):
+    code, out = await run_status(*args, cwd=cwd, env=env)
+    if check and code != 0:
         # Never echo stderr: it can contain remote URLs with credentials.
-        raise ForgeError(f"{Path(args[0]).name} {args[1] if len(args) > 1 else ''} failed (exit {process.returncode})")
-    return out.decode().strip()
+        status = http_status(out) if args[0] == "gh" else ""
+        raise ForgeError(f"{Path(args[0]).name} {args[1] if len(args) > 1 else ''} failed (exit {code})"
+                         + (f" HTTP {status}" if status else ""))
+    return out
 
 
 def token_git_env(token_var="HARNESS_GH_TOKEN", token=None):
@@ -186,7 +203,12 @@ class GitHubForge:
         await self.verify()
         env = await self.env()
         repo = f"{self.owner}/{name}"
-        if await run("gh", "api", f"repos/{repo}", "--jq", ".full_name", env=env, check=False) == "":
+        code, out = await run_status("gh", "api", f"repos/{repo}", "--jq", ".full_name", env=env)
+        if code == 0 and out.casefold() != repo.casefold():
+            raise ForgeError("unexpected repository lookup result")
+        if code != 0:
+            if http_status(out) != "404":  # auth, rate limit or network: never mistaken for "missing"
+                raise ForgeError(f"repository lookup failed (exit {code}) HTTP {http_status(out) or 'unknown'}")
             path = f"orgs/{self.owner}/repos" if await self._is_org(env) else "user/repos"
             await run("gh", "api", "-X", "POST", path, "-f", f"name={name}",
                       "-F", f"private={'true' if self.visibility == 'private' else 'false'}",
