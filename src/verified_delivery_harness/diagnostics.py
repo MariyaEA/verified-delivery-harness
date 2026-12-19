@@ -137,6 +137,12 @@ def describe_error(exc, seen=None):
     elif exc.args and isinstance(exc.args[0], str) and exc.args[0] in MESSAGES:
         message = exc.args[0]
     result = {"type": type(exc).__name__, "message": message, "locations": frames}
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int):
+        result["http_status"] = status  # a number only; never the body or URL
+    code = getattr(getattr(exc, "error", None), "code", None)
+    if isinstance(code, int):
+        result["mcp_code"] = code
     if isinstance(exc, BaseExceptionGroup):
         result["children"] = [describe_error(e, seen) for e in exc.exceptions]
     if exc.__cause__ is not None:
@@ -179,3 +185,36 @@ def stage(name, tool=None):
         event["ms"] = round((time.perf_counter() - started) * 1000, 3)
         if (events := _trace.get()) is not None:
             events.append(event)
+
+
+TRANSIENT_STATUS = {408, 425, 429, 500, 502, 503, 504}
+MCP_REQUEST_TIMEOUT = -32001  # the MCP SDK's REQUEST_TIMEOUT: the peer did not answer in time
+
+
+def leaves(exc):
+    """The innermost errors of nested exception groups and causes."""
+    if isinstance(exc, BaseExceptionGroup):
+        return [leaf for e in exc.exceptions for leaf in leaves(e)]
+    if exc.__cause__ is not None and not getattr(exc, "response", None):
+        return leaves(exc.__cause__) or [exc]
+    return [exc]
+
+
+def is_transient(exc):
+    """True only when every innermost error is a connection failure, a
+    timeout (including an MCP request timeout) or a retryable HTTP status. Authentication (401, 403), bad
+    requests and anything unrecognised are permanent."""
+    import httpx
+
+    found = leaves(exc)
+    for leaf in found:
+        status = getattr(getattr(leaf, "response", None), "status_code", None)
+        code = getattr(getattr(leaf, "error", None), "code", None)
+        if isinstance(status, int):
+            if status not in TRANSIENT_STATUS:
+                return False
+        elif code == MCP_REQUEST_TIMEOUT:
+            continue
+        elif not isinstance(leaf, (httpx.TransportError, TimeoutError, ConnectionError)):
+            return False
+    return bool(found)

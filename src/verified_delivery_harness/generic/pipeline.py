@@ -95,8 +95,20 @@ class GenericPipeline:
         self.verify_attempts = verify_attempts
         self.verify_backoff = verify_backoff
 
-    async def _app_tools(self, order):
-        return await WorldClient(order["world"]["mcp_url"], order["world"]["app_token"]).list_tools()
+    async def _app_tools(self, order, attempts=4, backoff=1.0):
+        # Bounded retry for transient connection failures only; 401/403 and
+        # other permanent errors stop at once.
+        from ..diagnostics import is_transient
+
+        client = WorldClient(order["world"]["mcp_url"], order["world"]["app_token"])
+        for n in range(attempts):
+            try:
+                return await client.list_tools()
+            except Exception as exc:
+                if n == attempts - 1 or not is_transient(exc):
+                    raise
+                await asyncio.sleep(backoff * 2 ** n)
+        raise AssertionError("unreachable")
 
     def status(self, order_id, state, stage, note="", release=None):
         self.storage.update_order(order_id, state, stage, note, release)
