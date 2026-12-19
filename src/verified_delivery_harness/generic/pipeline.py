@@ -33,7 +33,7 @@ from ..productkit import spec
 from ..productkit.spec import Mold
 from ..world_client import WorldClient
 from . import analysis as analysis_mod
-from . import loader
+from . import crosscheck, loader
 from .builder import ProductBuilder, secret_values
 from .catalog import app_catalog
 from .discovery import GenericDiscovery
@@ -93,6 +93,7 @@ class GenericPipeline:
     async def process(self, order):
         oid, pid = order["order_id"], order["product_id"]
         ctx = {"order_id": oid, "run_id": order["run_id"], "product_id": pid}
+        self.router.start_order()
         change = order["kind"] == "change"
         previous = self.active_mold(pid) if change else None
         if change and previous is None:
@@ -191,8 +192,22 @@ class GenericPipeline:
             mutations = await run_mutants(examiner, export, mold.model_dump(), catalog, self.examiner_root / oid)
             entry["outcome"] = "passed" if mutations["all_killed"] else "failed"
             entry["note"] = f"{mutations['killed']}/{mutations['applicable']} killed"
+        independent = {"status": "skipped"}
+        if crosscheck.mode() != "off" and self.router.uses_model("evaluation"):
+            # The examiner's model sees evidence and decision ids only, never
+            # the mold's values; details stay in the examiner's private folder.
+            index = analysis_mod.evidence_index(order, discovery)
+            _decisions, data = crosscheck.request(mold, index, change=change)
+            envelope = await self.router.call(
+                "evaluation", "crosscheck", data, crosscheck.CrossCheckEnvelope, ctx | {"version": version}
+            )
+            independent = crosscheck.compare(mold, envelope, index)
+            private = self.examiner_root / oid / f"crosscheck-{version}.json"
+            private.write_text(json.dumps(independent, indent=2))
+            os.chmod(private, 0o600)
         summary = {
             "examiner": f"{sum(c['passed'] for c in report['checks'])}/{len(report['checks'])} checks passed",
+            "independent_crosscheck": crosscheck.summary(independent),
             "money_repeat_checks": report["money_repeat_checks"],
             "mutations": f"{mutations['killed']}/{mutations['applicable']} killed",
             "mutation_results": mutations["results"],
@@ -206,6 +221,8 @@ class GenericPipeline:
             raise GateFailed("Examiner checks failed")
         if not mutations["all_killed"]:
             raise GateFailed("A planted defect was not detected")
+        if crosscheck.mode() == "gate" and independent.get("disagree"):
+            raise GateFailed("Independent cross-check disagrees with the mold")
 
         # ---- publication ---------------------------------------------------
         self.status(oid, "deploying", "publication")

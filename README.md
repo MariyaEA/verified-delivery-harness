@@ -10,9 +10,10 @@ Start with [DESIGN.md](DESIGN.md). Results are in [RESULTS.md](RESULTS.md), clai
 
 ```sh
 uv sync --locked
-uv run pytest -q                      # 576 tests, about 75 s
+uv run pytest -q                      # about 75 s
 uv run ruff check src tests scripts
-uv run python scripts/rehearse_generic.py --out /tmp/rehearsal   # about 35 s
+uv run python scripts/rehearse_generic.py --out /tmp/rehearsal   # about 35 s, mock Gemini
+uv run python scripts/rehearse_generic.py --model-provider openrouter --out /tmp/rehearsal-or
 ```
 
 `tests/generic/` exercises the generic path end to end in process. `scripts/rehearse_generic.py` runs the real relay process against mock external services over real HTTP (see [RESULTS.md](RESULTS.md) for exactly what is real and what is mocked). Neither contacts the live World, the live Relay, GitHub or a model provider.
@@ -22,7 +23,11 @@ uv run python scripts/rehearse_generic.py --out /tmp/rehearsal   # about 35 s
 Copy `.env.example` to an ignored `.env`. Keys:
 
 - Relay: `SIMHOURS_REGISTRATION_SECRET`, `SIMHOURS_RELAY_URL`, `SIMHOURS_RELAY_KEY`.
-- Model: `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`. `order.model_gateway` is never read. Without a key every stage uses its deterministic path.
+- Models (`order.model_gateway` is never read; without any key every stage uses its deterministic path):
+  - Gemini: `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`.
+  - OpenRouter: `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `OPENROUTER_MODEL` (builder; tried after Gemini when both are set), `OPENROUTER_EXAMINER_MODEL` (independent cross-check on a different model), `OPENROUTER_RUNTIME_MODEL` (product extraction, only if set), `OPENROUTER_MODEL_OPTIONS`.
+  - Budgets: `HARNESS_MODEL_MAX_USD` (default 1.0, over provider-reported spend in this attempt's ledger), per-order `HARNESS_MODEL_MAX_CALLS` / `HARNESS_MODEL_MAX_TOKENS`, `HARNESS_RUNTIME_MAX_CALLS`.
+  - Check providers before a run: `uv run python scripts/smoke_providers.py --gemini --openrouter --github` (free checks only); add `--spend` to send one tiny paid request per OpenRouter model (refused above `HARNESS_SMOKE_MAX_USD`, default $0.02).
 - Repositories: `HARNESS_FORGE=github` with `HARNESS_GH_OWNER` and `HARNESS_GH_TOKEN` (the harness's own account or bot token, used only as `GH_TOKEN` for `gh`/`git` subprocesses). Commits are authored as `HARNESS_GIT_NAME <HARNESS_GIT_EMAIL>`. `HARNESS_FORGE=local` publishes to bare repositories under `HARNESS_LOCAL_FORGE` (rehearsals).
 - Profile: `HARNESS_PROFILE=generic`, `HARNESS_ATTEMPT=<new name>`. State lives in `data/attempts/<name>/` (private: contains World credentials and customer data).
 

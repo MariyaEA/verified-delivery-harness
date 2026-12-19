@@ -70,9 +70,24 @@ While a change for a product is pending, deliveries whose event time is at or af
 
 ## Stage routing and the ledger
 
-`generic/models.py` routes analysis and planning to Gemini (`GEMINI_MODEL`, fallback `GEMINI_FALLBACK_MODEL`) when a key is configured, and implementation and evaluation to deterministic harness code. `HARNESS_STAGE_ROUTES` overrides. Each order has a call and token budget, a per-call timeout and a minimum interval; 429 and 5xx back off once and then use the fallback model; timeouts, invalid output and budget exhaustion fall back to the deterministic path. `model_gateway` is never read.
+`generic/models.py` routes each stage through a chain of `provider:model` entries, tried in order, or to deterministic harness code:
 
-`generic/ledger.py` appends one JSON line per stage step: order, run, product, stage, step, provider, model, harness identity (git SHA, `+dirty` when uncommitted), start and end times, duration, input and output tokens, cost, cost source, outcome, commit SHA, version. Token counts come only from provider usage metadata; cost only from a configured price table. Otherwise they are `null` and `cost_source` is `unavailable`.
+| Stage | Default route |
+| --- | --- |
+| analysis, planning (builder) | `gemini:$GEMINI_MODEL` (then `GEMINI_FALLBACK_MODEL`), then `openrouter:$OPENROUTER_MODEL`, for whichever keys are set |
+| implementation | harness |
+| evaluation (examiner) | harness; plus an advisory cross-check on `openrouter:$OPENROUTER_EXAMINER_MODEL` when set |
+| product runtime extraction | Gemini if its key is set, else `OPENROUTER_RUNTIME_MODEL` only if set explicitly |
+
+`HARNESS_STAGE_ROUTES` (JSON) overrides any stage, for example to make OpenRouter primary and Gemini the fallback.
+
+**Providers.** Gemini uses google-genai with a response schema. OpenRouter uses the chat completions API with strict `json_schema` structured output (every object closed, every property required). It sets `provider.require_parameters` so requests are routed only to endpoints that support structured output, and `usage.include` so token counts and cost are returned. Per-model `max_tokens`, provider order and reasoning settings come from `OPENROUTER_MODEL_OPTIONS`. Truncated output (`finish_reason: length`) and errors returned inside an HTTP 200 body are treated as failures, never as partial answers.
+
+**Retries and budgets.** 408, 429 and 5xx back off once, then the next chain entry is tried. 402 (credits exhausted) disables that provider for the process. Timeouts and invalid output move to the next entry, and finally to the deterministic path. Calls and tokens are budgeted per order. A dollar cap (`HARNESS_MODEL_MAX_USD`, default $1) applies to all provider-reported cost in the attempt's ledger, including runtime extraction, and is re-read from the ledger, so a restart does not reset it. Runtime extraction also has a per-process call cap. `model_gateway` is never read.
+
+**Independent cross-check.** The examiner's model (ideally another vendor than the builder's) receives only the evidence (order text, policy pages, interview replies) and the numeric decisions' ids, topics and kinds, never the mold's values, rules or the builder's prompts. Each value it returns must cite a verbatim quote from that evidence, or it is ignored. Grounded values are compared with the mold. The result is recorded in the examiner's private folder and summarized (counts only) in the verification record. It is advisory by default; `HARNESS_EXAMINER_CROSSCHECK=gate` makes a grounded disagreement block the release. The examiner's behavioral checks and mutation tests never depend on a model.
+
+**Ledger.** `generic/ledger.py` appends one JSON line per stage step: order, run, product, stage, step, provider, model, harness identity (git SHA, `+dirty` when `src/` is uncommitted), start and end times, duration, input and output tokens, cost, cost source, outcome, commit SHA and version. Cost is `provider_reported` (OpenRouter), `configured_price_table` (`HARNESS_MODEL_PRICES`), or `null` with `unavailable`. Nothing is estimated.
 
 ## Known limits
 

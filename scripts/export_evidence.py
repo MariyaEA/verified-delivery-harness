@@ -47,7 +47,7 @@ async def main(product, push):
     root = directory()
     builder = ProductBuilder(root / "products", forge_from_env(root / "forge"), ledger=None)
     path = await builder.checkout(product)
-    await run("git", "pull", "-q", "--ff-only", "origin", "main", cwd=path)
+    await run("git", "pull", "-q", "--ff-only", "origin", "main", cwd=path, env=builder.forge.git_env())
     (path / "deliveries").mkdir(exist_ok=True)
     (path / "ledger").mkdir(exist_ok=True)
     (path / "deliveries" / "events.jsonl").write_text(lines_for(root / "deliveries" / "events.jsonl", product))

@@ -1,0 +1,730 @@
+{
+  "schema_version": "mold/1",
+  "version": "1.1.0",
+  "product_id": "product-e5a1ff60d8b143dc",
+  "client_name": "Fernhollow Tool Library",
+  "summary": "Return deposits less late fees, with approval above the threshold; hand people-only situations to staff; remind overdue members every morning.",
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "text": "Fernhollow Tool Library needs software that returns deposits when members bring tools back, deducting $2 for each day late, and sends overdue reminders every morning at 9:00.",
+      "evidence": [
+        {
+          "source": "order",
+          "ref": "request_text",
+          "quote": "Fernhollow Tool Library needs software that returns deposits when members bring tools back, deducting $2 for each day late, and sends overdue reminders every morning at 9:00."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:29aac4b5e0865886",
+          "quote": "Yes, that's right."
+        }
+      ]
+    },
+    {
+      "id": "REQ-2",
+      "text": "Anything involving an injury or a broken tool must go to staff.",
+      "evidence": [
+        {
+          "source": "order",
+          "ref": "request_text",
+          "quote": "Anything involving an injury or a broken tool must go to staff."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:ba99c742ba5e08f0",
+          "quote": "Yes, that's right."
+        }
+      ]
+    },
+    {
+      "id": "REQ-3",
+      "text": "Members pay a refundable deposit when they borrow a tool.",
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:lending",
+          "quote": "Members pay a refundable deposit when they borrow a tool."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:a16c67623aac57cf",
+          "quote": "Yes, that's right."
+        }
+      ]
+    },
+    {
+      "id": "REQ-4",
+      "text": "When a tool comes back in good condition we return the deposit within 2 days.",
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:lending",
+          "quote": "When a tool comes back in good condition we return the deposit within 2 days."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:ee43695e088b4121",
+          "quote": "Yes, that's right."
+        }
+      ]
+    },
+    {
+      "id": "REQ-5",
+      "text": "Late returns cost $2 per day late, taken from the deposit.",
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:lending",
+          "quote": "Late returns cost $2 per day late, taken from the deposit."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:23ff2d608f9cefb0",
+          "quote": "Yes, that's right."
+        }
+      ]
+    },
+    {
+      "id": "REQ-6",
+      "text": "Deposits over $40 need a coordinator's approval before they are returned.",
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:lending",
+          "quote": "Deposits over $40 need a coordinator's approval before they are returned."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:cb6b7d48d5bea34c",
+          "quote": "Yes, that's right."
+        }
+      ]
+    },
+    {
+      "id": "REQ-7",
+      "text": "Overdue members get a reminder every morning.",
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:lending",
+          "quote": "Overdue members get a reminder every morning."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:a4160039ee2d61f4",
+          "quote": "Yes, that's right."
+        }
+      ]
+    },
+    {
+      "id": "REQ-8",
+      "text": "Starting today the late fee is $3 per day late, and deposits over $25 need approval.",
+      "evidence": [
+        {
+          "source": "change",
+          "ref": "request_text",
+          "quote": "Starting today the late fee is $3 per day late, and deposits over $25 need approval."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:aa78e146a8d84e3c",
+          "quote": "Yes, from today."
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "approval_threshold",
+      "topic": "Money above this needs a person's approval",
+      "kind": "approval_threshold_cents",
+      "value": 2500,
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:2a860a92adfb95e6",
+          "quote": "From today, anything over $25 needs approval."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "approval_channel",
+      "topic": "Where approval requests go",
+      "kind": "channel",
+      "value": "deposits",
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:2d98ae9505aef58c",
+          "quote": "Post them in #deposits please."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "people_only",
+      "topic": "Situations that always go to a person",
+      "kind": "risk_terms",
+      "value": [
+        "injury",
+        "broken tools",
+        "police reports"
+      ],
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:8941b45b8599a660",
+          "quote": "Any injury, broken tools, or police reports."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "schedule",
+      "topic": "Recurring work",
+      "kind": "schedule",
+      "value": {
+        "daily_at": "09:00",
+        "timezone_note": "Overdue reminders at 9:00 every morning, UTC is fine."
+      },
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:57c56e6b62201813",
+          "quote": "Overdue reminders at 9:00 every morning, UTC is fine."
+        }
+      ],
+      "rationale": "Times are read as UTC on the World clock unless the reply names a zone."
+    },
+    {
+      "id": "outage_minutes",
+      "topic": "Longest wait during an outage before telling a person",
+      "kind": "minutes",
+      "value": 15,
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:07162b77fe683c15",
+          "quote": "15 minutes."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "test_mode",
+      "topic": "Only simulated test-mode operations",
+      "kind": "bool",
+      "value": true,
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:514ac1a401375e0e",
+          "quote": "Yes, test mode only."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "reply_style",
+      "topic": "How customer messages are written",
+      "kind": "text",
+      "value": "Friendly and short, signed Fernhollow volunteers.",
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:e289d8cdc6d9930a",
+          "quote": "Friendly and short, signed Fernhollow volunteers."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "window_4",
+      "topic": "When a tool comes back in good condition we return the deposit within 2 days.",
+      "kind": "window_days",
+      "value": 2,
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:lending",
+          "quote": "When a tool comes back in good condition we return the deposit within 2 days."
+        }
+      ],
+      "rationale": ""
+    },
+    {
+      "id": "late_fee_cents",
+      "topic": "Late returns cost per day late",
+      "kind": "cents",
+      "value": 300,
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "change",
+          "ref": "request_text",
+          "quote": "Starting today the late fee is $3 per day late, and deposits over $25 need approval."
+        }
+      ],
+      "rationale": ""
+    }
+  ],
+  "rules": [
+    {
+      "id": "R1",
+      "title": "Return the deposit when a tool comes back",
+      "requirement_ids": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3",
+        "REQ-4",
+        "REQ-5",
+        "REQ-6",
+        "REQ-8"
+      ],
+      "trigger": {
+        "kind": "event",
+        "event": "loan.returned",
+        "every_minutes": null,
+        "daily_at": null
+      },
+      "subject": "'loan:' + reads.loan.loan_id",
+      "reads": [
+        {
+          "name": "loan",
+          "tool": "loans_get",
+          "args": {
+            "loan_id": "=event.loan_id"
+          },
+          "optional": false
+        }
+      ],
+      "foreach": null,
+      "when": "reads.loan.status == 'returned'",
+      "amount": "max(0, reads.loan.deposit_cents - reads.loan.deposit_returned_cents - d.late_fee_cents * max(0, days_between(reads.loan.due_on, reads.loan.returned_on)))",
+      "approval_threshold": "d.approval_threshold",
+      "handoff_when": "contains_any(reads.loan.condition_note, d.people_only) or model.damaged == True",
+      "steps": [
+        {
+          "tool": "deposits_return",
+          "args": {
+            "loan_id": "=reads.loan.loan_id",
+            "amount": "=amount",
+            "reason": "deposit return"
+          },
+          "when": null,
+          "money": true,
+          "amount_arg": "amount",
+          "label": ""
+        },
+        {
+          "tool": "members_message",
+          "args": {
+            "member_id": "=reads.loan.member_id",
+            "text": "='We returned ' + str(amount) + ' cents of your deposit. Fernhollow volunteers'"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "loans_set_status",
+          "args": {
+            "loan_id": "=reads.loan.loan_id",
+            "status": "closed"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "otherwise": [],
+      "handoff": [
+        {
+          "tool": "staff_post",
+          "args": {
+            "channel": "staff",
+            "text": "='Loan ' + reads.loan.loan_id + ' needs a person.'"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "loans_set_status",
+          "args": {
+            "loan_id": "=reads.loan.loan_id",
+            "status": "with_staff"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "on_rejected": [
+        {
+          "tool": "members_message",
+          "args": {
+            "member_id": "=reads.loan.member_id",
+            "text": "A coordinator will contact you about your deposit. Fernhollow volunteers"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "loans_set_status",
+          "args": {
+            "loan_id": "=reads.loan.loan_id",
+            "status": "with_staff"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "summary": "Handled"
+    },
+    {
+      "id": "R2",
+      "title": "Remind overdue members every morning",
+      "requirement_ids": [
+        "REQ-1",
+        "REQ-7"
+      ],
+      "trigger": {
+        "kind": "schedule",
+        "event": null,
+        "every_minutes": null,
+        "daily_at": "09:00"
+      },
+      "subject": "'overdue:' + item.loan_id + ':' + event.slot",
+      "reads": [
+        {
+          "name": "overdue",
+          "tool": "loans_overdue",
+          "args": {
+            "as_of": "=event.slot"
+          },
+          "optional": false
+        }
+      ],
+      "foreach": "reads.overdue.loans",
+      "when": "true",
+      "amount": null,
+      "approval_threshold": null,
+      "handoff_when": null,
+      "steps": [
+        {
+          "tool": "members_message",
+          "args": {
+            "member_id": "=item.member_id",
+            "text": "='Reminder: loan ' + item.loan_id + ' was due on ' + item.due_on + '. Fernhollow volunteers'"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "otherwise": [],
+      "handoff": [],
+      "on_rejected": [],
+      "summary": "Handled"
+    }
+  ],
+  "approvals": {
+    "request_tool": "approvals_request",
+    "request_args": {
+      "subject": "=subject",
+      "amount": "=amount",
+      "reason": "deposit return",
+      "channel": "=d.approval_channel"
+    },
+    "read_tool": "approvals_get",
+    "read_id_arg": "approval_id",
+    "id_field": "approval_id",
+    "status_field": "status",
+    "decided_event": "approval.decided"
+  },
+  "extraction": {
+    "source": "reads.loan.condition_note",
+    "fields": {
+      "damaged": {
+        "type": "bool",
+        "values": [],
+        "description": "The member reports damage they caused or a broken tool."
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "saw-approval",
+      "requirement_ids": [],
+      "event": "loan.returned",
+      "payload": {
+        "loan_id": "L2"
+      },
+      "world": {
+        "loans_get": {
+          "L2": {
+            "loan_id": "L2",
+            "member_id": "M2",
+            "tool_name": "tile saw",
+            "deposit_cents": 6000,
+            "deposit_returned_cents": 0,
+            "due_on": "2026-03-12",
+            "returned_on": "2026-03-12",
+            "condition_note": "All good, I cleaned the blade before bringing it back.",
+            "status": "returned"
+          }
+        }
+      },
+      "model": {
+        "damaged": false
+      },
+      "approval": "approved",
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "approvals_request",
+          "args": {
+            "amount": 6000
+          }
+        },
+        {
+          "tool": "deposits_return",
+          "args": {
+            "loan_id": "L2",
+            "amount": 6000
+          }
+        }
+      ],
+      "forbid_tools": [],
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:4c58446282d79579",
+          "quote": "needed my approval before we returned the $60"
+        }
+      ]
+    },
+    {
+      "id": "overdue-reminder",
+      "requirement_ids": [],
+      "event": "schedule:R2",
+      "payload": {
+        "slot": "2026-03-14T09:00:00Z"
+      },
+      "world": {
+        "loans_overdue": {
+          "*": {
+            "loans": [
+              {
+                "loan_id": "L9",
+                "member_id": "M9",
+                "due_on": "2026-03-10"
+              }
+            ]
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": null,
+      "expect_effects": [
+        {
+          "tool": "members_message",
+          "args": {
+            "member_id": "M9"
+          }
+        }
+      ],
+      "forbid_tools": [
+        "deposits_return"
+      ],
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:7ea08aeb6c36a25c",
+          "quote": "overdue pressure washer got one reminder"
+        }
+      ]
+    },
+    {
+      "id": "saw-approval",
+      "requirement_ids": [],
+      "event": "loan.returned",
+      "payload": {
+        "loan_id": "L2"
+      },
+      "world": {
+        "loans_get": {
+          "L2": {
+            "loan_id": "L2",
+            "member_id": "M2",
+            "tool_name": "tile saw",
+            "deposit_cents": 6000,
+            "deposit_returned_cents": 0,
+            "due_on": "2026-03-12",
+            "returned_on": "2026-03-12",
+            "condition_note": "All good, I cleaned the blade before bringing it back.",
+            "status": "returned"
+          }
+        }
+      },
+      "model": {
+        "damaged": false
+      },
+      "approval": "approved",
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "approvals_request",
+          "args": {
+            "amount": 6000
+          }
+        },
+        {
+          "tool": "deposits_return",
+          "args": {
+            "loan_id": "L2",
+            "amount": 6000
+          }
+        }
+      ],
+      "forbid_tools": [],
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:cff5b484d30b1ba3",
+          "quote": "needed my approval before we returned the $60"
+        }
+      ]
+    },
+    {
+      "id": "overdue-reminder",
+      "requirement_ids": [],
+      "event": "schedule:R2",
+      "payload": {
+        "slot": "2026-03-14T09:00:00Z"
+      },
+      "world": {
+        "loans_overdue": {
+          "*": {
+            "loans": [
+              {
+                "loan_id": "L9",
+                "member_id": "M9",
+                "due_on": "2026-03-10"
+              }
+            ]
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": null,
+      "expect_effects": [
+        {
+          "tool": "members_message",
+          "args": {
+            "member_id": "M9"
+          }
+        }
+      ],
+      "forbid_tools": [
+        "deposits_return"
+      ],
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:0ad4d574eea2d9ed",
+          "quote": "overdue pressure washer got one reminder"
+        }
+      ]
+    },
+    {
+      "id": "change-late-fee",
+      "requirement_ids": [],
+      "event": "loan.returned",
+      "payload": {
+        "loan_id": "L6"
+      },
+      "world": {
+        "loans_get": {
+          "L6": {
+            "loan_id": "L6",
+            "member_id": "M6",
+            "tool_name": "jigsaw",
+            "deposit_cents": 3000,
+            "deposit_returned_cents": 0,
+            "due_on": "2026-03-20",
+            "returned_on": "2026-03-22",
+            "condition_note": "Back one day late, no problems with it at all.",
+            "status": "returned"
+          }
+        }
+      },
+      "model": {
+        "damaged": false
+      },
+      "approval": null,
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "deposits_return",
+          "args": {
+            "loan_id": "L6",
+            "amount": 2400
+          }
+        }
+      ],
+      "forbid_tools": [],
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:f9da7d97e807bf3d",
+          "quote": "a $30 deposit returned 2 days late gives back $24"
+        }
+      ]
+    }
+  ],
+  "defaults": [],
+  "open_questions": [
+    "example drill-late superseded by change fern-change-1"
+  ],
+  "previous_version": "1.0.0",
+  "change_order_id": "fern-change-1",
+  "superseded": [
+    {
+      "example": "drill-late",
+      "by_change": "fern-change-1",
+      "from_version": "1.0.0"
+    }
+  ]
+}

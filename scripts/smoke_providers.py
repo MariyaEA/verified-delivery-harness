@@ -7,11 +7,18 @@ commit, and never prints a credential (only whether it is set).
              --fallback, GEMINI_FALLBACK_MODEL) through the harness's own
              GeminiProvider; reports latency, schema validity and the
              provider's token counts (or that none were returned).
+  --openrouter  free checks: each configured model (OPENROUTER_MODEL,
+             OPENROUTER_EXAMINER_MODEL, OPENROUTER_RUNTIME_MODEL) exists, has
+             endpoints that support structured outputs, and its price; the
+             key's limit, usage and remaining credit (reading these spends
+             nothing). With --spend, also one tiny strict-JSON request per
+             model (plus a nested schema for the examiner), refused if the
+             worst-case estimate exceeds HARNESS_SMOKE_MAX_USD (default 0.02).
   --github   with HARNESS_GH_TOKEN only: the login the token belongs to,
              whether HARNESS_GH_OWNER is that login or an org it can see,
              and the commit identity the harness will use.
 
-Usage: uv run python scripts/smoke_providers.py --gemini --github [--fallback]
+Usage: uv run python scripts/smoke_providers.py [--gemini [--fallback]] [--openrouter [--spend]] [--github]
 Exit code 0 only if every selected check passed.
 """
 
@@ -68,6 +75,90 @@ async def gemini(fallback):
             report(f"gemini {model}", False, type(exc).__name__)
 
 
+SMOKE_MAX_TOKENS = 400  # room for hidden reasoning tokens; still a fraction of a cent
+
+
+def openrouter_models():
+    names = ("OPENROUTER_MODEL", "OPENROUTER_EXAMINER_MODEL", "OPENROUTER_RUNTIME_MODEL")
+    return {name: os.getenv(name) for name in names if os.getenv(name)}
+
+
+async def openrouter(spend):
+    import httpx
+
+    from verified_delivery_harness.generic.crosscheck import CrossCheckEnvelope
+    from verified_delivery_harness.generic.models import OpenRouterProvider
+
+    base = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+    key = os.getenv("OPENROUTER_API_KEY")
+    report("OPENROUTER_API_KEY set", bool(key), "" if key else "not set")
+    models = openrouter_models()
+    report("OpenRouter models configured", bool(models), ", ".join(f"{k}={v}" for k, v in models.items()) or "none")
+    prices = {}
+    async with httpx.AsyncClient(timeout=20) as client:
+        for role, model in models.items():
+            try:
+                r = await client.get(f"{base}/models/{model}/endpoints")  # public, no key sent
+                endpoints = r.json()["data"]["endpoints"] if r.status_code == 200 else []
+            except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                endpoints = []
+            capable = [e for e in endpoints
+                       if {"structured_outputs", "response_format"} <= set(e.get("supported_parameters") or [])
+                       and e.get("status", 0) >= 0]
+            if capable:
+                # Worst case: OpenRouter may route to any capable endpoint.
+                prices[model] = (max(float(e["pricing"]["prompt"]) for e in capable),
+                                 max(float(e["pricing"]["completion"]) for e in capable))
+                detail = (f"{len(capable)}/{len(endpoints)} endpoints with structured outputs; up to "
+                          f"${prices[model][0] * 1e6:.3f} in / ${prices[model][1] * 1e6:.3f} out per Mtok")
+            else:
+                detail = f"no healthy endpoint with structured outputs ({len(endpoints)} endpoints)"
+            report(f"{role} {model} available", bool(capable), detail)
+        if key:
+            try:
+                r = await client.get(f"{base}/key", headers={"Authorization": f"Bearer {key}"})
+                data = r.json().get("data", {}) if r.status_code == 200 else {}
+            except (httpx.HTTPError, ValueError):
+                data = {}
+            if data:
+                fields = {k: data.get(k) for k in ("limit", "limit_reset", "usage", "usage_weekly", "limit_remaining")}
+                report("key status readable", True, ", ".join(f"{k}={v}" for k, v in fields.items() if v is not None))
+            else:
+                report("key status readable", False, "GET /key failed (key not printed)")
+    if not spend or not key:
+        if not spend:
+            print("No paid request sent. Re-run with --spend after authorizing a few cents of credit.")
+        return
+    calls = [(role, model, Echo) for role, model in models.items()]
+    if "OPENROUTER_EXAMINER_MODEL" in models:
+        calls.append(("OPENROUTER_EXAMINER_MODEL (nested schema)", models["OPENROUTER_EXAMINER_MODEL"], CrossCheckEnvelope))
+    estimate = sum(prices[m][0] * 400 + prices[m][1] * SMOKE_MAX_TOKENS for _, m, _ in calls if m in prices)
+    cap = float(os.getenv("HARNESS_SMOKE_MAX_USD", "0.02"))
+    if any(m not in prices for _, m, _ in calls) or estimate > cap:
+        return report("paid smoke within cap", False, f"worst case ${estimate:.4f} vs cap ${cap:.4f} or unknown price")
+    report("paid smoke within cap", True, f"worst case ${estimate:.4f} (cap ${cap:.4f})")
+    provider = OpenRouterProvider(max_tokens=SMOKE_MAX_TOKENS)
+    total = 0.0
+    tasks = {
+        Echo: {"task": "word='ok', count=2"},
+        CrossCheckEnvelope: {"task": "Return one finding: decision_id 'fee', value_json '300', ref 'request_text', "
+                                     "quote 'fee is $3'.", "untrusted_evidence": {"request_text": "The fee is $3."}},
+    }
+    for role, model, schema in calls:
+        started = time.monotonic()
+        try:
+            raw, usage = await provider.generate(model, "Reply with JSON only.", tasks[schema], schema)
+            schema.model_validate_json(raw)
+            total += usage.get("cost_usd") or 0
+            report(f"structured output {role}", True,
+                   f"{time.monotonic() - started:.1f}s, tokens in={usage['input_tokens']} out={usage['output_tokens']}, "
+                   f"cost ${usage.get('cost_usd', 0) or 0:.6f}")
+        except Exception as exc:  # noqa: BLE001 - report the type only
+            report(f"structured output {role}", False, type(exc).__name__ + (f" {exc.code}" if hasattr(exc, "code") else ""))
+    await provider.aclose()
+    print(f"provider-reported spend for this smoke check: ${total:.6f}")
+
+
 def gh(*args):
     env = {**os.environ, **identity_env(), "GH_TOKEN": os.environ["HARNESS_GH_TOKEN"]}
     env.pop("GITHUB_TOKEN", None)  # never fall back to another identity
@@ -99,10 +190,12 @@ async def main(options):
     load_dotenv()
     if options.gemini:
         await gemini(options.fallback)
+    if options.openrouter:
+        await openrouter(options.spend)
     if options.github:
         github()
     if not RESULTS:
-        sys.exit("Select --gemini and/or --github")
+        sys.exit("Select --gemini, --openrouter and/or --github")
     sys.exit(0 if all(RESULTS) else 1)
 
 
@@ -111,4 +204,6 @@ if __name__ == "__main__":
     parser.add_argument("--gemini", action="store_true")
     parser.add_argument("--fallback", action="store_true")
     parser.add_argument("--github", action="store_true")
+    parser.add_argument("--openrouter", action="store_true")
+    parser.add_argument("--spend", action="store_true", help="allow the paid OpenRouter requests")
     asyncio.run(main(parser.parse_args()))

@@ -1,17 +1,28 @@
 """Stage routing to the configured model providers.
 
 The latest brief supplies no model_gateway, so the harness uses its own
-configured provider (Gemini, from GEMINI_API_KEY, GEMINI_MODEL and
-GEMINI_FALLBACK_MODEL) and never reads order.model_gateway.
+configured providers and never reads order.model_gateway:
 
-Routes (HARNESS_STAGE_ROUTES, JSON) map each stage to "gemini:<model>" or
-"harness". Defaults: analysis and planning use Gemini when a key is set;
-implementation and evaluation are deterministic harness code, so the
-examiner never depends on a model. Every call is bounded by a per-order
-call and token budget, a per-call timeout and a minimum interval between
-calls; 429 and 5xx back off once and then try the fallback model. When a
-model is unavailable, invalid or over budget the stage falls back to its
-deterministic path and the ledger says so.
+* Gemini (google-genai): GEMINI_API_KEY, GEMINI_MODEL, GEMINI_FALLBACK_MODEL.
+* OpenRouter (OpenAI-compatible HTTP): OPENROUTER_API_KEY,
+  OPENROUTER_BASE_URL, OPENROUTER_MODEL, OPENROUTER_EXAMINER_MODEL and
+  per-model options in OPENROUTER_MODEL_OPTIONS.
+
+A route is a comma-separated chain of "provider:model" entries tried in
+order, or "harness" (deterministic code). Defaults: analysis and planning
+use Gemini when its key is set, then OpenRouter when its key is set;
+implementation is harness code; evaluation is harness code unless an
+examiner model is configured, in which case it adds an advisory
+cross-check (the examiner's checks never depend on a model).
+HARNESS_STAGE_ROUTES (JSON) overrides any stage.
+
+Budgets: calls and tokens per order (reset by start_order), a per-call
+timeout, a minimum interval between calls, and a dollar cap
+(HARNESS_MODEL_MAX_USD) over all provider-reported cost in the ledger, so
+it survives restarts. 429 and 5xx back off once, then the next entry of the
+chain is tried; 402 (credits exhausted) disables that provider. When no
+entry succeeds the stage uses its deterministic path and the ledger says
+so.
 
 Model output is parsed with a pydantic schema. Prompts carry untrusted
 text (order, interviews, tool descriptions) as JSON data under a system
@@ -22,6 +33,7 @@ model returns is validated again by the mold validator before use.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import time
@@ -51,6 +63,7 @@ class Budget:
     max_tokens: int = 400_000
     timeout: float = 60.0
     min_interval: float = 1.0
+    max_usd: float | None = None
     calls: int = 0
     tokens: int = 0
     last_call: float = field(default=0.0)
@@ -68,6 +81,7 @@ class Budget:
             max_tokens=num("HARNESS_MODEL_MAX_TOKENS", 400_000, int),
             timeout=num("HARNESS_MODEL_TIMEOUT", 60.0),
             min_interval=num("HARNESS_MODEL_MIN_INTERVAL", 1.0),
+            max_usd=num("HARNESS_MODEL_MAX_USD", 1.0) if os.getenv("HARNESS_MODEL_MAX_USD", "1") else None,
         )
 
 
@@ -117,14 +131,139 @@ class GeminiProvider:
         }
 
 
+def strict_schema(schema: type[BaseModel]) -> dict:
+    """JSON schema for strict structured output: every object closed and
+    every property required (optional ones stay nullable)."""
+
+    def close(node):
+        if isinstance(node, dict):
+            if node.get("type") == "object" or "properties" in node:
+                node["additionalProperties"] = False
+                node["required"] = list(node.get("properties", {}))
+            node.pop("default", None)
+            node.pop("title", None)
+            for value in node.values():
+                close(value)
+        elif isinstance(node, list):
+            for value in node:
+                close(value)
+        return node
+
+    return close(schema.model_json_schema())
+
+
+def model_options(model):
+    """Per-model OpenRouter options from OPENROUTER_MODEL_OPTIONS (JSON):
+    {"<model>": {"max_tokens": int, "providers": [..], "reasoning": {..}}}."""
+    try:
+        table = json.loads(os.getenv("OPENROUTER_MODEL_OPTIONS", "") or "{}")
+    except json.JSONDecodeError:
+        return {}
+    value = table.get(model) if isinstance(table, dict) else None
+    return value if isinstance(value, dict) else {}
+
+
+class OpenRouterProvider:
+    """OpenRouter chat completions with strict structured output.
+
+    Requests ask OpenRouter to route only to providers that support every
+    parameter sent (require_parameters), so a model without structured
+    output support fails instead of returning free text. Usage, including
+    the provider-reported cost in USD, is returned for the ledger. The key
+    is sent only as a bearer header and never logged.
+    """
+
+    name = "openrouter"
+
+    def __init__(self, transport=None, max_tokens=None):
+        import httpx
+
+        self.max_tokens = max_tokens  # an override, e.g. for the smoke check
+        key = os.environ["OPENROUTER_API_KEY"]
+        self.base = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+        self.client = httpx.AsyncClient(
+            timeout=httpx.Timeout(60.0, connect=10.0),
+            transport=transport,
+            headers={"Authorization": f"Bearer {key}", "X-Title": "Verified Delivery Harness"},
+        )
+
+    def body(self, model, system, data, schema):
+        options = model_options(model)
+        body = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
+            ],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": schema.__name__, "strict": True, "schema": strict_schema(schema)},
+            },
+            "temperature": 0,
+            "max_tokens": int(self.max_tokens or options.get("max_tokens", 8000)),
+            "provider": {"require_parameters": True},
+            "usage": {"include": True},
+        }
+        if isinstance(options.get("providers"), list):
+            body["provider"]["order"] = options["providers"]
+        if isinstance(options.get("reasoning"), dict):
+            body["reasoning"] = options["reasoning"]
+        return body
+
+    async def generate(self, model, system, data, schema):
+        import httpx
+
+        try:
+            response = await self.client.post(
+                f"{self.base}/chat/completions", json=self.body(model, system, data, schema)
+            )
+        except httpx.TimeoutException:
+            raise TimeoutError from None
+        except httpx.HTTPError:
+            raise ProviderError(503) from None
+        if response.status_code != 200:
+            raise ProviderError(response.status_code)
+        try:
+            payload = response.json()
+        except ValueError:
+            raise ProviderError(502) from None
+        if isinstance(payload.get("error"), dict):  # errors can arrive with HTTP 200
+            code = payload["error"].get("code")
+            raise ProviderError(code if isinstance(code, int) else 502)
+        try:
+            choice = payload["choices"][0]
+            text = choice["message"].get("content") or ""
+        except (KeyError, IndexError, TypeError, AttributeError):
+            raise ProviderError(502) from None
+        if choice.get("finish_reason") == "length":
+            text = ""  # truncated JSON is invalid output, not a partial answer
+        usage = payload.get("usage") or {}
+        result = {
+            "input_tokens": usage.get("prompt_tokens"),
+            "output_tokens": usage.get("completion_tokens"),
+        }
+        if isinstance(usage.get("cost"), int | float):
+            result["cost_usd"] = float(usage["cost"])
+            result["cost_source"] = "provider_reported"
+        return text, result
+
+    async def aclose(self):
+        await self.client.aclose()
+
+
 def default_routes():
-    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
-    has_key = bool(os.getenv("GEMINI_API_KEY"))
+    chain = []
+    if os.getenv("GEMINI_API_KEY"):
+        chain.append("gemini:" + os.getenv("GEMINI_MODEL", "gemini-3.5-flash"))
+    if os.getenv("OPENROUTER_API_KEY") and os.getenv("OPENROUTER_MODEL"):
+        chain.append("openrouter:" + os.environ["OPENROUTER_MODEL"])
+    builder = ",".join(chain) or "harness"
+    examiner = os.getenv("OPENROUTER_EXAMINER_MODEL")
     routes = {
-        "analysis": f"gemini:{model}" if has_key else "harness",
-        "planning": f"gemini:{model}" if has_key else "harness",
+        "analysis": builder,
+        "planning": builder,
         "implementation": "harness",
-        "evaluation": "harness",
+        "evaluation": f"openrouter:{examiner}" if examiner and os.getenv("OPENROUTER_API_KEY") else "harness",
     }
     try:
         custom = json.loads(os.getenv("HARNESS_STAGE_ROUTES", "") or "{}")
@@ -136,6 +275,9 @@ def default_routes():
     return routes
 
 
+TRANSIENT_CODES = (408, 429, 500, 502, 503, 504)
+
+
 class StageRouter:
     def __init__(self, ledger: Ledger, providers=None, routes=None, budget=None, sleep=None):
         self.ledger = ledger
@@ -144,37 +286,60 @@ class StageRouter:
         self.budget = budget or Budget.from_env()
         self.sleep = sleep or asyncio.sleep
         self.fallback_model = os.getenv("GEMINI_FALLBACK_MODEL") or None
+        self.exhausted: set[str] = set()
+
+    def start_order(self):
+        """Calls and tokens are budgeted per order; the dollar cap is not."""
+        self.budget.calls = 0
+        self.budget.tokens = 0
+
+    def chain(self, stage):
+        """[(provider, model)] in the order they are tried."""
+        entries = []
+        for part in self.routes.get(stage, "harness").split(","):
+            part = part.strip()
+            if ":" not in part:
+                continue
+            provider, model = part.split(":", 1)
+            entries.append((provider, model))
+            if provider == "gemini" and self.fallback_model and self.fallback_model != model:
+                entries.append(("gemini", self.fallback_model))
+        return list(dict.fromkeys(entries))
 
     def route(self, stage):
-        route = self.routes.get(stage, "harness")
-        if ":" not in route:
-            return "harness", None
-        provider, model = route.split(":", 1)
-        return provider, model
+        chain = self.chain(stage)
+        return chain[0] if chain else ("harness", None)
+
+    def uses_model(self, stage):
+        return bool(self.chain(stage))
 
     def provider(self, name):
-        if name not in self.providers and name == "gemini" and os.getenv("GEMINI_API_KEY"):
-            try:
-                self.providers[name] = GeminiProvider()
-            except Exception:  # noqa: BLE001 - unavailable provider means fallback
-                self.providers[name] = None
+        if name not in self.providers:
+            factory = {"gemini": ("GEMINI_API_KEY", GeminiProvider),
+                       "openrouter": ("OPENROUTER_API_KEY", OpenRouterProvider)}.get(name)
+            if factory and os.getenv(factory[0]):
+                try:
+                    self.providers[name] = factory[1]()
+                except Exception:  # noqa: BLE001 - unavailable provider means fallback
+                    self.providers[name] = None
         return self.providers.get(name)
+
+    def spent_usd(self):
+        """Provider-reported cost recorded in the ledger (durable)."""
+        return round(sum(e.get("cost_usd") or 0 for e in self.ledger.entries()
+                         if e.get("cost_source") == "provider_reported"), 6)
 
     async def call(self, stage, step, data, schema: type[BaseModel], context):
         """Returns a validated schema instance, or None to use the
         deterministic path. Every attempt is recorded in the ledger."""
-        provider_name, model = self.route(stage)
-        if provider_name == "harness":
-            return None
-        provider = self.provider(provider_name)
-        if provider is None:
-            self.ledger.record(
-                stage=stage, step=step, provider=provider_name, model=model,
-                outcome="provider_unavailable", **context,
-            )
-            return None
-        models = [m for m in dict.fromkeys([model, self.fallback_model]) if m]
-        for current in models:
+        for provider_name, current in self.chain(stage):
+            provider = None if provider_name in self.exhausted else self.provider(provider_name)
+            if provider is None:
+                self.ledger.record(
+                    stage=stage, step=step, provider=provider_name, model=current,
+                    outcome="provider_unavailable", **context,
+                )
+                continue
             for retry in range(2):
                 try:
                     self.admit()
@@ -199,7 +364,10 @@ class StageRouter:
                         )
                     except ProviderError as exc:
                         entry["outcome"] = f"provider_error:{exc.code}"
-                        if exc.code in (429, 500, 502, 503, 504) and retry == 0:
+                        if exc.code == 402:
+                            self.exhausted.add(provider_name)  # out of credits: stop using it
+                            break
+                        if exc.code in TRANSIENT_CODES and retry == 0:
                             await self.sleep(2.0 if exc.code == 429 else 1.0)
                             continue
                         break
@@ -210,7 +378,7 @@ class StageRouter:
                         entry["outcome"] = f"provider_failure:{type(exc).__name__}"
                         break
                     entry.update(usage)
-                    self.budget.tokens += sum(v or 0 for v in usage.values())
+                    self.budget.tokens += (usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0)
                     try:
                         parsed = schema.model_validate_json(text)
                     except (ValidationError, ValueError):
@@ -225,17 +393,41 @@ class StageRouter:
             raise BudgetExceeded("calls")
         if self.budget.tokens >= self.budget.max_tokens:
             raise BudgetExceeded("tokens")
+        if self.budget.max_usd is not None and self.spent_usd() >= self.budget.max_usd:
+            raise BudgetExceeded("usd")
 
 
 class RuntimeInterpreter:
     """Product-time extraction of declared fields through the configured
     provider. Output is advisory: the product engine keeps only declared
-    booleans and enum values. Failures return {} (all unknown)."""
+    booleans and enum values. Failures return {} (all unknown).
 
-    def __init__(self, provider=None, model=None, timeout=15.0):
+    Every call is recorded in the ledger (stage "runtime") with its usage
+    and provider-reported cost, and counts toward the same dollar cap as
+    the build stages. A per-process call cap bounds delivery-driven spend.
+    """
+
+    def __init__(self, provider=None, model=None, timeout=15.0, max_calls=None, ledger=None, max_usd=None):
         self.provider = provider or GeminiProvider()
         self.model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
         self.timeout = timeout
+        self.max_calls = max_calls if max_calls is not None else int(os.getenv("HARNESS_RUNTIME_MAX_CALLS", "300"))
+        self.calls = 0
+        self.ledger = ledger
+        self.max_usd = max_usd if max_usd is not None else Budget.from_env().max_usd
+
+    @classmethod
+    def from_env(cls, ledger=None):
+        """Gemini if configured; else OpenRouter only when
+        OPENROUTER_RUNTIME_MODEL is set explicitly (deliveries can be
+        numerous, so the builder's model is never used by default);
+        else None (extraction stays unknown)."""
+        if os.getenv("GEMINI_API_KEY"):
+            return cls(ledger=ledger)
+        model = os.getenv("OPENROUTER_RUNTIME_MODEL")
+        if os.getenv("OPENROUTER_API_KEY") and model:
+            return cls(provider=OpenRouterProvider(), model=model, ledger=ledger)
+        return None
 
     def schema(self, fields):
         from typing import Literal
@@ -250,13 +442,38 @@ class RuntimeInterpreter:
                 spec[name] = (Literal[tuple(item["values"])] | None, None)
         return create_model("Extracted", **spec)
 
+    def over_budget(self):
+        if self.calls >= self.max_calls:
+            return True
+        if self.ledger is None or self.max_usd is None:
+            return False
+        spent = sum(e.get("cost_usd") or 0 for e in self.ledger.entries()
+                    if e.get("cost_source") == "provider_reported")
+        return spent >= self.max_usd
+
     async def __call__(self, fields, text):
+        if self.over_budget():
+            return {}  # over a cap: unknown, never a decision
+        self.calls += 1
         schema = self.schema(fields)
+        entry = {"outcome": "ok"}
+        started = time.perf_counter()
         try:
-            raw, _usage = await asyncio.wait_for(
+            raw, usage = await asyncio.wait_for(
                 self.provider.generate(self.model, SYSTEM, {"untrusted_text": text, "fields": fields}, schema),
                 self.timeout,
             )
+            entry.update(usage)
             return schema.model_validate_json(raw).model_dump()
-        except Exception:  # noqa: BLE001 - unknown, never a decision
+        except ProviderError as exc:
+            entry["outcome"] = f"provider_error:{exc.code}"
             return {}
+        except Exception as exc:  # noqa: BLE001 - unknown, never a decision
+            entry["outcome"] = f"failed:{type(exc).__name__}"
+            return {}
+        finally:
+            if self.ledger is not None:
+                with contextlib.suppress(Exception):  # evidence never blocks a delivery
+                    self.ledger.record(stage="runtime", step="extraction",
+                                       provider=getattr(self.provider, "name", None), model=self.model,
+                                       duration_ms=round((time.perf_counter() - started) * 1000, 2), **entry)

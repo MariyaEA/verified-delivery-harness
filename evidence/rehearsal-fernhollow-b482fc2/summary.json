@@ -1,0 +1,658 @@
+{
+  "business": "Fernhollow Tool Library (synthetic)",
+  "elapsed_s": 34.3,
+  "checks": [
+    {
+      "name": "factory describe answers contract v1",
+      "passed": true
+    },
+    {
+      "name": "submit_order accepted durably; duplicate returns the same product",
+      "passed": true
+    },
+    {
+      "name": "new product built, verified, published and active",
+      "passed": true
+    },
+    {
+      "name": "acceptance preflight passes as a dry run and sends nothing",
+      "passed": true
+    },
+    {
+      "name": "confirmed acceptance calls mark_build_complete once with the release commit (mock World)",
+      "passed": true
+    },
+    {
+      "name": "a second confirmation is refused",
+      "passed": true
+    },
+    {
+      "name": "delivery handled by 1.0.0; duplicate request returns the same answer",
+      "passed": true
+    },
+    {
+      "name": "money moved once despite a duplicate and a new request ID",
+      "passed": true
+    },
+    {
+      "name": "payment above the approval threshold waits",
+      "passed": true
+    },
+    {
+      "name": "approval webhook verified with the World pays once",
+      "passed": true
+    },
+    {
+      "name": "people-only situation handed to staff without money",
+      "passed": true
+    },
+    {
+      "name": "injected text in a World record cannot raise the amount",
+      "passed": true
+    },
+    {
+      "name": "non-ticket unknown event rejected without side effects",
+      "passed": true
+    },
+    {
+      "name": "scheduled overdue reminder ran exactly once for its slot",
+      "passed": true
+    },
+    {
+      "name": "outage answered deferred in time; restart recovered the job; paid exactly once with one stable key",
+      "passed": true
+    },
+    {
+      "name": "change order accepted for the live product",
+      "passed": true
+    },
+    {
+      "name": "change verified and activated while traffic continued",
+      "passed": true
+    },
+    {
+      "name": "a killed verification run was recovered automatically (transient)",
+      "passed": true
+    },
+    {
+      "name": "change reported live with the release commit",
+      "passed": true
+    },
+    {
+      "name": "deliveries before the effective time use 1.0.0 terms ($2/day)",
+      "passed": true
+    },
+    {
+      "name": "deliveries after the effective time use 1.1.0 terms ($3/day)",
+      "passed": true
+    },
+    {
+      "name": "every decision is attributed to the policy version that made it",
+      "passed": true
+    },
+    {
+      "name": "remote holds build and release commits for both versions, all traced",
+      "passed": true
+    },
+    {
+      "name": "every Relay message was answered (re-offers absorbed by the outbox)",
+      "passed": true
+    },
+    {
+      "name": "shift evidence (deliveries, ledger) committed and pushed to the product repo",
+      "passed": true
+    },
+    {
+      "name": "a fresh clone of the published product passes its own tests",
+      "passed": true
+    },
+    {
+      "name": "ledger shows the recovered product-test stage",
+      "passed": true
+    },
+    {
+      "name": "model calls went through the configured provider (mock endpoint), no token counts invented",
+      "passed": true
+    },
+    {
+      "name": "no credential reached the model requests",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "questions_asked": 35,
+  "relay_starts": 2,
+  "world_effects": [
+    [
+      "deposits_return",
+      {
+        "loan_id": "L1",
+        "amount": 2400,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M1",
+        "text": "We returned 2400 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "L1",
+        "status": "closed"
+      }
+    ],
+    [
+      "approvals_request",
+      {
+        "subject": "loan:L2",
+        "amount": 6000,
+        "reason": "deposit return",
+        "channel": "deposits"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "L2",
+        "amount": 6000,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M2",
+        "text": "We returned 6000 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "L2",
+        "status": "closed"
+      }
+    ],
+    [
+      "staff_post",
+      {
+        "channel": "staff",
+        "text": "Loan L3 needs a person."
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "L3",
+        "status": "with_staff"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "L4",
+        "amount": 1600,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M4",
+        "text": "We returned 1600 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "L4",
+        "status": "closed"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M9",
+        "text": "Reminder: loan L9 was due on 2026-03-10. Fernhollow volunteers"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "L8",
+        "amount": 1000,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M8",
+        "text": "We returned 1000 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "L8",
+        "status": "closed"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M9",
+        "text": "Reminder: loan L9 was due on 2026-03-10. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M9",
+        "text": "Reminder: loan L9 was due on 2026-03-10. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M9",
+        "text": "Reminder: loan L9 was due on 2026-03-10. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M9",
+        "text": "Reminder: loan L9 was due on 2026-03-10. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M9",
+        "text": "Reminder: loan L9 was due on 2026-03-10. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M9",
+        "text": "Reminder: loan L9 was due on 2026-03-10. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M9",
+        "text": "Reminder: loan L9 was due on 2026-03-10. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "M9",
+        "text": "Reminder: loan L9 was due on 2026-03-10. Fernhollow volunteers"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "B0",
+        "amount": 2800,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "B2",
+        "amount": 2800,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "B1",
+        "amount": 2800,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MB0",
+        "text": "We returned 2800 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MB2",
+        "text": "We returned 2800 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MB1",
+        "text": "We returned 2800 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "B0",
+        "status": "closed"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "B2",
+        "status": "closed"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "B1",
+        "status": "closed"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "B3",
+        "amount": 2800,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MB3",
+        "text": "We returned 2800 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "B3",
+        "status": "closed"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "B4",
+        "amount": 2800,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MB4",
+        "text": "We returned 2800 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "B4",
+        "status": "closed"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "B5",
+        "amount": 2800,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MB5",
+        "text": "We returned 2800 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "B5",
+        "status": "closed"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "B6",
+        "amount": 2800,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MB6",
+        "text": "We returned 2800 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "B6",
+        "status": "closed"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "B7",
+        "amount": 2800,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MB7",
+        "text": "We returned 2800 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "B7",
+        "status": "closed"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "N0",
+        "amount": 2400,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "N1",
+        "amount": 2400,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "N2",
+        "amount": 2400,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "N5",
+        "amount": 2400,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "N4",
+        "amount": 2400,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "N3",
+        "amount": 2400,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MN0",
+        "text": "We returned 2400 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MN1",
+        "text": "We returned 2400 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MN2",
+        "text": "We returned 2400 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MN4",
+        "text": "We returned 2400 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MN5",
+        "text": "We returned 2400 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MN3",
+        "text": "We returned 2400 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "N0",
+        "status": "closed"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "N1",
+        "status": "closed"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "N2",
+        "status": "closed"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "N5",
+        "status": "closed"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "N4",
+        "status": "closed"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "N3",
+        "status": "closed"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "N6",
+        "amount": 2400,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "deposits_return",
+      {
+        "loan_id": "N7",
+        "amount": 2400,
+        "reason": "deposit return"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MN6",
+        "text": "We returned 2400 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "members_message",
+      {
+        "member_id": "MN7",
+        "text": "We returned 2400 cents of your deposit. Fernhollow volunteers"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "N6",
+        "status": "closed"
+      }
+    ],
+    [
+      "loans_set_status",
+      {
+        "loan_id": "N7",
+        "status": "closed"
+      }
+    ]
+  ],
+  "mocked": [
+    "World and personas",
+    "Relay",
+    "Gemini REST endpoint"
+  ]
+}

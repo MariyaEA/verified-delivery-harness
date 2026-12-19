@@ -17,7 +17,7 @@ from verified_delivery_harness.middleware import SimHoursAuthMiddleware
 from verified_delivery_harness.orchestrator import Orchestrator
 from verified_delivery_harness.storage import Storage
 
-from .attempt import check_order, database, reserved_order
+from .attempt import check_order, database, directory, reserved_order
 from .checks import check_status, is_check, submit_check
 from .generic.router import TrafficRouter
 from .generic.traffic import GenericTraffic
@@ -29,11 +29,10 @@ load_dotenv()
 storage = Storage(str(database()))
 
 def runtime_interpreter():
-    if not os.getenv("GEMINI_API_KEY"):
-        return None
+    from .generic.ledger import Ledger
     from .generic.models import RuntimeInterpreter
 
-    return RuntimeInterpreter()
+    return RuntimeInterpreter.from_env(ledger=Ledger(directory() / "ledger"))
 
 
 traffic = TrafficRouter(

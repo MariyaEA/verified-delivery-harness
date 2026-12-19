@@ -124,3 +124,56 @@ class FakeGemini:
                                                  "finishReason": "STOP", "index": 0}]})
 
         return Starlette(routes=[Route("/{version}/models/{model}:generateContent", generate, methods=["POST"])])
+
+
+class FakeOpenRouter:
+    """MOCK EXTERNAL SERVICE: OpenRouter chat completions on 127.0.0.1.
+
+    Answers from RecordedProvider content by the requested schema name,
+    checks that the request asks for strict structured output, and reports
+    usage with a fixed fake cost so the harness's cost tracking is
+    exercised. No real model is called.
+    """
+
+    COST = 0.0005
+
+    def __init__(self, provider, key):
+        self.provider = provider
+        self.key = key
+        self.requests = []  # (schema name, model)
+        self.bodies = []
+
+    def answer(self, name, data):
+        if name == "CrossCheckEnvelope":
+            change = "deposits over $25 need approval"
+            if "change order" in data["task"] and change in data["untrusted_evidence"].get("request_text", ""):
+                return json.dumps({"findings": [{"decision_id": "approval_threshold", "value_json": "2500",
+                                                 "ref": "request_text", "quote": change}]})
+            quote = "Deposits over $40 need a coordinator's approval before they are returned."
+            ref = next((k for k, v in data["untrusted_evidence"].items() if quote in v), "request_text")
+            return json.dumps({"findings": [{"decision_id": "approval_threshold", "value_json": "4000",
+                                             "ref": ref, "quote": quote}]})
+        kind = {"AnalysisEnvelope": "analysis", "PlanEnvelope": "planning"}.get(name, "extraction")
+        return self.provider.respond(kind, data)
+
+    def http_app(self):
+        async def completions(request: Request):
+            if request.headers.get("authorization") != f"Bearer {self.key}":
+                return JSONResponse({"error": {"code": 401, "message": "unauthorized"}}, status_code=401)
+            body = await request.json()
+            self.bodies.append(json.dumps(body))
+            fmt = body.get("response_format") or {}
+            schema = fmt.get("json_schema") or {}
+            if fmt.get("type") != "json_schema" or schema.get("strict") is not True \
+                    or body.get("provider", {}).get("require_parameters") is not True:
+                return JSONResponse({"error": {"code": 400, "message": "structured output required"}},
+                                    status_code=400)
+            name = schema.get("name", "")
+            self.requests.append((name, body["model"]))
+            data = json.loads(body["messages"][1]["content"])
+            return JSONResponse({"id": "gen-fake", "choices": [{"index": 0, "finish_reason": "stop",
+                                 "message": {"role": "assistant", "content": self.answer(name, data)}}],
+                                 "usage": {"prompt_tokens": len(body["messages"][1]["content"]) // 4,
+                                           "completion_tokens": 200, "cost": self.COST}})
+
+        return Starlette(routes=[Route("/api/v1/chat/completions", completions, methods=["POST"])])

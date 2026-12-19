@@ -74,6 +74,7 @@ MESSAGES = {
     "Changed decisions are not read by any rule",
     "Change requirements have no rule",
     "Unexpected client",
+    "Independent cross-check disagrees with the mold",
 }
 CODES = {
     "503",

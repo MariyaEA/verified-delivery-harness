@@ -53,7 +53,7 @@ from fixtures.fernhollow import (
     FernhollowWorld,
     RecordedProvider,
 )
-from fixtures.rehearsal_services import FakeGemini, FakeRelay
+from fixtures.rehearsal_services import FakeGemini, FakeOpenRouter, FakeRelay
 
 RUN = "rehearsal-run-fernhollow"
 RELAY_KEY = "rehearsal-relay-key-not-secret"
@@ -119,14 +119,20 @@ async def wait_for(predicate, timeout, every=0.2, what="condition"):
     raise TimeoutError(what)
 
 
-async def main(out: Path):
+OPENROUTER_KEY = "rehearsal-openrouter-key-not-secret"
+BUILDER_MODEL, EXAMINER_MODEL = "vendor-a/builder-model", "vendor-b/examiner-model"
+RUNTIME_MODEL = "vendor-c/runtime-model"
+
+
+async def main(out: Path, model_provider="gemini"):
     work = Path(tempfile.mkdtemp(prefix="vdh-rehearsal-"))
     (work / "data").mkdir()
     world, provider = FernhollowWorld(), RecordedProvider()
     relay_mock, gemini = FakeRelay(RELAY_KEY), FakeGemini(provider)
-    ports = {name: free_port() for name in ("world", "relay", "gemini")}
+    openrouter = FakeOpenRouter(provider, OPENROUTER_KEY)
+    ports = {name: free_port() for name in ("world", "relay", "gemini", "openrouter")}
     servers = [await serve(world.http_app(), ports["world"]), await serve(relay_mock.http_app(), ports["relay"]),
-               await serve(gemini.http_app(), ports["gemini"])]
+               await serve(gemini.http_app(), ports["gemini"]), await serve(openrouter.http_app(), ports["openrouter"])]
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "TMPDIR", "VIRTUAL_ENV")}
     env.update(
         PYTHON_DOTENV_DISABLED="1", HARNESS_ATTEMPT="rehearsal", HARNESS_PROFILE="generic",
@@ -137,6 +143,13 @@ async def main(out: Path):
         HARNESS_ALLOW_LOOPBACK_WORLD="1", ENABLE_ORDER_PROCESSING="true", HARNESS_MODEL_MIN_INTERVAL="0.2",
         PYTHONPATH=str(ROOT / "src"),
     )
+    if model_provider == "openrouter":
+        # OpenRouter only: builder and examiner on different models.
+        del env["GEMINI_API_KEY"], env["GEMINI_BASE_URL"], env["GEMINI_MODEL"]
+        env.update(OPENROUTER_API_KEY=OPENROUTER_KEY, OPENROUTER_BASE_URL=f"http://127.0.0.1:{ports['openrouter']}/api/v1",
+                   OPENROUTER_MODEL=BUILDER_MODEL, OPENROUTER_EXAMINER_MODEL=EXAMINER_MODEL,
+                   OPENROUTER_RUNTIME_MODEL=RUNTIME_MODEL,
+                   HARNESS_EXAMINER_CROSSCHECK="gate", HARNESS_MODEL_MAX_USD="0.5")
     relay = Relay(work, env)
     relay.start()
     started = time.monotonic()
@@ -346,12 +359,32 @@ async def main(out: Path):
         ledger = [json.loads(x) for x in (harness / "ledger" / "stages.jsonl").read_text().splitlines()]
         recovered = [e for e in ledger if e.get("step") == "product_tests" and e["outcome"] == "recovered"]
         check("ledger shows the recovered product-test stage", bool(recovered), [e["outcome"] for e in ledger if e.get("step") == "product_tests"])
-        check("model calls went through the configured provider (mock endpoint), no token counts invented",
-              all(e["input_tokens"] is None for e in ledger if e["provider"] == "gemini")
-              and {"analysis", "planning"} <= set(gemini.requests), gemini.requests)
-        prompts = " ".join(gemini.bodies)
+        if model_provider == "openrouter":
+            used = {(e["stage"], e["model"]) for e in ledger if e["provider"] == "openrouter" and e["outcome"] == "ok"}
+            check("builder stages used the builder model and the examiner cross-check used a different model",
+                  {("analysis", BUILDER_MODEL), ("planning", BUILDER_MODEL), ("evaluation", EXAMINER_MODEL)} <= used
+                  and not any(m == EXAMINER_MODEL for st, m in used if st != "evaluation"), sorted(used))
+            costs = [e for e in ledger if e["provider"] == "openrouter"]
+            check("product runtime extraction used its own model and was ledgered",
+                  any(e["stage"] == "runtime" and e["model"] == RUNTIME_MODEL for e in ledger))
+            check("OpenRouter usage and provider-reported cost recorded for every call",
+                  all(e["cost_source"] == "provider_reported" and e["cost_usd"] == FakeOpenRouter.COST
+                      and e["input_tokens"] for e in costs) and len(costs) == len(openrouter.requests),
+                  (len(costs), len(openrouter.requests)))
+            verifications = [json.loads(p.read_text()) for p in (harness / "orders").glob("*/verification-*.json")]
+            check("independent cross-check agreed in gate mode for both releases",
+                  len(verifications) == 2 and all(v["independent_crosscheck"].startswith("1 agree, 0 disagree")
+                                                  for v in verifications),
+                  [v.get("independent_crosscheck") for v in verifications])
+            prompts = " ".join(openrouter.bodies)
+        else:
+            check("model calls went through the configured provider (mock endpoint), no token counts invented",
+                  all(e["input_tokens"] is None for e in ledger if e["provider"] == "gemini")
+                  and {"analysis", "planning"} <= set(gemini.requests), gemini.requests)
+            prompts = " ".join(gemini.bodies)
         check("no credential reached the model requests",
-              prompts and FACTORY_TOKEN not in prompts and APP_TOKEN not in prompts, len(gemini.bodies))
+              prompts and FACTORY_TOKEN not in prompts and APP_TOKEN not in prompts
+              and OPENROUTER_KEY not in prompts, len(prompts))
     finally:
         relay.stop()
         for server, task in servers:
@@ -367,7 +400,9 @@ async def main(out: Path):
         "questions_asked": world.questions,
         "relay_starts": relay.starts,
         "world_effects": [[t, b] for t, b in world.effects()],
-        "mocked": ["World and personas", "Relay", "Gemini REST endpoint"],
+        "model_provider": model_provider,
+        "mocked": ["World and personas", "Relay",
+                   "OpenRouter endpoint" if model_provider == "openrouter" else "Gemini REST endpoint"],
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     for name in ("ledger/stages.jsonl", "deliveries/events.jsonl"):
@@ -395,4 +430,6 @@ async def main(out: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=ROOT / "rehearsal")
-    sys.exit(asyncio.run(main(parser.parse_args().out.resolve())))
+    parser.add_argument("--model-provider", choices=("gemini", "openrouter"), default="gemini")
+    options = parser.parse_args()
+    sys.exit(asyncio.run(main(options.out.resolve(), options.model_provider)))

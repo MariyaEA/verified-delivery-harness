@@ -1,0 +1,224 @@
+[
+  {
+    "key": "a090a940a6e7fe8a",
+    "persona": "dana",
+    "question": "What single outcome would make this software a success for Fernhollow Tool Library, and how will you measure it?",
+    "topic": "success",
+    "expects": "text",
+    "ref": null,
+    "reply": "Members get deposits back quickly and nobody is overpaid.",
+    "calls": 1
+  },
+  {
+    "key": "0df208f525cd2b12",
+    "persona": "eli",
+    "question": "Above what amount, in dollars, must a person approve a payment, refund or credit before it is sent?",
+    "topic": "approval_threshold",
+    "expects": "money",
+    "ref": null,
+    "reply": "Anything over $40 needs approval first.",
+    "calls": 1
+  },
+  {
+    "key": "2d98ae9505aef58c",
+    "persona": "eli",
+    "question": "Which team chat channel should approval requests go to?",
+    "topic": "approval_channel",
+    "expects": "text",
+    "ref": null,
+    "reply": "Post them in #deposits please.",
+    "calls": 1
+  },
+  {
+    "key": "8941b45b8599a660",
+    "persona": "mo",
+    "question": "Which situations must always go to a person instead of being handled automatically? Please list them.",
+    "topic": "people_only",
+    "expects": "list",
+    "ref": null,
+    "reply": "Any injury, broken tools, or police reports.",
+    "calls": 1
+  },
+  {
+    "key": "57c56e6b62201813",
+    "persona": "dana",
+    "question": "Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)?",
+    "topic": "schedule",
+    "expects": "time",
+    "ref": null,
+    "reply": "Overdue reminders at 9:00 every morning, UTC is fine.",
+    "calls": 1
+  },
+  {
+    "key": "9c4275808d722d25",
+    "persona": "kai",
+    "question": "If the same request reaches us twice, perhaps with a different reference number, what should happen?",
+    "topic": "duplicates",
+    "expects": "text",
+    "ref": null,
+    "reply": "Do it once. A repeat with a new reference is still the same loan.",
+    "calls": 1
+  },
+  {
+    "key": "38475c6091a0217d",
+    "persona": "kai",
+    "question": "When a system we depend on is temporarily down, how many minutes may work wait before a person must be told?",
+    "topic": "outages",
+    "expects": "number",
+    "ref": null,
+    "reply": "It depends on the day.",
+    "calls": 1
+  },
+  {
+    "key": "a2e4c164bf1727be",
+    "persona": "kai",
+    "question": "When a request can never succeed (for example invalid data), who should be told and how?",
+    "topic": "permanent_errors",
+    "expects": "text",
+    "ref": null,
+    "reply": "Post it in #staff so a volunteer can look.",
+    "calls": 1
+  },
+  {
+    "key": "e289d8cdc6d9930a",
+    "persona": "mo",
+    "question": "How should messages to customers be written and signed?",
+    "topic": "reply_style",
+    "expects": "text",
+    "ref": null,
+    "reply": "Friendly and short, signed Fernhollow volunteers.",
+    "calls": 1
+  },
+  {
+    "key": "514ac1a401375e0e",
+    "persona": "kai",
+    "question": "Must every payment in this engagement be a simulated test-mode operation, with no real money moved?",
+    "topic": "test_mode",
+    "expects": "yes_no",
+    "ref": null,
+    "reply": "Yes, test mode only.",
+    "calls": 1
+  },
+  {
+    "key": "1faf708fdd095353",
+    "persona": "dana",
+    "question": "What does the public policy get wrong or leave out today?",
+    "topic": "omissions",
+    "expects": "text",
+    "ref": null,
+    "reply": "It does not say the late fee never takes more than the whole deposit.",
+    "calls": 1
+  },
+  {
+    "key": "c04b158d69752944",
+    "persona": "dana",
+    "question": "Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount.",
+    "topic": "example",
+    "expects": "money",
+    "ref": null,
+    "reply": "Last week a member returned a drill 3 days late with a $30 deposit, so we returned $24.",
+    "calls": 1
+  },
+  {
+    "key": "4c58446282d79579",
+    "persona": "eli",
+    "question": "Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount.",
+    "topic": "example",
+    "expects": "money",
+    "ref": null,
+    "reply": "A $60 deposit on a tile saw returned on time needed my approval before we returned the $60.",
+    "calls": 1
+  },
+  {
+    "key": "7ea08aeb6c36a25c",
+    "persona": "kai",
+    "question": "Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount.",
+    "topic": "example",
+    "expects": "money",
+    "ref": null,
+    "reply": "Every morning at 9:00 a member with an overdue pressure washer got one reminder.",
+    "calls": 1
+  },
+  {
+    "key": "29aac4b5e0865886",
+    "persona": "eli",
+    "question": "We read this: \"Fernhollow Tool Library needs software that returns deposits when members bring tools back, deducting $2 for each day late, and sends overdue reminders every morning at 9:00.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:0",
+    "expects": "text",
+    "ref": "request_text",
+    "reply": "Yes, that's right.",
+    "calls": 1
+  },
+  {
+    "key": "ba99c742ba5e08f0",
+    "persona": "mo",
+    "question": "We read this: \"Anything involving an injury or a broken tool must go to staff.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:1",
+    "expects": "text",
+    "ref": "request_text",
+    "reply": "Yes, that's right.",
+    "calls": 1
+  },
+  {
+    "key": "a16c67623aac57cf",
+    "persona": "eli",
+    "question": "We read this: \"Members pay a refundable deposit when they borrow a tool.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:2",
+    "expects": "text",
+    "ref": "page:lending",
+    "reply": "Yes, that's right.",
+    "calls": 1
+  },
+  {
+    "key": "ee43695e088b4121",
+    "persona": "dana",
+    "question": "We read this: \"When a tool comes back in good condition we return the deposit within 2 days.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:3",
+    "expects": "text",
+    "ref": "page:lending",
+    "reply": "Yes, that's right.",
+    "calls": 1
+  },
+  {
+    "key": "23ff2d608f9cefb0",
+    "persona": "dana",
+    "question": "We read this: \"Late returns cost $2 per day late, taken from the deposit.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:4",
+    "expects": "text",
+    "ref": "page:lending",
+    "reply": "Yes, that's right.",
+    "calls": 1
+  },
+  {
+    "key": "cb6b7d48d5bea34c",
+    "persona": "eli",
+    "question": "We read this: \"Deposits over $40 need a coordinator's approval before they are returned.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:5",
+    "expects": "text",
+    "ref": "page:lending",
+    "reply": "Yes, that's right.",
+    "calls": 1
+  },
+  {
+    "key": "a4160039ee2d61f4",
+    "persona": "mo",
+    "question": "We read this: \"Overdue members get a reminder every morning.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:6",
+    "expects": "text",
+    "ref": "page:lending",
+    "reply": "Yes, that's right.",
+    "calls": 1
+  },
+  {
+    "key": "07162b77fe683c15",
+    "persona": "kai",
+    "question": "When a system we depend on is temporarily down, how many minutes may work wait before a person must be told? Please answer with just the number.",
+    "topic": "outages",
+    "expects": "number",
+    "ref": null,
+    "follow_up_of": "38475c6091a0217d",
+    "reason": "hedged",
+    "reply": "15 minutes.",
+    "calls": 1
+  }
+]

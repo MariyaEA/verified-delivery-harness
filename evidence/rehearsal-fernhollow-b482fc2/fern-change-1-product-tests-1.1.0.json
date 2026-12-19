@@ -1,0 +1,24 @@
+{
+  "passed": true,
+  "recovered": true,
+  "attempts": [
+    {
+      "number": 1,
+      "outcome": "transient",
+      "returncode": -9,
+      "passed": 0,
+      "failed": 0,
+      "failures": [],
+      "reason": "no test report (exit -9)"
+    },
+    {
+      "number": 2,
+      "outcome": "passed",
+      "returncode": 0,
+      "passed": 9,
+      "failed": 0,
+      "failures": [],
+      "reason": ""
+    }
+  ]
+}

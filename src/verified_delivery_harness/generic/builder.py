@@ -124,7 +124,7 @@ class ProductBuilder:
         if not (path / ".git").exists():
             if path.exists():
                 shutil.rmtree(path)
-            await run("git", "clone", "-q", url, str(path))
+            await run("git", "clone", "-q", url, str(path), env=self.forge.git_env())
             await run("git", "checkout", "-q", "-B", "main", cwd=path)
         return path
 
@@ -211,7 +211,7 @@ class ProductBuilder:
         return await run("git", "rev-parse", "HEAD", cwd=path)
 
     async def push(self, path: Path, product_id, sha):
-        await run("git", "push", "-q", "origin", "main", cwd=path)
+        await run("git", "push", "-q", "origin", "main", cwd=path, env=self.forge.git_env())
         head = await self.forge.remote_head(repo_name(product_id))
         if head != sha:
             raise RuntimeError("Release not published")

@@ -4,7 +4,7 @@ All results below are local. Nothing in this file was run against the live World
 
 ## Regression suite
 
-`uv run pytest -q` on 2026-12-18: **576 passed**, 0 failed, about 72 s. Baseline before this work (55fc876 plus the recovery fixes): 536 passed. `uv run ruff check src tests scripts`: no issues. `git diff --check`: clean.
+`uv run pytest -q` on 2026-12-19: **592 passed** (576 at checkpoint b482fc2, plus the GitHub credential-isolation test and 15 OpenRouter/cross-check tests), 0 failed, about 72 s. Baseline before this work (55fc876 plus the recovery fixes): 536 passed. `uv run ruff check src tests scripts`: no issues. `git diff --check`: clean.
 
 `tests/generic/` (40 tests) runs the generic path in process with a mock World: new product built, verified, published and traced; live traffic with duplicates, new request IDs, approval webhook twice, people-only, injection, unknown kind, token separation and version attribution; one run per schedule slot; outage retries and permanent stop; a crash between the World call and the journal write; a change under concurrent load with a transient verification failure recovered (12 deliveries before and 12 after, $2 vs $3 per day); a failing assertion that blocks the change while the base keeps serving and nothing is pushed; an unsafe model plan (money amount from event data) rejected with nothing released.
 
@@ -36,6 +36,10 @@ A tool-lending library is unrelated to the Halden returns desk: deposits returne
 | Secrets | No token or key in model requests, product repository or evidence files (grep over clone and evidence) |
 
 Evidence files: interviews (`*-interviews.json`), molds, product-test records with both attempts, verification summaries, the stage ledger (`ledger-stages.jsonl`), deliveries (`deliveries-events.jsonl`).
+
+## OpenRouter mode
+
+`uv run python scripts/rehearse_generic.py --model-provider openrouter --out evidence/rehearsal-fernhollow-openrouter`: all checks passed, about 34 s. It uses no Gemini key, a mock OpenRouter endpoint over HTTP (recorded content, fixed fake cost of $0.0005 per call), the builder on one model, the examiner cross-check on another (in gate mode), and runtime extraction on a third. Checks: each stage used its configured model; every OpenRouter call was ledgered with tokens and provider-reported cost; the cross-check agreed for 1.0.0 and for the change 1.1.0 (where the change order's $25 threshold takes precedence over the $40 policy page); no credential reached a model request. This evidence predates the next commit, so its ledger names `b482fc2+dirty`.
 
 ## Measurements
 

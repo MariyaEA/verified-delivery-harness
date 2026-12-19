@@ -258,7 +258,8 @@ def router(tmp_path, provider, monkeypatch, **budget):
         sleeps.append(s)
 
     r = StageRouter(Ledger(tmp_path, harness="h"), providers={"p": provider},
-                    routes={"planning": "p:main-model"}, budget=Budget(min_interval=0, **budget), sleep=sleep)
+                    routes={"planning": "p:main-model, p:fallback-model"},
+                    budget=Budget(min_interval=0, max_usd=None, **budget), sleep=sleep)
     return r, sleeps
 
 
@@ -296,3 +297,28 @@ async def test_ledger_records_tokens_and_never_invents_cost(tmp_path, monkeypatc
     entry = r.ledger.entries()[-1]
     assert entry["cost_usd"] == pytest.approx(0.00024) and entry["cost_source"] == "configured_price_table"
     assert set(entry) == set(FIELDS)
+
+
+def test_github_git_auth_uses_only_the_harness_token(tmp_path, monkeypatch):
+    """A personal credential helper in the user's git config must never be
+    used for product pushes; git gets the harness token, from the environment."""
+    import subprocess
+
+    from verified_delivery_harness.generic.forge import GitHubForge
+
+    home = tmp_path / "home"
+    home.mkdir()
+    personal = home / "personal-credentials"
+    personal.write_text("https://personal-user:personal-secret-0000@github.com\n")
+    (home / ".gitconfig").write_text(f"[credential]\n\thelper = store --file={personal}\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("HARNESS_GH_TOKEN", "harness-token-test-0001")
+    env = GitHubForge("harness-bot").git_env()
+    assert "harness-token-test-0001" not in " ".join(v for k, v in env.items() if k.startswith("GIT_CONFIG"))
+    filled = subprocess.run(
+        ["git", "credential", "fill"], input="protocol=https\nhost=github.com\n\n",
+        capture_output=True, text=True, env=env, check=True,
+    ).stdout
+    assert "password=harness-token-test-0001" in filled
+    assert "personal" not in filled
+    assert env["GIT_AUTHOR_NAME"] == "Verified Delivery Harness"

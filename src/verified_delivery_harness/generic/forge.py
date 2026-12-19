@@ -48,8 +48,31 @@ async def run(*args, cwd=None, env=None, check=True):
     return out.decode().strip()
 
 
+def token_git_env(token_var="HARNESS_GH_TOKEN"):
+    """Git environment that authenticates with the harness token only.
+
+    The user's global and system git configuration (and so any credential
+    helper such as the keychain holding a personal login) is ignored. The
+    token stays in the environment: never in a URL, argument or log.
+    """
+    env = identity_env() | {
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "credential.helper",
+        "GIT_CONFIG_VALUE_0": "",  # reset any inherited helper
+        "GIT_CONFIG_KEY_1": "credential.helper",
+        "GIT_CONFIG_VALUE_1": f'!f() {{ echo username=x-access-token; echo "password=${token_var}"; }}; f',
+        token_var: os.environ.get(token_var, ""),
+    }
+    return env
+
+
 class LocalForge:
     kind = "local"
+
+    def git_env(self):
+        return identity_env()
 
     def __init__(self, root: Path, owner="harness"):
         self.root = Path(root).resolve()
@@ -98,7 +121,10 @@ class GitHubForge:
         token = os.getenv("HARNESS_GH_TOKEN")
         if not token:
             raise ForgeError("HARNESS_GH_TOKEN is required for the GitHub forge")
-        self.env = identity_env() | {"GH_TOKEN": token}
+        self.env = token_git_env() | {"GH_TOKEN": token}
+
+    def git_env(self):
+        return self.env
 
     def url(self, name):
         return f"https://github.com/{self.owner}/{name}"
