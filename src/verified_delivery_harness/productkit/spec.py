@@ -313,6 +313,9 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
         except expr.ExprError as exc:
             errors.append(f"{where}: {exc}")
             return
+        if money and re.search(r"\bfind\s*\(", text):
+            errors.append(f"{where}: money amount parsed from free text with find(); amounts must come "
+                          "from trusted tool data (reads.*) or grounded decisions (d.*)")
         for ref in refs:
             root = ref.split(".")[0]
             if root not in ROOTS:
@@ -322,7 +325,8 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
             if root == "item" and not foreach:
                 errors.append(f"{where}: item used outside foreach")
             if money and (root in UNTRUSTED or root == "subject" or (root == "item" and unsafe_items)):
-                errors.append(f"{where}: money amount depends on untrusted {root}")
+                errors.append(f"{where}: money amount depends on untrusted {root}; compute it from trusted "
+                              "tool data (reads.*) or grounded decisions (d.*), or hand off without moving money")
 
     def check_tool(where, tool, args, *, mutation):
         if tool in FACTORY_ONLY:

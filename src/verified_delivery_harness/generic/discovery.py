@@ -55,7 +55,7 @@ class Topic:
 
 TOPICS = (
     Topic("success", "What single outcome would make this software a success for {client}, and how will you measure it?", "text", ("owner", "manager", "lead", "director", "founder")),
-    Topic("approval_threshold", "Above what amount, in dollars, must a person approve a payment, refund or credit before it is sent?", "money", ("finance", "account", "owner", "manager")),
+    Topic("approval_threshold", "Above what amount, with its currency, must a person approve a payment, refund or credit before it is sent?", "money", ("finance", "account", "owner", "manager")),
     Topic("approval_channel", "Which team chat channel should approval requests go to?", "text", ("finance", "operations", "ops", "manager")),
     Topic("people_only", "Which situations must always go to a person instead of being handled automatically? Please list them.", "list", ("support", "manager", "owner", "lead")),
     Topic("schedule", "Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)?", "time", ("operations", "ops", "warehouse", "manager", "coordinator")),
@@ -173,7 +173,32 @@ TOPIC_SIGNAL = {
     "schedule": re.compile(r"recurr|every|daily|weekly|each\b|nightly|morning|evening|job|report|\brun|"
                            r"schedul|no recurring|\bnone\b", re.IGNORECASE),
     "outages": re.compile(r"minute|hour|second|wait|down|outage|tell|alert|escalat|immediately", re.IGNORECASE),
+    "reply_style": re.compile(r"sign|tone|friendly|short|brief|formal|plain|polite|warm|name|team|write|wording|"
+                              r"apolog|thank|greet|regards|cheers|language|style", re.IGNORECASE),
 }
+# What a person says they can talk about: "Ask me about the kitchen, cutoffs or
+# what goes in a box", "I look after our office customers".
+AREAS = re.compile(
+    r"(?i)\b(?:ask me about|i can (?:only )?(?:tell|help) you (?:about|with)|i (?:look after|handle|manage|run|"
+    r"cover|deal with)|i'?m responsible for|i am responsible for)\s+(?P<areas>[^.!?]+)")
+GENERIC_AREA = re.compile(r"(?i)^(anything|something|everything|anything specific|any questions?|that|it|this)$")
+AREA_QUESTION = ("About {area}: what exact rules apply, including any amounts with currency, limits, times, "
+                 "cutoffs and exceptions? Please state each rule in one sentence.")
+MAX_AREAS_PER_PERSON = 4
+
+
+def stated_areas(reply):
+    """The areas a reply says its author can answer about, in order."""
+    m = AREAS.search(reply or "")
+    if not m:
+        return []
+    text = re.split(r"(?i)\s+and (?:i'?ll|i will|i can)\b|\s+so\b|\s+if\b", m.group("areas"))[0]
+    out = []
+    for part in re.split(r",\s*|\s+or\s+|\s+and\s+", text):
+        part = " ".join(part.strip(" -:;").split())
+        if 2 < len(part) <= 60 and not GENERIC_AREA.match(part) and part.casefold() not in [o.casefold() for o in out]:
+            out.append(part)
+    return out
 
 
 def unclear(reply: str | None, expects: str, topic: str | None = None) -> str | None:
@@ -596,6 +621,38 @@ class GenericDiscovery:
             )
         return plan[: max(0, self.budget.left)]
 
+    def area_plan(self, records, people, prefix=""):
+        """Specific questions about the areas each person said they can answer
+        ("Ask me about refunds, credits or invoices"), asked of that person,
+        within the question budget (two questions are kept in reserve)."""
+        ids = {p["id"] for p in people}
+        asked = {r["key"] for r in records}
+        areas: dict[str, list[str]] = {}
+        for r in records:
+            if r.get("persona") in ids:
+                for area in stated_areas(r.get("reply")):
+                    known = areas.setdefault(r["persona"], [])
+                    if area.casefold() not in [a.casefold() for a in known]:
+                        known.append(area)
+        for p in people:
+            # A person who deflected without naming areas is asked about their listed role.
+            deflected = any(r.get("persona") == p["id"] and unclear(r.get("reply"), "text") == "deflected"
+                            for r in records)
+            role = p.get("role", "").split("·")[-1].strip()
+            if deflected and p["id"] not in areas and 2 < len(role) <= 60:
+                areas[p["id"]] = [role]
+        plan = []
+        for persona, found in areas.items():
+            for area in found[:MAX_AREAS_PER_PERSON]:
+                question = (prefix + AREA_QUESTION.format(area=area))[:500]
+                if key(persona, question) in asked:
+                    continue
+                slug = re.sub(r"[^a-z0-9]+", "-", area.casefold()).strip("-")[:40]
+                plan.append({"persona": persona, "question": question, "topic": f"area:{slug}",
+                             "expects": "text", "ref": None, "area": area})
+        self.areas = areas
+        return plan[: max(0, self.budget.left - 2)]
+
     async def run(self, order_text, reserve=8, prefix="", topics=None, read_pages=True):
         tools = await self.catalog()
         names = {t.get("name") for t in tools}
@@ -605,12 +662,18 @@ class GenericDiscovery:
         follow = self.follow_ups(records, people)
         if follow:
             records = await self.interview(follow)
+        # People who said what they can answer about are asked about exactly that.
+        areas = self.area_plan(records, people, prefix)
+        if areas:
+            records = await self.interview(areas)
         summary = {
             "questions_asked": self.budget.used,
             "question_limit": self.budget.limit,
             "answered": sum(1 for r in records if r.get("reply")),
             "follow_ups": sum(1 for r in records if r.get("follow_up_of")),
             "unanswered": [r["key"] for r in records if not r.get("reply")],
+            "area_questions": sum(1 for r in records if r.get("topic", "").startswith("area:")),
+            "stated_areas": getattr(self, "areas", {}),
         }
         (self.folder / "summary.json").write_text(json.dumps(summary, indent=2))
         return {"tools": tools, "pages": pages, "people": people, "records": records, "summary": summary}

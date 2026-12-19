@@ -37,6 +37,7 @@ import contextlib
 import json
 import math
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -163,6 +164,40 @@ def estimate_usd(model, data, max_output):
         return 0.10
 
 
+class Truncated(Exception):
+    """The provider stopped at the output limit: the answer is incomplete."""
+
+
+SECRET_PATTERN = re.compile(r"(sk-or-[\w-]{8,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AIza[\w-]{20,}|"
+                            r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----)", re.DOTALL)
+
+
+def sanitize(text, extra=()):
+    """Removes credentials from text kept for diagnosis: every configured
+    secret value and the usual token shapes."""
+    text = str(text or "")
+    values = [v for k, v in os.environ.items() if re.search(r"KEY|TOKEN|SECRET|PASSWORD", k) and len(v) >= 8]
+    for value in sorted({*values, *[x for x in extra if isinstance(x, str) and len(x) >= 8]}, key=len, reverse=True):
+        text = text.replace(value, "[redacted]")
+    return SECRET_PATTERN.sub("[redacted]", text)
+
+
+def write_diagnostic(folder, name, record):
+    """A private, git-ignored diagnosis file (the attempt folder is under
+    data/). Never part of a product repository or the evidence export."""
+    if folder is None:
+        return None
+    from pathlib import Path
+
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = re.sub(r"[^\w.-]", "_", name)[:80]
+    n = len(list(folder.glob(f"{stem}-*.json"))) + 1
+    path = folder / f"{stem}-{n}.json"
+    path.write_text(sanitize(json.dumps(record, indent=2, ensure_ascii=False, default=str)))
+    return path
+
+
 def charge_for(model, usage, reserved):
     """(cost_usd, cost_source, budget_usd) after a successful answer."""
     if usage.get("cost_source") == "provider_reported" and usage.get("cost_usd") is not None:
@@ -175,7 +210,8 @@ def charge_for(model, usage, reserved):
     return None, "unavailable", reserved
 
 
-async def attempt(provider_name, provider, model, data, schema, *, timeout, guard, entry, call_limit=None):
+async def attempt(provider_name, provider, model, data, schema, *, timeout, guard, entry, call_limit=None,
+                  diagnostics=None):
     """One provider call under the spend guard. Fills the ledger entry.
     Returns the parsed schema instance, or raises ProviderError/TimeoutError,
     or returns None for invalid output."""
@@ -196,13 +232,23 @@ async def attempt(provider_name, provider, model, data, schema, *, timeout, guar
         if provider_name not in capped_providers():
             charged = 0.0
         entry["budget_usd"] = charged if provider_name in capped_providers() else None
+        if usage.get("truncated"):
+            entry["outcome"] = "truncated"
+            write_diagnostic(diagnostics, f"{entry.get('stage')}-{entry.get('step')}-truncated", {
+                "provider": provider_name, "model": model, "output_tokens": usage.get("output_tokens"),
+                "max_output": getattr(provider, "max_output", lambda m: None)(model), "text": (text or "")[:200_000]})
+            raise Truncated(model)
         try:
             parsed = schema.model_validate_json(text)
-        except (ValidationError, ValueError):
+        except (ValidationError, ValueError) as exc:
             entry["outcome"] = "invalid_output"
+            write_diagnostic(diagnostics, f"{entry.get('stage')}-{entry.get('step')}-invalid", {
+                "provider": provider_name, "model": model, "error": str(exc)[:4000], "text": (text or "")[:200_000]})
             return None
         entry["outcome"] = "ok"
         return parsed
+    except Truncated:
+        raise  # charged as answered: the provider billed the tokens
     except TimeoutError:
         charged = reserved  # the request may still be billed
         entry.update(outcome="timeout", cost_usd=None, cost_source="unavailable",
@@ -390,6 +436,7 @@ class OpenRouterProvider:
         import httpx
 
         self.max_tokens = max_tokens  # an override, e.g. for the smoke check
+        self.boost: dict[str, int] = {}  # model -> larger limit for one retry after truncation
         key = os.environ["OPENROUTER_API_KEY"]
         self.base = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
         self.client = httpx.AsyncClient(
@@ -399,7 +446,7 @@ class OpenRouterProvider:
         )
 
     def max_output(self, model):
-        return int(self.max_tokens or model_options(model).get("max_tokens", 8000))
+        return int(self.boost.get(model) or self.max_tokens or model_options(model).get("max_tokens", 8000))
 
     def body(self, model, system, data, schema):
         options = model_options(model)
@@ -451,13 +498,13 @@ class OpenRouterProvider:
             text = choice["message"].get("content") or ""
         except (KeyError, IndexError, TypeError, AttributeError):
             raise ProviderError(502) from None
-        if choice.get("finish_reason") == "length":
-            text = ""  # truncated JSON is invalid output, not a partial answer
         usage = payload.get("usage") or {}
         result = {
             "input_tokens": usage.get("prompt_tokens"),
             "output_tokens": usage.get("completion_tokens"),
         }
+        if choice.get("finish_reason") == "length":
+            result["truncated"] = True  # incomplete JSON: never parsed as an answer
         if isinstance(usage.get("cost"), int | float):
             result["cost_usd"] = float(usage["cost"])
             result["cost_source"] = "provider_reported"
@@ -527,6 +574,7 @@ class StageRouter:
         self.fallback_model = os.getenv("GEMINI_FALLBACK_MODEL") or None
         self.exhausted: set[str] = set()
         self.guard = SpendGuard.for_ledger(ledger, self.budget.max_usd)
+        self.diagnostics = None  # private folder for invalid or truncated outputs, set per order
 
     def start_order(self):
         """Calls and tokens are budgeted per order; the dollar cap is not."""
@@ -573,45 +621,69 @@ class StageRouter:
                     outcome="provider_unavailable", **context,
                 )
                 continue
-            for retry in range(2):
-                try:
-                    self.admit()
-                except BudgetExceeded as exc:
-                    self.ledger.record(
-                        stage=stage, step=step, provider=provider_name, model=current,
-                        outcome=f"budget_exceeded:{exc}", **context,
-                    )
-                    return None
-                wait = self.budget.min_interval - (time.monotonic() - self.budget.last_call)
-                if wait > 0:
-                    await self.sleep(wait)
-                self.budget.last_call = time.monotonic()
-                self.budget.calls += 1
-                with self.ledger.stage(
-                    stage, step=step, provider=provider_name, model=current, **context
-                ) as entry:
-                    try:
-                        parsed = await attempt(provider_name, provider, current, data, schema,
-                                               timeout=self.budget.timeout, guard=self.guard, entry=entry,
-                                               call_limit=self.budget.max_calls if context.get("order_id") else None)
-                    except BudgetExceeded:
-                        break  # this provider is over the dollar cap: try the next entry
-                    except ProviderError as exc:
-                        if exc.code == 402:
-                            self.exhausted.add(provider_name)  # out of credits: stop using it
-                            break
-                        if exc.code in TRANSIENT_CODES and retry == 0:
-                            await self.sleep(2.0 if exc.code == 429 else 1.0)
-                            continue
-                        break
-                    except Exception:  # noqa: BLE001 - timeouts and provider failures fall back
-                        break
-                    finally:
-                        self.budget.tokens += (entry.get("input_tokens") or 0) + (entry.get("output_tokens") or 0)
-                    if parsed is None:
-                        break
-                    return parsed
+            try:
+                parsed, stop = await self._try_provider(stage, step, data, schema, context, provider_name,
+                                                        provider, current)
+            finally:
+                if hasattr(provider, "boost"):
+                    provider.boost.pop(current, None)
+            if parsed is not None or stop:
+                return parsed
         return None
+
+    async def _try_provider(self, stage, step, data, schema, context, provider_name, provider, current):
+        """Up to two calls on one provider: a transient error or a truncated
+        answer is retried once (truncation with a larger output limit, up to
+        HARNESS_MODEL_MAX_OUTPUT_CAP), anything else falls through."""
+        for retry in range(2):
+            try:
+                self.admit()
+            except BudgetExceeded as exc:
+                self.ledger.record(
+                    stage=stage, step=step, provider=provider_name, model=current,
+                    outcome=f"budget_exceeded:{exc}", **context,
+                )
+                return None, True
+            wait = self.budget.min_interval - (time.monotonic() - self.budget.last_call)
+            if wait > 0:
+                await self.sleep(wait)
+            self.budget.last_call = time.monotonic()
+            self.budget.calls += 1
+            with self.ledger.stage(
+                stage, step=step, provider=provider_name, model=current, **context
+            ) as entry:
+                try:
+                    parsed = await attempt(provider_name, provider, current, data, schema,
+                                           timeout=self.budget.timeout, guard=self.guard, entry=entry,
+                                           call_limit=self.budget.max_calls if context.get("order_id") else None,
+                                           diagnostics=self.diagnostics)
+                except Truncated:
+                    cap = int(os.getenv("HARNESS_MODEL_MAX_OUTPUT_CAP", "32000"))
+                    limit = provider.max_output(current) if hasattr(provider, "max_output") else cap
+                    if retry == 0 and hasattr(provider, "boost") and limit < cap:
+                        provider.boost[current] = min(cap, limit * 2)
+                        entry["note"] = f"truncated at {limit} output tokens; retrying at {provider.boost[current]}"
+                        continue
+                    entry["note"] = f"truncated at {limit} output tokens (cap {cap})"
+                    break
+                except BudgetExceeded:
+                    break  # this provider is over the dollar cap: try the next entry
+                except ProviderError as exc:
+                    if exc.code == 402:
+                        self.exhausted.add(provider_name)  # out of credits: stop using it
+                        break
+                    if exc.code in TRANSIENT_CODES and retry == 0:
+                        await self.sleep(2.0 if exc.code == 429 else 1.0)
+                        continue
+                    break
+                except Exception:  # noqa: BLE001 - timeouts and provider failures fall back
+                    break
+                finally:
+                    self.budget.tokens += (entry.get("input_tokens") or 0) + (entry.get("output_tokens") or 0)
+                if parsed is None:
+                    break
+                return parsed, False
+        return None, False
 
     def admit(self):
         if self.budget.calls >= self.budget.max_calls:

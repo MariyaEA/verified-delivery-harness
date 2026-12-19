@@ -40,18 +40,70 @@ DEFAULT_RISK_TERMS = [
     "dispute",
     "fraud",
 ]
-MONEY = re.compile(r"\$\s?(\d[\d,]*(?:\.\d{1,2})?)")
 BARE = re.compile(r"\b(\d[\d,]*(?:\.\d{1,2})?)\b")
+# Money in any common currency: "$20", "€300.00", "£5", "320.00 EUR", "12 euro",
+# or minor units ("2000 cents"). Values are minor units; the currency is kept.
+MONEY = re.compile(
+    r"(?i)(?P<sym>[$€£])\s?(?P<major>\d[\d,]*(?:\.\d+)?)"
+    r"|(?P<major2>\d[\d,]*(?:\.\d+)?)\s?(?P<code>usd|eur|gbp|dollars?|euros?|pounds?)\b"
+    r"|(?P<minor>\d[\d,]*)\s?(?:cents?\b|¢|pence\b)"
+)
+CURRENCIES = {"$": "USD", "€": "EUR", "£": "GBP", "usd": "USD", "eur": "EUR", "gbp": "GBP", "dollar": "USD",
+              "dollars": "USD", "euro": "EUR", "euros": "EUR", "pound": "GBP", "pounds": "GBP"}
+
+
+def money_mentions(text):
+    """[(minor units, currency or None)] stated in a text, in order."""
+    out = []
+    for m in MONEY.finditer(str(text or "")):
+        try:
+            if m.group("minor"):
+                out.append((int(m.group("minor").replace(",", "")), None))
+                continue
+            major = m.group("major") or m.group("major2")
+            unit = (m.group("sym") or m.group("code") or "").casefold()
+            out.append((int((Decimal(major.replace(",", "")) * 100).to_integral_value()), CURRENCIES.get(unit)))
+        except InvalidOperation:
+            continue
+    return out
 
 
 def cents(text):
-    m = MONEY.search(text or "") or BARE.search(text or "")
+    if found := money_mentions(text):
+        return found[0][0]
+    m = BARE.search(text or "")
     if not m:
         return None
     try:
         return int((Decimal(m.group(1).replace(",", "")) * 100).to_integral_value())
     except InvalidOperation:
         return None
+
+
+INCLUSIVE = re.compile(r"(?i)\b(or more|or above|or over|and above|and over|at least|from)\b|≥")
+PAYMENT_KINDS = ("refund", "credit", "payout", "deposit", "payment", "charge", "fee", "transfer", "reimburse")
+
+
+def approval_limit(text, bare_ok=False):
+    """(minor units, inclusive, scope, currency) of an approval threshold
+    stated in one sentence, or None. "Refunds of €300.00 or more need my
+    approval" -> (30000, True, "refund", "EUR"). The scope is the payment
+    kinds the sentence names, or None when it covers every payment."""
+    folded = str(text or "").casefold()
+    if "approv" not in folded and not bare_ok:
+        return None
+    found = money_mentions(text)
+    if len(found) > 1:
+        return None
+    if found:
+        value, currency = found[0]
+    elif bare_ok and (value := cents(text)) is not None:
+        currency = None
+    else:
+        return None
+    every = re.search(r"\b(any|every|all)\s+(payments?|money|amounts?)\b", folded)
+    kinds = [] if every else [k for k in PAYMENT_KINDS if re.search(rf"\b{k}", folded)]
+    return value, bool(INCLUSIVE.search(folded)), ",".join(kinds) or None, currency
 
 
 def clock(text):
@@ -168,32 +220,47 @@ def deterministic(order, discovery, change=False, first_id=1):
             decisions.append(Decision(id=id_, topic=topic, kind=kind, value=value, evidence=evidence,
                                       rationale=f"Stated in the {source}; quoted in the evidence."))
 
-    # Approval threshold: interview first, then the written sources.
-    value, ev = None, []
-    limits = {}
+    # Approval threshold: the answer to the threshold question first, then any
+    # interview sentence that states one (people answer about their own area,
+    # not always the question asked), then the written sources. The boundary
+    # ("or more" is inclusive), the scope ("refunds") and the currency are kept.
+    limits: dict = {}
     threshold_rows = by_topic(records, "approval_threshold")
     for r in threshold_rows:
         reply = r["reply"]
         if unclear(reply, "money", "approval_threshold") or len(BARE.findall(reply)) != 1:
             continue
-        if (c := cents(reply)) is not None:
-            if re.search(r"\b(?:cents?|centimes?)\b", reply, re.IGNORECASE):
-                continue  # this question asks for dollars
-            limits[c] = interview_evidence(r, quote=reply)
+        if re.search(r"\b(?:cents?|centimes?)\b", reply, re.IGNORECASE):
+            continue  # the question asks for a major-unit amount
+        if (limit := approval_limit(reply, bare_ok=True)) is not None:
+            limits[limit] = interview_evidence(r, quote=reply)
+    if not limits:
+        for r in records:
+            if not r.get("reply") or r.get("topic") == "approval_threshold" or unclear(r["reply"], "text"):
+                continue
+            for sentence in re.split(r"(?<=[.!?;])\s+", r["reply"]):
+                if (limit := approval_limit(sentence)) is not None:
+                    limits[limit] = interview_evidence(r, quote=sentence)
     if not limits and not threshold_rows:
         for src, ref, sentence in statements:
-            if ("approv" in sentence.casefold() and len(MONEY.findall(sentence)) == 1
-                    and not unclear(sentence, "money") and (c := cents(sentence)) is not None):
-                limits[c] = Evidence(source=source if src == "order" else "policy", ref=ref, quote=sentence)
-    if threshold_rows and not limits:
-        open_questions.append("approval_threshold: no clear limit, require approval")
+            if not unclear(sentence, "money") and (limit := approval_limit(sentence)) is not None:
+                limits[limit] = Evidence(source=source if src == "order" else "policy", ref=ref, quote=sentence)
     if len(limits) == 1:
-        value, evidence = next(iter(limits.items()))
-        ev = [evidence]
-    elif limits:
-        open_questions.append("approval_threshold: conflicting limits at " + ", ".join(e.ref for e in limits.values()))
-    decide("approval_threshold", "Money above this needs a person's approval", "approval_threshold_cents",
-           value, ev, 0, "Unknown threshold: every payment waits for approval.")
+        (minor, inclusive, scope, currency), evidence = next(iter(limits.items()))
+        stored = minor - 1 if inclusive else minor  # the engine asks "amount > threshold"
+        decisions.append(Decision(
+            id="approval_threshold", topic="Money above this needs a person's approval",
+            kind="approval_threshold_cents", value=stored, applies_to=scope, evidence=[evidence],
+            rationale=(f"{'At or above' if inclusive else 'Above'} {minor} minor units"
+                       f"{' ' + currency if currency else ''}{' for ' + scope if scope else ' for every payment'} "
+                       f"needs approval; stored as amount > {stored}. Stated in the {evidence.source}.")[:400]))
+    else:
+        if limits:
+            open_questions.append("approval_threshold: conflicting limits at " + ", ".join(e.ref for e in limits.values()))
+        elif threshold_rows:
+            open_questions.append("approval_threshold: no clear limit, require approval")
+        decide("approval_threshold", "Money above this needs a person's approval", "approval_threshold_cents",
+               None, [], 0, "Unknown threshold: every payment waits for approval.")
 
     value, ev = None, []
     for r in usable("approval_channel"):
@@ -299,6 +366,95 @@ def grounded(evidence: list[Evidence], index) -> bool:
         if text is None or not e.quote or " ".join(e.quote.split()).casefold() not in " ".join(text.split()).casefold():
             return False
     return True
+
+
+MONEY_ARG = re.compile(r"(?i)\b(amount|cents?|minor units?|money|price|total|fee|refund|credit|payout|deposit)\b")
+
+
+def money_args(catalog, tool):
+    """Integer arguments of a tool that carry money (by name or documented unit)."""
+    props = ((catalog.get(tool) or {}).get("inputSchema") or {}).get("properties") or {}
+    return {k for k, v in props.items() if k != "idempotency_key" and isinstance(v, dict)
+            and v.get("type") == "integer" and (MONEY_ARG.search(k.replace("_", " "))
+                                                 or MONEY_ARG.search(str(v.get("description", ""))))}
+
+
+def _numbers(value, out):
+    if isinstance(value, bool):
+        return out
+    if isinstance(value, int):
+        out.add(value)
+    elif isinstance(value, float) and value.is_integer():
+        out.add(int(value))
+    elif isinstance(value, dict):
+        for v in value.values():
+            _numbers(v, out)
+    elif isinstance(value, list):
+        for v in value:
+            _numbers(v, out)
+    return out  # strings (ticket text, notes) are never a source of money
+
+
+def grounded_numbers(result):
+    """Numbers a business decision or a requirement's own evidence states:
+    decision values and the amounts and figures in requirement texts and
+    their order, policy and interview quotes. Never customer text."""
+    found = set()
+    for d in result["decisions"]:
+        _numbers(d.value, found)
+    for r in result["requirements"]:
+        for text in [r.text] + [e.quote for e in r.evidence]:
+            found |= amounts(text) | {int(n) for n in re.findall(r"\b\d{1,6}\b", text)}
+    return found
+
+
+def derivable(target, values):
+    """True when target is one of the values, or combines two or three of them
+    with +, - and *: a trusted amount, a grounded rate times a trusted
+    quantity, a deposit less a per-day fee times days, and so on."""
+    vals = sorted(values, key=abs)[:40]
+    if target in values:
+        return True
+    pairs = set()
+    for a in vals:
+        for b in vals:
+            pairs.update((a + b, a - b, a * b))
+    if target in pairs:
+        return True
+    return any(target in (p + c, p - c, p * c) for p in pairs for c in vals)
+
+
+def untrusted_money(example, catalog, grounded):
+    """Expected money arguments an example cannot justify from trusted World
+    data (numbers in its read fixtures) or grounded business figures."""
+    trusted = _numbers(example.world, set()) | grounded
+    problems = []
+    for effect in example.expect_effects:
+        tool = effect.get("tool")
+        for arg in sorted(money_args(catalog, tool)):
+            value = (effect.get("args") or {}).get(arg)
+            if isinstance(value, int) and not isinstance(value, bool) and not derivable(value, trusted):
+                problems.append(f"{tool}.{arg}={value} is not derivable from trusted tool data or grounded decisions")
+    return problems
+
+
+def drop_untrusted_money(result, catalog):
+    """Removes, before generation, examples whose expected payment or approval
+    amount could only come from untrusted text (a customer's claim): no safe
+    product can meet them, and approval must not launder such an amount.
+    Records each removal; coverage is then rechecked."""
+    grounded = grounded_numbers(result)
+    kept, notes = [], []
+    for ex in result["examples"]:
+        problems = untrusted_money(ex, catalog, grounded)
+        if problems:
+            result.setdefault("rejected_examples", []).append(
+                {"example": ex.id, "requirement_ids": list(ex.requirement_ids), "reasons": problems})
+            notes.append(f"example {ex.id} rejected: {problems[0]}")
+        else:
+            kept.append(ex)
+    result["examples"] = kept
+    return notes
 
 
 def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
@@ -461,18 +617,9 @@ def _material(quote, tools):
     return bool(re.search(r"\d", quote) or set(words) & tools or len(words) >= 4)
 
 
-MONEY = re.compile(r"(?i)\$\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:cents?\b|¢)")
-
-
 def amounts(text):
-    """Money amounts stated in a text, in cents ("$20" and "2000 cents" are equal)."""
-    found = set()
-    for dollars, cents in MONEY.findall(str(text)):
-        try:
-            found.add(round(float(dollars.replace(",", "")) * 100) if dollars else round(float(cents.replace(",", ""))))
-        except ValueError:
-            continue
-    return found
+    """Money amounts stated in a text, in minor units ("$20", "€20" and "2000 cents" are 2000)."""
+    return {value for value, _ in money_mentions(text)}
 
 
 def _content(text):

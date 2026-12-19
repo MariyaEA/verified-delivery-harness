@@ -142,11 +142,29 @@ async def test_falls_back_across_providers_and_records_provider_cost(openrouter_
 
 
 @pytest.mark.asyncio
-async def test_truncated_output_is_invalid_not_partial(openrouter_env, tmp_path):
-    mock = Mock((200, completion('{"plan_json": "{', finish="length")))
+async def test_truncated_output_is_never_parsed_and_is_retried_larger_once(openrouter_env, tmp_path, monkeypatch):
+    """Attempt two's plan stopped at max_tokens. A truncated answer is charged,
+    kept for diagnosis (sanitized, private), never parsed as partial JSON, and
+    retried once on the same model with a larger limit up to the cap."""
+    monkeypatch.setenv("HARNESS_MODEL_MAX_OUTPUT_CAP", "16000")
+    truncated = completion('{"plan_json": "{ ' + KEY, finish="length", completion_tokens=8000)
+    mock = Mock((200, truncated), (200, truncated))
     r, _ = router(tmp_path, {"openrouter": provider(mock)}, {"planning": "openrouter:m"}, max_usd=None)
+    r.diagnostics = tmp_path / "diagnostics"
     assert await r.call("planning", "plan", {}, PlanEnvelope, {}) is None
-    assert r.ledger.entries()[-1]["outcome"] == "invalid_output"
+    assert [e["outcome"] for e in r.ledger.entries()] == ["truncated", "truncated"]
+    assert [json.loads(q.content)["max_tokens"] for q in mock.requests] == [8000, 16000]
+    files = sorted((tmp_path / "diagnostics").glob("*.json"))
+    assert len(files) == 2 and all(KEY not in f.read_text() and "[redacted]" in f.read_text() for f in files)
+    assert all(e["cost_usd"] == 0.00042 for e in r.ledger.entries()), "truncated calls are still charged"
+
+
+@pytest.mark.asyncio
+async def test_truncation_retry_succeeds_on_the_same_model(openrouter_env, tmp_path):
+    mock = Mock((200, completion('{"plan_json": "{', finish="length")), (200, completion('{"plan_json": "{}"}')))
+    r, _ = router(tmp_path, {"openrouter": provider(mock)}, {"planning": "openrouter:m,gemini:weak"}, max_usd=None)
+    assert (await r.call("planning", "plan", {}, PlanEnvelope, {})).plan_json == "{}"
+    assert [e["model"] for e in r.ledger.entries()] == ["m", "m"], "no fallback to a weaker model"
 
 
 @pytest.mark.asyncio

@@ -368,6 +368,11 @@ class Engine:
             try:
                 args = render(read.args, env)
             except expr.ExprError as exc:
+                if read.optional:
+                    # An optional read that does not apply to this event (e.g. no
+                    # subscription on an order complaint) is absent, not an error.
+                    env["reads"][read.name] = None
+                    continue
                 raise PermanentError("missing_event_field") from exc
             try:
                 env["reads"][read.name] = unwrap(await self.world.read(read.tool, args))

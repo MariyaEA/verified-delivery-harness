@@ -26,6 +26,7 @@ from pydantic import BaseModel, ValidationError
 from ..productkit import spec
 from ..productkit.spec import Mold, Rule
 from .catalog import app_catalog, classify, planner_view, webhooks
+from .models import write_diagnostic
 
 LANGUAGE = """Mold rules. Each rule: id, title, requirement_ids, trigger
 {kind:event,event:"a.b"} or {kind:schedule,daily_at:"HH:MM",timezone:"UTC" (IANA)|every_minutes:N},
@@ -35,9 +36,16 @@ is each element), when, handoff_when, amount (integer cents), approval_threshold
 (e.g. "d.approval_threshold"), steps/otherwise/handoff/on_rejected
 [{tool,args,when,money,amount_arg}]. Args are literals or "=expression".
 Expression roots: event, reads, d (decisions), now, item, amount, model, subject.
-Functions: len min max abs int days_between percent_of contains_any coalesce lower clamp.
-Money: amounts from reads, d and constants only; a money step passes "=amount".
-Every money rule needs approval_threshold and an approvals block."""
+Functions: len min max abs int days_between percent_of contains_any coalesce lower clamp str digest
+hours_between(start,end,tz) next_weekday(start,"Saturday",tz) iso_week(date,tz)
+find(text,pattern) (first match of a short pattern without + or *, e.g. "\\d{4}-W\\d{2}"; never for money).
+Money: amounts come ONLY from trusted tool data (reads.<name>.<numeric field>) and grounded decisions (d.<id>),
+combined with arithmetic. Never from event fields, model extraction, approval data, free text or find().
+Approval never makes an untrusted amount safe: if no trusted amount exists, the rule moves no money and
+hands off to a person (a notify step in handoff, handoff_when true).
+A money step passes "=amount". Every money rule needs approval_threshold and an approvals block.
+d.approval_threshold applies only to payments within its decision's applies_to scope.
+Compact output: omit every field equal to its default (null, [], "true", "Handled"); short titles."""
 
 
 class PlanEnvelope(BaseModel):
@@ -223,12 +231,17 @@ async def plan(router, context, order, analysis, tools, version, previous: Mold 
         try:
             mold = build_mold(json.loads(envelope.plan_json), base)
         except (json.JSONDecodeError, ValidationError, TypeError) as exc:
-            errors = [f"schema: {type(exc).__name__}"]
+            errors = [f"schema: {type(exc).__name__}: {str(exc)[:300]}"]
             notes.append(f"planning {step}: invalid mold shape")
+            write_diagnostic(router.diagnostics, f"planning-{step}-rejected",
+                             {"reason": "invalid mold shape", "errors": errors, "plan_json": envelope.plan_json})
             continue
         errors = spec.validate(mold, catalog)
         if errors:
             data["invalid_rules"] = [rule.model_dump() for rule in mold.rules]
+            write_diagnostic(router.diagnostics, f"planning-{step}-rejected",
+                             {"reason": "validation", "errors": errors,
+                              "rules": data["invalid_rules"], "plan_json": envelope.plan_json})
         if not errors:
             notes.append(f"planning {step}: model plan validated")
             return mold, notes
@@ -258,21 +271,32 @@ async def repair_candidate(router, context, mold, tools, feedback):
         "tools": planner_view(tools), "candidate": mold.model_dump(), "feedback": feedback,
     }
     answer = await router.call("planning", "verification_repair", data, PlanEnvelope, context)
+
+    def reject(reason, **detail):
+        write_diagnostic(router.diagnostics, "planning-verification_repair-rejected",
+                         {"reason": reason, "feedback_gate": (feedback or {}).get("gate"), **detail})
+
     if answer is None:
-        return None
+        return reject("no valid model output (see the ledger and any invalid-output diagnostic)")
     try:
         raw = json.loads(answer.plan_json)
-        if not isinstance(raw, dict) or not raw.get("rules"):
-            return None
-        fields = ("rules", "approvals", "extraction")
-        original = mold.model_dump()
-        update = {k: raw[k] for k in fields if k in raw}
+    except ValueError as exc:
+        return reject("plan_json is not JSON", error=str(exc)[:300])
+    if not isinstance(raw, dict) or not raw.get("rules"):
+        return reject("no rules in the replacement", plan_json=answer.plan_json)
+    fields = ("rules", "approvals", "extraction")
+    original = mold.model_dump()
+    update = {k: raw[k] for k in fields if k in raw}
+    try:
         repaired = Mold.model_validate({**original, **update})
-        if repaired == mold or spec.validate(repaired, app_catalog(tools)):
-            return None
-        return repaired
-    except (ValueError, TypeError):
-        return None
+    except (ValueError, TypeError) as exc:
+        return reject("replacement does not fit the mold schema", error=str(exc)[:2000], plan_json=answer.plan_json)
+    if repaired == mold:
+        return reject("replacement is identical to the failed candidate")
+    errors = spec.validate(repaired, app_catalog(tools))
+    if errors:
+        return reject("validation", errors=errors, rules=[r.model_dump() for r in repaired.rules])
+    return repaired
 
 
 async def reconcile_examples(mold: Mold, previous: Mold, change_examples) -> Mold:

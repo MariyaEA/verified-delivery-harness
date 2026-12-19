@@ -14,8 +14,10 @@ Standard library only.
 from __future__ import annotations
 
 import ast
-from datetime import date, datetime
+import re
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo
 
 MAX_LENGTH = 400
 
@@ -70,6 +72,72 @@ def clamp(value, low, high):
     return max(low, min(high, value))
 
 
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def _instant(value, tz="UTC"):
+    """An aware datetime. A date alone is midnight in ``tz``."""
+    if isinstance(value, datetime):
+        moment = value
+    elif isinstance(value, date):
+        moment = datetime(value.year, value.month, value.day)
+    elif isinstance(value, str) and value.strip():
+        text = value.strip().replace("Z", "+00:00")
+        try:
+            moment = datetime.fromisoformat(text)
+        except ValueError as exc:
+            raise ExprError("not a time") from exc
+    else:
+        raise ExprError("not a time")
+    if moment.tzinfo is None:
+        try:
+            moment = moment.replace(tzinfo=ZoneInfo(tz))
+        except Exception as exc:
+            raise ExprError("unknown time zone") from exc
+    return moment
+
+
+def hours_between(start, end, tz="UTC"):
+    """Hours from start to end; a date-only value is local midnight in tz."""
+    return (_instant(end, tz) - _instant(start, tz)).total_seconds() / 3600
+
+
+def next_weekday(start, day, tz="UTC"):
+    """ISO date of the first ``day`` (e.g. "Saturday") on or after start's local date."""
+    if not isinstance(day, str) or day.strip().casefold()[:3] not in [d[:3] for d in WEEKDAYS]:
+        raise ExprError("not a weekday")
+    target = [d[:3] for d in WEEKDAYS].index(day.strip().casefold()[:3])
+    local = _instant(start, tz).astimezone(ZoneInfo(tz)).date()
+    return (local + timedelta(days=(target - local.weekday()) % 7)).isoformat()
+
+
+def iso_week(value, tz="UTC"):
+    """ISO week of a date or time, as "2026-W02"."""
+    local = _instant(value, tz).astimezone(ZoneInfo(tz)).date() if not (
+        isinstance(value, str) and len(value.strip()) == 10) else _date(value)
+    year, week, _ = local.isocalendar()
+    return f"{year}-W{week:02d}"
+
+
+FIND_PATTERN = re.compile(r"[\w\s\\\-:/.\[\]{}()?|,^$]{1,60}")
+
+
+def find(text, pattern):
+    """The first match of a short pattern in text, or None. Deterministic: it
+    reads a constrained value (a week, a reference) out of free text without
+    a model. Patterns are short and may not nest repetition; money
+    expressions may not use it (spec.validate)."""
+    if not isinstance(text, str) or not isinstance(pattern, str) or not FIND_PATTERN.fullmatch(pattern):
+        raise ExprError("invalid find pattern")
+    if re.search(r"[)\]][*+?{]|[*+][*+{]|\{\d*,?\d*\}[*+{]", pattern):
+        raise ExprError("nested repetition in find pattern")
+    try:
+        match = re.search(pattern, text[:4000])
+    except re.error as exc:
+        raise ExprError("invalid find pattern") from exc
+    return match.group(0) if match else None
+
+
 def digest(value):
     """Short canonical digest of JSON data: a semantic identity for content."""
     import hashlib
@@ -93,6 +161,10 @@ FUNCTIONS = {
     "clamp": clamp,
     "digest": digest,
     "str": str,
+    "hours_between": hours_between,
+    "next_weekday": next_weekday,
+    "iso_week": iso_week,
+    "find": find,
 }
 
 _ALLOWED = (

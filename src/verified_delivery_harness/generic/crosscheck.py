@@ -23,7 +23,7 @@ import os
 from pydantic import BaseModel
 
 from ..productkit.spec import Evidence
-from .analysis import grounded
+from .analysis import approval_limit, grounded
 
 NUMERIC = {"approval_threshold_cents", "cents", "percent", "window_days", "days", "minutes"}
 
@@ -59,8 +59,23 @@ def request(mold, index, change=False):
     }
 
 
+def stated_values(decision):
+    """The figures the evidence itself states for a decision. An inclusive
+    approval limit ("EUR 300.00 or more") is stored as amount > 29999, so the
+    evidence says 30000; the boundary is re-read from the decision's own
+    quoted evidence. Any other figure still disagrees."""
+    values = {decision.value}
+    if decision.kind == "approval_threshold_cents" and isinstance(decision.value, int):
+        for ev in decision.evidence:
+            limit = approval_limit(ev.quote, bare_ok=True)
+            if limit and limit[1] and limit[0] == decision.value + 1:
+                values.add(limit[0])
+    return values
+
+
 def compare(mold, envelope: CrossCheckEnvelope | None, index):
     values = {d.id: d.value for d in mold.decisions if d.kind in NUMERIC}
+    stated = {d.id: stated_values(d) for d in mold.decisions if d.kind in NUMERIC}
     result = {"compared": 0, "agree": [], "disagree": [], "ungrounded": 0, "unstated": 0}
     if envelope is None:
         result["status"] = "unavailable"
@@ -85,9 +100,8 @@ def compare(mold, envelope: CrossCheckEnvelope | None, index):
             result["ungrounded"] += 1
             continue
         result["compared"] += 1
-        same = values[f.decision_id] == value or (
-            isinstance(values[f.decision_id], int | float) and abs(values[f.decision_id] - value) < 1e-9
-        )
+        same = any(v == value or (isinstance(v, int | float) and abs(v - value) < 1e-9)
+                   for v in stated[f.decision_id])
         (result["agree"] if same else result["disagree"]).append(f.decision_id)
     result["status"] = "disagree" if result["disagree"] else "agree"
     return result

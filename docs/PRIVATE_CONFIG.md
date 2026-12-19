@@ -40,7 +40,7 @@ OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 OPENROUTER_MODEL=anthropic/claude-sonnet-5.5
 OPENROUTER_EXAMINER_MODEL=openai/gpt-6-luna
 OPENROUTER_RUNTIME_MODEL=anthropic/claude-haiku-5.5
-OPENROUTER_MODEL_OPTIONS={"anthropic/claude-sonnet-5.5":{"max_tokens":12000}}
+OPENROUTER_MODEL_OPTIONS={"anthropic/claude-sonnet-5.5":{"max_tokens":32000}}
 HARNESS_MODEL_PRICES={"anthropic/claude-sonnet-5.5":{"input_per_mtok":2.0,"output_per_mtok":10.0},"openai/gpt-6-luna":{"input_per_mtok":0.2,"output_per_mtok":1.0},"anthropic/claude-haiku-5.5":{"input_per_mtok":0.1,"output_per_mtok":0.5}}
 HARNESS_MODEL_MAX_USD=1.0
 HARNESS_EXAMINER_CROSSCHECK=advisory
@@ -49,7 +49,8 @@ HARNESS_EXAMINER_CROSSCHECK=advisory
 - The model IDs are proposals from OpenRouter's public catalog (2026-12-19). They are confirmed only after the paid smoke check passes.
 - `HARNESS_MODEL_PRICES` makes the spend guard estimate each call from configured prices and an approximate token count instead of the flat `HARNESS_MODEL_RESERVE_USD` ($0.10). Use the worst-case per-endpoint prices that the free check prints.
 - `HARNESS_MODEL_MAX_USD` limits admission using estimated reservations and settled costs for this attempt (SQLite-backed, survives restarts). Billed costs may exceed estimates, so use a provider-side limit too. With a $3 weekly key, leave room for the smoke check and an optional live rehearsal.
-- To make OpenRouter primary instead of Gemini: `HARNESS_STAGE_ROUTES={"analysis":"openrouter:anthropic/claude-sonnet-5.5,gemini:<model>","planning":"openrouter:anthropic/claude-sonnet-5.5,gemini:<model>"}`.
+- To make OpenRouter primary instead of Gemini: `HARNESS_STAGE_ROUTES={"analysis":"openrouter:anthropic/claude-sonnet-5.5,gemini:<model>","planning":"openrouter:anthropic/claude-sonnet-5.5"}`. Planning has no flash-lite fallback: in attempt two it returned a 125-token plan after Sonnet was truncated; a truncated Sonnet answer is now retried on Sonnet.
+- Output and time: Sonnet 5.5 allows 128K output tokens (Anthropic docs); 32,000 leaves room for a plan (attempt two used 11-12K). At about 160 output tokens per second a full 32K answer needs ~200 s, so use `HARNESS_MODEL_TIMEOUT=240` and `HARNESS_REPAIR_TIMEOUT_S=420`. Each Sonnet call reserves about $0.36 under the cap (≈18K input at $2/M plus 32K output at $10/M).
 - Runtime extraction tries Gemini, then `OPENROUTER_RUNTIME_MODEL` (never the builder model). Override with `HARNESS_RUNTIME_ROUTE`.
 - Never set `GEMINI_BASE_URL` or `HARNESS_ALLOW_LOOPBACK_WORLD` for a real run.
 

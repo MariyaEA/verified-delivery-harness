@@ -148,6 +148,8 @@ class GenericPipeline:
             raise GateFailed("Base release missing")
         folder = self.root / "orders" / oid
         folder.mkdir(parents=True, exist_ok=True)
+        # Private, git-ignored: sanitized invalid model output and rejection reasons.
+        self.router.diagnostics = folder / "diagnostics"
         factory = self.factory_client(order)
 
         # ---- analysis ------------------------------------------------------
@@ -179,7 +181,8 @@ class GenericPipeline:
                      "requirement needs examples for each of its obligations. "
                      "a distinct input, evidence quoted verbatim, World read fixtures by tool then first argument value, "
                      "and concrete expected effects or forbidden tools. Cover every baseline and added requirement. "
-                     "For schedule events supply payload.slot as specified. JSON encode each array.",
+                     "For schedule events supply payload.slot as specified. JSON encode each array. "
+                     "Expected payment, credit and approval amounts must follow from numbers in the example's World read fixtures and grounded decisions or quoted figures, never from customer text; when no trusted amount exists, the expected behavior moves no money and hands off to a person.",
              "example_schema": spec.Example.model_json_schema(), "decision_schema": spec.Decision.model_json_schema(),
              "tools": app_tools, "untrusted_order": order["request_text"][:6000],
              "untrusted_pages": discovery["pages"],
@@ -198,6 +201,7 @@ class GenericPipeline:
         envelope = await self.router.call("analysis", "refine", refine, analysis_mod.AnalysisEnvelope, ctx)
         index = analysis_mod.evidence_index(order, discovery)
         notes = analysis_mod.merge_model(result, envelope, index, set(catalog))
+        notes += analysis_mod.drop_untrusted_money(result, catalog)
         for d in result["decisions"]:
             if previous and any(p.id == d.id and p.value != d.value for p in previous.decisions):
                 notes.append(f"decision {d.id} updated by this change")
@@ -209,6 +213,7 @@ class GenericPipeline:
                 "examples": [e.model_dump() for e in result["examples"]],
                 "defaults": result["defaults"], "open_questions": result["open_questions"], "notes": notes,
                 "amendments": result.get("amendments", []),
+                "rejected_examples": result.get("rejected_examples", []),
                 **extra,
             }, indent=2))
 
@@ -239,7 +244,8 @@ class GenericPipeline:
                     "task": "Produce grounded executable examples ONLY for requirements_to_cover, with requirement_ids "
                             "naming exactly that requirement. For each obligation_to_cover, an example must quote that "
                             "statement verbatim as evidence (same ref) and its expected effects, forbidden tools, status "
-                            "or approval must show it. Inputs must differ from existing_examples. JSON encode each array.",
+                            "or approval must show it. Inputs must differ from existing_examples. JSON encode each array. "
+                            "Expected payment, credit and approval amounts must follow from numbers in the example's World read fixtures and grounded decisions or quoted figures, never from customer text; when no trusted amount exists, the expected behavior moves no money and hands off to a person.",
                     "requirements_to_cover": [r.model_dump() for r in result["requirements"] if r.id in missing],
                     "obligations_to_cover": found["missing"],
                     "existing_examples": [e.model_dump() for e in result["examples"]],
@@ -254,6 +260,7 @@ class GenericPipeline:
                                and set(x.get("requirement_ids") or []) <= missing and x.get("requirement_ids")]
                     notes += analysis_mod.merge_model(
                         result, analysis_mod.AnalysisEnvelope(examples_json=json.dumps(offered)), index, set(catalog))
+                    notes += analysis_mod.drop_untrusted_money(result, catalog)
                 found = self.coverage(result, previous, set(catalog), worked)
                 corrections += found["corrections"]
                 unlabeled += found["unlabeled"]

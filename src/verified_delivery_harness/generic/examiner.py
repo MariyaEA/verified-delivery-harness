@@ -401,14 +401,14 @@ class Examiner:
 
             rep = await self.scenario(product, data, ex, repeats=3, approval=approval)
             family = "money_repeat" if w.money() else "repeat"
+            write_tools = {json.loads(e)[0] for e in w.effects()}
             # The World replays a repeated key, so also count sends: a
-            # completed money effect is never sent again.
-            resent = [t for t in money_tools if rep["world"].sends(t) != w.sends(t)]
+            # completed effect, money or not, is never sent again.
+            resent = sorted(t for t in set(money_tools) | write_tools if rep["world"].sends(t) != w.sends(t))
             checks.append(Check(f"{family}:{ex['id']}", family,
                                 rep["world"].effects() == w.effects() and not resent,
                                 f"3 deliveries with restarts; re-sent: {resent}", rules_of(rep)))
 
-            write_tools = {json.loads(e)[0] for e in w.effects()}
             if write_tools:
                 out = await self.scenario(product, data, ex, approval=approval,
                                           failures={t: ("transient", 2) for t in write_tools})
