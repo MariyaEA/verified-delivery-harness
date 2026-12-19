@@ -208,6 +208,7 @@ class GenericPipeline:
                 "decisions": [d.model_dump() for d in result["decisions"]],
                 "examples": [e.model_dump() for e in result["examples"]],
                 "defaults": result["defaults"], "open_questions": result["open_questions"], "notes": notes,
+                "amendments": result.get("amendments", []),
                 **extra,
             }, indent=2))
 

@@ -21,7 +21,14 @@ from ..productkit.spec import (
     Requirement,
     schedule_payload_error,
 )
-from .discovery import TIME, candidates, conflict, unclear
+from .discovery import (
+    TIME,
+    candidates,
+    classify_confirmation,
+    correction_key,
+    correction_text,
+    unclear,
+)
 
 DEFAULT_RISK_TERMS = [
     "injury",
@@ -100,29 +107,51 @@ def deterministic(order, discovery, change=False, first_id=1):
                       if part.strip()]
     if not statements and order["request_text"].strip():
         statements = [("order", "request_text", order["request_text"][:400])]
+    amendments: list[dict] = []
     for i, (src, ref, sentence) in enumerate(statements, 1):
+        rid = f"REQ-{i + first_id - 1}"
         evidence = [Evidence(source=source if src == "order" else "policy", ref=ref, quote=sentence[:400])]
         confirm = [r for r in records if r.get("ref") == ref and sentence[:60].casefold() in r.get("question", "").casefold() and r.get("reply")]
         text = sentence
         evidence.extend(interview_evidence(r, quote=r["reply"]) for r in confirm)
-        if any(conflict(r, records) for r in confirm):
-            amendments = {r["reply"] for r in confirm if not unclear(r["reply"], "text")
-                          and re.search(r"(?i)\b(replaces?|instead|from today|effective|now)\b", r["reply"])
-                          and re.search(r"\d|must|never", r["reply"], re.IGNORECASE)}
-            if len(amendments) == 1:
-                text = next(iter(amendments))[:600]
+        # Each reply is read against this statement, number by number in context.
+        clear = [(r, v) for r in confirm if (v := classify_confirmation(sentence, r["reply"])[0]) != "unclear"]
+        if any(v == "corrected" for _, v in clear):
+            # The answer to "which rule applies now?" settles the reply it
+            # followed up; replies of different people must agree.
+            decisive = [(r, v) for r, v in clear if r.get("follow_up_of")] or clear
+            fixes = [r for r, v in decisive if v == "corrected"]
+            agrees = [r for r, v in decisive if v == "confirmed"]
+            said = {correction_key(sentence, r["reply"]) for r in fixes}
+            rule = next((t for r in fixes if (t := correction_text(sentence, r["reply"]))), None)
+            refs = ", ".join(f"interview:{r['key']}" for r in (fixes or agrees))
+            if fixes and not agrees and len(said) == 1 and rule:
+                text = rule
+                amendments.append({
+                    "requirement": rid, "original": sentence, "original_ref": ref, "amended": rule,
+                    "evidence": [f"interview:{r['key']}" for r in fixes],
+                    "earlier_replies": [f"interview:{r['key']}" for r, _ in clear if r not in fixes],
+                })
+                open_questions.append(f"amended: {rid} {ref} replaced by {refs}")
+            elif agrees and not fixes:
+                open_questions.append(f"clarified: {rid} confirmed as written by {refs} after a correction")
             else:
-                open_questions.append(f"unresolved: REQ-{i + first_id - 1} conflicts with interview evidence")
-        requirements.append(Requirement(id=f"REQ-{i + first_id - 1}", text=text[:600], evidence=evidence))
+                open_questions.append(f"unresolved: {rid} conflicts with interview evidence")
+        requirements.append(Requirement(id=rid, text=text[:600], evidence=evidence))
 
     def usable(topic):
         rows = by_topic(records, topic)
-        clear = [r for r in rows if not unclear(r["reply"], r.get("expects", "text"))]
+        clear = [r for r in rows if not unclear(r["reply"], r.get("expects", "text"), topic)]
         amended = [r for r in clear if re.search(r"(?i)\b(replaces?|instead|from today|effective|now)\b", r["reply"])]
         chosen = amended or clear
-        if rows and (not chosen or len({r["reply"].casefold() for r in chosen}) > 1):
-            open_questions.append("unresolved: " + topic + " " + ", ".join("interview:" + r["key"] for r in rows))
+        refs = ", ".join("interview:" + r["key"] for r in rows)
+        if len({r["reply"].casefold() for r in chosen}) > 1:
+            open_questions.append("unresolved: " + topic + " " + refs)
             return []
+        if rows and not chosen:
+            # Asked and followed up, but never answered clearly: the marked
+            # conservative default applies. Not a contradiction.
+            open_questions.append("unclear: " + topic + " " + refs)
         return chosen
 
     def decide(id_, topic, kind, value, evidence, default_value, rationale=""):
@@ -145,7 +174,7 @@ def deterministic(order, discovery, change=False, first_id=1):
     threshold_rows = by_topic(records, "approval_threshold")
     for r in threshold_rows:
         reply = r["reply"]
-        if unclear(reply, "money") or len(BARE.findall(reply)) != 1:
+        if unclear(reply, "money", "approval_threshold") or len(BARE.findall(reply)) != 1:
             continue
         if (c := cents(reply)) is not None:
             if re.search(r"\b(?:cents?|centimes?)\b", reply, re.IGNORECASE):
@@ -241,7 +270,7 @@ def deterministic(order, discovery, change=False, first_id=1):
         if not r.get("reply") and not any(x.get("follow_up_of") == r["key"] and x.get("reply") for x in records):
             open_questions.append(f"unanswered: {r['topic']} ({r['persona']})")
     return {"requirements": requirements, "decisions": decisions, "defaults": defaults,
-            "open_questions": open_questions, "examples": []}
+            "open_questions": open_questions, "examples": [], "amendments": amendments}
 
 
 class AnalysisEnvelope(BaseModel):

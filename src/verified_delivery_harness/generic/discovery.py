@@ -23,6 +23,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 QUESTION_LIMIT = 60
@@ -155,12 +156,36 @@ def best_person(people, text, roles=(), load=None):
     return min(people, key=score)["id"]
 
 
-def unclear(reply: str | None, expects: str) -> str | None:
+# A reply that answers a different question than the one asked: the World's
+# people may point at what they can talk about, or answer with an unrelated
+# fact. Either is treated as unclear so the follow-up budget is used.
+DEFLECT = re.compile(
+    r"\b(ask me about|i can (?:only )?(?:tell|help) you (?:about|with)|(?:that'?s|that is|it'?s) not "
+    r"(?:something|my)|i (?:don'?t|do not) (?:handle|deal with|cover)|someone else|another team)\b",
+    re.IGNORECASE,
+)
+# What a usable answer to each harness topic question must at least touch.
+# These belong to the harness's own questions, not to any client.
+TOPIC_SIGNAL = {
+    "approval_threshold": re.compile(r"approv|above|over\b|more than|exceed|limit|threshold|sign.?off|any amount|"
+                                     r"every (?:payment|refund|credit)|always|\$", re.IGNORECASE),
+    "approval_channel": re.compile(r"#|channel", re.IGNORECASE),
+    "schedule": re.compile(r"recurr|every|daily|weekly|each\b|nightly|morning|evening|job|report|\brun|"
+                           r"schedul|no recurring|\bnone\b", re.IGNORECASE),
+    "outages": re.compile(r"minute|hour|second|wait|down|outage|tell|alert|escalat|immediately", re.IGNORECASE),
+}
+
+
+def unclear(reply: str | None, expects: str, topic: str | None = None) -> str | None:
     """Why a reply needs a follow-up, or None when it is usable."""
     if not isinstance(reply, str) or not reply.strip():
         return "no_reply"
+    if DEFLECT.search(reply):
+        return "deflected"  # before HEDGE: "ask me about…" is not "ask <someone>"
     if HEDGE.search(reply):
         return "hedged"
+    if topic in TOPIC_SIGNAL and len(reply.split()) > 6 and not TOPIC_SIGNAL[topic].search(reply):
+        return "off_topic"  # a longer reply about something else; a bare "10:00 UTC" is an answer
     if expects in ("number", "money") and not NUMBER.search(reply):
         return "no_number"
     if expects == "time" and not TIME.search(reply) and "no recurring" not in reply.casefold():
@@ -170,13 +195,173 @@ def unclear(reply: str | None, expects: str) -> str | None:
     return None
 
 
+# ---- confirmations: numbers compared in their business context -------------
+UNITS = {
+    "second": "second", "seconds": "second", "sec": "second", "secs": "second",
+    "minute": "minute", "minutes": "minute", "min": "minute", "mins": "minute",
+    "hour": "hour", "hours": "hour", "hr": "hour", "hrs": "hour",
+    "day": "day", "days": "day", "week": "week", "weeks": "week",
+    "month": "month", "months": "month", "year": "year", "years": "year",
+    "%": "percent", "percent": "percent",
+}
+STOP = frozenset(re.findall(r"\S+", """about above after again also always another because been before being below between both
+cannot could does doing down during each every from further have having here into just more most must
+never once only other over same should some still such than that their them then there these they this
+those through under until very were what when where which while will with within would your yours you
+please exactly right today state rule anything differs numbers exceptions timing read"""))
+QUANTITY = re.compile(
+    r"(?P<money>[$€£]\s?\d[\d,]*(?:\.\d+)?)"
+    r"|(?P<clock>\b(?:[01]?\d|2[0-3]):[0-5]\d\b(?:\s*[ap]\.?m\b\.?)?|\b(?:1[0-2]|0?[1-9])\s*[ap]\.?m\b\.?)"
+    r"|(?<![\w.])(?P<num>\d[\d,]*(?:\.\d+)?)(?:\s*(?P<unit>%|[A-Za-z]+))?",
+    re.IGNORECASE,
+)
+NEGATION = re.compile(
+    r"^\W*(?:no\b|nope|not (?:quite|exactly|any ?more)|incorrect|wrong)|\b(?:out of date|outdated|no longer|stale|"
+    r"(?:has|have|was|were) changed|not (?:right|correct|true) any ?more|is (?:wrong|incorrect)|replaced by)\b",
+    re.IGNORECASE,
+)
+AFFIRM = re.compile(
+    r"^\W*(?:yes|yep|yeah|correct|confirmed|exactly|that'?s (?:right|correct)|that is (?:right|correct)|"
+    r"right\b|still (?:true|right|correct|applies))",
+    re.IGNORECASE,
+)
+CONTRAST = re.compile(r"\b(instead|now|no longer|not|rather than|replac\w*|changed|old|previous|used to|was|gone)\b",
+                      re.IGNORECASE)
+RULE = re.compile(r"\d|\b(must|never|only|always|no longer|close|closes|within|before|after|requires?|need)\b",
+                  re.IGNORECASE)
+
+
+def _norm_number(text):
+    try:
+        return format(Decimal(text.replace(",", "")).normalize(), "f")
+    except InvalidOperation:
+        return text
+
+
+def _clock(text):
+    m = re.match(r"(\d{1,2})(?::(\d{2}))?\s*([ap])?", text.strip(), re.IGNORECASE)
+    hour, minute, half = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+    if half == "p" and hour < 12:
+        hour += 12
+    if half == "a" and hour == 12:
+        hour = 0
+    return f"{hour:02d}:{minute:02d}"
+
+
+def quantities(text):
+    """(unit, value) pairs: money, clock times, and numbers with the unit
+    beside them ("48 hours", "day 30", "2 meals"). A number with no unit
+    keeps an empty unit and is only ever compared with other bare numbers."""
+    out = []
+    for m in QUANTITY.finditer(text or ""):
+        if m.group("money"):
+            out.append(("money", _norm_number(re.sub(r"^[$€£]\s?", "", m.group("money")))))
+        elif m.group("clock"):
+            out.append(("clock", _clock(m.group("clock"))))
+        else:
+            word = (m.group("unit") or "").casefold()
+            before = re.search(r"([A-Za-z]+)\s*$", (text or "")[: m.start()])
+            if word in UNITS:
+                unit = UNITS[word]
+            elif before and before.group(1).casefold() in UNITS:
+                unit = UNITS[before.group(1).casefold()]
+            elif len(word) >= 3 and word not in STOP and word not in {"and", "the", "for", "are", "per"}:
+                unit = word.rstrip("s")
+            else:
+                unit = ""
+            out.append((unit, _norm_number(m.group("num"))))
+    return out
+
+
+DURATION = {"second", "minute", "hour", "day", "week", "month", "year"}
+
+
+def stems(text):
+    """Content words, for telling whether two sentences talk about the same
+    thing. Units ("hours", "days") say nothing about the subject."""
+    return {w[:5] for w in re.findall(r"[a-z]{4,}", (text or "").casefold()) if w not in STOP and w not in UNITS}
+
+
+def reply_sentences(text):
+    return [s for s in re.split(r"(?<=[.!?;])\s+|\n+", text or "") if s.strip()]
+
+
+def classify_confirmation(quote: str, reply: str | None):
+    """How a reply answers "We read this: <quote> Is that exactly right today?".
+
+    Returns (verdict, detail), verdict "confirmed", "corrected" or "unclear".
+    Numbers are compared only inside the reply sentences that talk about the
+    same thing as the quote (shared content words), and only unit for unit:
+    an unrelated number elsewhere in the reply is ignored, and the quoted
+    number turning up in an unrelated sentence confirms nothing."""
+    reason = unclear(reply, "text")
+    if reason:
+        return "unclear", {"reason": reason}
+    topic = stems(quote)
+    related = [s for s in reply_sentences(reply) if stems(s) & topic]
+    # The reply's own statement of this rule: its sentence(s) closest to the quote.
+    top = max((len(stems(s) & topic) for s in related), default=0)
+    best = [s for s in related if len(stems(s) & topic) == top]
+    stated = units_of([quote])
+    said, said_best = units_of(related), units_of(best)
+    contrast = bool(CONTRAST.search(" ".join(best)))
+    changed = {}
+    for unit, values in stated.items():
+        near = said_best.get(unit, set())
+        other_duration = unit in DURATION and not near and any(u in DURATION for u in said_best)
+        if (near and (not values <= near or (near - values and contrast))) or other_duration or \
+                (said.get(unit) and not values & said[unit]):
+            changed[unit] = sorted(near or said.get(unit) or
+                                   {f"{v} {u}" for u in said_best if u in DURATION for v in said_best[u]})
+    detail = {"related": related, "changed": changed}
+    if changed:
+        return "corrected", detail
+    if NEGATION.search(reply):
+        return "corrected", {**detail, "negated": True}
+    if AFFIRM.search(reply):
+        return "confirmed", detail
+    if stated and all(said_best.get(u, set()) >= v for u, v in stated.items()):
+        return "confirmed", detail
+    shared = set().union(*(stems(s) for s in related)) & topic if related else set()
+    if not stated and len(shared) >= max(2, (len(topic) + 1) // 2):
+        return "confirmed", detail
+    return "unclear", {**detail, "reason": "off_topic" if not related else "not_confirmed"}
+
+
+def units_of(sentences):
+    out: dict[str, set] = {}
+    for sentence in sentences:
+        for unit, value in quantities(sentence):
+            out.setdefault(unit, set()).add(value)
+    return out
+
+
+def correction_key(quote, reply):
+    """What a correction says, to compare two corrections of one statement:
+    the corrected quantities, else the related text."""
+    _, detail = classify_confirmation(quote, reply)
+    if detail.get("changed"):
+        return json.dumps(detail["changed"], sort_keys=True)
+    return " ".join(" ".join(detail.get("related", [])).casefold().split())
+
+
+def correction_text(quote, reply):
+    """The corrected rule in the person's words, or None when the reply says
+    the quote is wrong without stating what applies instead."""
+    _, detail = classify_confirmation(quote, reply)
+    text = " ".join(s for s in detail.get("related", []) if RULE.search(s))
+    return text[:600] or None
+
+
+def quoted(question):
+    m = re.search(r'We read this: "(.*)" Is that exactly right today', question or "", re.DOTALL)
+    return m.group(1) if m else ""
+
+
 def conflict(record, records):
     reply = record.get("reply") or ""
     if record["topic"].startswith("confirm:"):
-        quote = record["question"].split('"')[1] if '"' in record["question"] else ""
-        stated = set(re.findall(r"\d+", quote))
-        said = set(re.findall(r"\d+", reply))
-        return bool((said and stated and said != stated) or re.match(r"(?i)no\b", reply))
+        return classify_confirmation(quoted(record["question"]), reply)[0] == "corrected"
     if record["topic"] in {"outages", "test_mode", "schedule", "approval_channel", "approval_threshold"}:
         return any(other["topic"] == record["topic"] and other.get("reply") and
                    other["reply"].casefold() != reply.casefold() and not other.get("follow_up_of")
@@ -373,15 +558,24 @@ class GenericDiscovery:
         for r in records:
             if r.get("follow_up_of") or r["topic"].startswith("followup"):
                 continue
-            reason = unclear(r.get("reply"), r.get("expects", "text"))
-            if conflict(r, records) and (not reason or r["topic"].startswith("confirm:")):
+            confirm = r["topic"].startswith("confirm:")
+            reason = unclear(r.get("reply"), r.get("expects", "text"), None if confirm else r["topic"])
+            if confirm:
+                verdict, detail = classify_confirmation(quoted(r["question"]), r.get("reply"))
+                if verdict == "corrected" or NEGATION.search(r.get("reply") or ""):
+                    reason = "conflict"  # "No, that's out of date…": ask which rule applies now
+                elif verdict == "unclear":
+                    reason = reason or detail.get("reason", "not_confirmed")
+            elif conflict(r, records) and not reason:
                 reason = "conflict"
             if not reason:
                 continue
             target = redirect(r.get("reply"), people)
             persona = target if target in ids else r["persona"]
-            if reason == "no_reply" and len(ids) > 1:
-                persona = next(p for p in sorted(ids) if p != r["persona"])
+            if target not in ids and reason in ("no_reply", "deflected", "off_topic") and len(ids) > 1:
+                # Someone else may know: the best-matching other person.
+                others = [p for p in people if p["id"] != r["persona"]]
+                persona = best_person(others, r["question"])
             hint = {
                 "number": " Please answer with just the number.",
                 "money": " Please answer with the dollar amount.",

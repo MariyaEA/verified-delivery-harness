@@ -253,6 +253,14 @@ class Budget:
         )
 
 
+def http_timeout_s():
+    """Transport timeout for a provider: the per-call model budget
+    (HARNESS_MODEL_TIMEOUT, enforced by asyncio.wait_for around every call)
+    plus a margin, so the budget is the deadline that governs and no fixed
+    transport limit cuts a valid call short."""
+    return Budget.from_env().timeout + 15.0
+
+
 class ProviderError(Exception):
     def __init__(self, code, reason=""):
         self.reason = reason
@@ -272,7 +280,7 @@ class GeminiProvider:
         from google import genai
         from google.genai import types
 
-        options = {"timeout": 60000, "retry_options": types.HttpRetryOptions(attempts=1)}
+        options = {"timeout": int(http_timeout_s() * 1000), "retry_options": types.HttpRetryOptions(attempts=1)}
         if base := os.getenv("GEMINI_BASE_URL"):
             options["base_url"] = base  # a proxy, or the rehearsal's mock endpoint
         self.client = genai.Client(
@@ -385,7 +393,7 @@ class OpenRouterProvider:
         key = os.environ["OPENROUTER_API_KEY"]
         self.base = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
         self.client = httpx.AsyncClient(
-            timeout=httpx.Timeout(60.0, connect=10.0),
+            timeout=httpx.Timeout(http_timeout_s(), connect=10.0),
             transport=transport,
             headers={"Authorization": f"Bearer {key}", "X-Title": "Verified Delivery Harness"},
         )
