@@ -162,7 +162,8 @@ class GenericPipeline:
             )
             entry["note"] = (
                 f"{discovery['summary']['questions_asked']}/{discovery['summary']['question_limit']} questions, "
-                f"{discovery['summary']['follow_ups']} follow-ups"
+                f"{discovery['summary']['follow_ups']} follow-ups, "
+                f"{len(discovery['people'])} people"
             )
         app_tools = await self.app_tools(order)
         catalog = app_catalog(app_tools)

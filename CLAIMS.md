@@ -43,6 +43,8 @@ Each claim names its evidence. Everything here is local. No live World, live Rel
 - **G10. Webhook signatures.** On the Relay transport the Relay key authenticates every item. Per-webhook HMAC signatures are verified on the HTTP transport (`test_auth.py`), which this run does not use.
 - **G11. Measurements.** No real tokens or costs exist yet. Coding-harness (Claude Code) usage for this work is not available to the harness.
 
+- **G12. First official attempt (larkspur-final-1, 186f18a) failed at analysis.** Two harness defects, no model fault: (1) the obligation heuristic read "48 hours" as an amount an effect must carry, so six valid examples were unlabeled and the order stopped at "Requirement without an executable example"; (2) the World view lists people under `data.personas`, which discovery did not recognise, and a failed or unrecognised view was silently treated as nobody to ask, so 0 questions were asked. Fixed with regressions from the captured analysis (`test_live_failure_regressions.py`): durations, dates and times are conditions, not amounts; personas are parsed; a failed view is retried, recorded and raised. The official attempt state is preserved unchanged.
+
 ## Working-tree verification and remaining risks
 
 - **Final 1.** The main performance risk is real discovery and plan quality under the time budget. The model supplies rules and expressions. The deterministic renderer packages a validated interpreter and the mold. Executable output and local outcomes support the implementation explanation. They do not establish a score or guarantee that a fresh model can pass the gates.

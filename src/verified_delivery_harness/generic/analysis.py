@@ -408,7 +408,16 @@ def link_duplicates(new_requirements, prior_requirements, examples, obligations_
 # it quotes one of that requirement's obligations AND its expected behavior
 # shows that obligation. A shared quote alone is not enough.
 
-TIME_OR_DATE = re.compile(r"\b\d{1,2}:\d{2}\b|\b\d{4}-\d{2}-\d{2}\S*")
+# Numbers that state when or how long (clock times, dates, durations such as
+# "48 hours" or "7 days") are conditions on when a rule applies, shown by an
+# example's timing, not quantities an effect must carry. Money and other
+# counts stay quantities.
+TIME_OR_DATE = re.compile(
+    r"\b\d{1,2}:\d{2}\b|\b\d{4}-\d{2}-\d{2}\S*"
+    r"|\b\d+(?:\.\d+)?\s*-?\s*(?:business\s+|working\s+|calendar\s+)?"
+    r"(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?)\b",
+    re.IGNORECASE,
+)
 CONFIRMATION = re.compile(r"(?i)^\W*(yes|yeah|yep|correct|confirmed|right|exactly|agreed|that'?s (right|correct))\b")
 STOP = {"that", "this", "with", "from", "they", "them", "have", "must", "when", "what", "were", "will", "into",
         "over", "need", "needs", "before", "after", "then", "than", "only", "should", "would", "there", "their",

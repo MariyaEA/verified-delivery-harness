@@ -92,32 +92,55 @@ def candidates(order_text: str, pages: dict[str, str]) -> list[tuple[str, str, s
     return out
 
 
+PERSONA_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,99}$")  # ask_person's documented persona_id
+
+
+def _people_holder(view):
+    """The people listing in a World view: ``personas`` or ``people``, at the
+    top level, under ``data`` or under ``data.run``."""
+    data = view.get("data", view) if isinstance(view, dict) else None
+    for holder in (data, data.get("run") if isinstance(data, dict) else None):
+        if isinstance(holder, dict):
+            for key in ("personas", "people"):
+                if isinstance(holder.get(key), (list, dict)):
+                    return holder[key]
+    return None
+
+
 def people_from_view(view) -> list[dict]:
-    """[{id, role}] from the World view, tolerant of list or mapping shapes."""
-    holders = []
-    if isinstance(view, dict):
-        data = view.get("data", view)
-        holders = [data, data.get("run") if isinstance(data, dict) else None]
-    people = None
-    for holder in holders:
-        if isinstance(holder, dict) and isinstance(holder.get("people"), (list, dict)):
-            people = holder["people"]
-            break
+    """[{id, role}] from the World view, tolerant of list or mapping shapes.
+    Only ids that ask_person accepts are kept; nothing is derived from names."""
+    people = _people_holder(view)
     if people is None:
         return []
     entries = people.items() if isinstance(people, dict) else enumerate(people)
     out = []
     for k, v in entries:
         if isinstance(v, str):
-            out.append({"id": v.casefold(), "role": ""})
+            pid, role = v, ""
         elif isinstance(v, dict):
             pid = v.get("persona_id") or v.get("id") or (k if isinstance(k, str) else None)
-            if isinstance(pid, str) and pid.strip():
-                role = " ".join(
-                    str(v.get(f, "")) for f in ("role", "title", "name", "description", "about")
-                )
-                out.append({"id": pid.casefold(), "role": role[:300]})
+            role = " ".join(str(v.get(f) or "") for f in ("role", "title", "display_name", "name", "description", "about"))
+        else:
+            continue
+        if isinstance(pid, str) and PERSONA_ID.match(pid.strip().casefold()):
+            out.append({"id": pid.strip().casefold(), "role": " ".join(role.split())[:300]})
     return out
+
+
+def view_shape(view, depth=0):
+    """Keys and types only (no values), to diagnose an unrecognised view."""
+    if depth > 6:
+        return "..."
+    if isinstance(view, dict):
+        return {k: view_shape(v, depth + 1) for k, v in list(view.items())[:40]}
+    if isinstance(view, list):
+        return [view_shape(view[0], depth + 1)] if view else []
+    return type(view).__name__
+
+
+class PeopleUnavailable(Exception):
+    pass
 
 
 def best_person(people, text, roles=(), load=None):
@@ -233,15 +256,34 @@ class GenericDiscovery:
         (self.folder / "policies.json").write_text(json.dumps(pages, indent=2))
         return pages
 
-    async def people(self, tool_names):
-        found = []
-        if "view" in tool_names:
+    async def people(self, tool_names, attempts=3, sleep=asyncio.sleep):
+        """The people who can be asked. A failed or unrecognised view is never
+        reported as "nobody to ask": it is retried, then recorded with its
+        error (or the view's key structure) and raised."""
+        if "view" not in tool_names:
+            self.people_status = {"status": "no_view_tool"}
+            (self.folder / "people.json").write_text("[]")
+            return []
+        error = None
+        for attempt in range(attempts):
             try:
-                found = people_from_view(await self.client.call_tool("view", {}))
-            except Exception:  # noqa: BLE001 - people discovery is best effort
-                found = []
-        (self.folder / "people.json").write_text(json.dumps(found, indent=2))
-        return found
+                view = await self.client.call_tool("view", {})
+            except Exception as exc:  # noqa: BLE001 - recorded and raised below
+                error = type(exc).__name__
+                if attempt < attempts - 1:
+                    await sleep(2 ** attempt)
+                continue
+            found = people_from_view(view)
+            if found:
+                self.people_status = {"status": "ok", "count": len(found)}
+                (self.folder / "people.json").write_text(json.dumps(found, indent=2))
+                return found
+            self.people_status = {"status": "unrecognised", "view_shape": view_shape(view)}
+            (self.folder / "people-error.json").write_text(json.dumps(self.people_status, indent=2))
+            raise PeopleUnavailable("World view lists no people the harness can recognise")
+        self.people_status = {"status": "failed", "error": error, "attempts": attempts}
+        (self.folder / "people-error.json").write_text(json.dumps(self.people_status, indent=2))
+        raise PeopleUnavailable(f"World view failed after {attempts} attempts ({error})")
 
     def plan(self, order_text, pages, people, reserve=8, prefix="", topics=None):
         """Initial questions within (budget left - reserve for follow-ups)."""
