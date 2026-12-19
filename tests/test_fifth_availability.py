@@ -46,12 +46,43 @@ async def settle(desk, seconds=5):
     raise AssertionError("jobs did not settle")
 
 
-async def test_slow_world_answers_deferred_in_bound_and_still_completes(desk):
-    slow(desk, 0.05)  # about 8 sequential calls: ~0.4 s, bound 0.1 s
-    started = time.monotonic()
-    first = await desk.send()
-    assert time.monotonic() - started < 0.3
+def gate(desk):
+    """Hold every World call until the event is set. An implementation that
+    waits for the job before answering deadlocks, so the answer proves the
+    bound without measuring elapsed time."""
+    opened = asyncio.Event()
+    for name in ("get_ticket", "get_order", "customer_returns", "write"):
+        original = getattr(desk, name)
+
+        async def held(*args, _original=original):
+            await opened.wait()
+            return await _original(*args)
+
+        setattr(desk, name, held)
+    return opened
+
+
+def bounds(monkeypatch):
+    """The answer bounds actually handed to asyncio.wait_for."""
+    seen = []
+    original = asyncio.wait_for
+
+    async def spy(awaitable, timeout):
+        seen.append(timeout)
+        return await original(awaitable, timeout)
+
+    monkeypatch.setattr(asyncio, "wait_for", spy)
+    return seen
+
+
+async def test_slow_world_answers_deferred_in_bound_and_still_completes(desk, monkeypatch):
+    opened = gate(desk)
+    seen = bounds(monkeypatch)
+    async with asyncio.timeout(10):  # guards a broken test only
+        first = await desk.send()
     assert (first["status"], first["served_by_version"]) == ("deferred", "1.0.0")
+    assert seen and seen[0] <= desk.app.early_defer
+    opened.set()
     await settle(desk)
     assert desk.payments() == [("payments_refund", 17200)]
     assert desk.calls[-1][1]["status"] == "solved"  # every business action ran
@@ -64,45 +95,51 @@ async def test_fast_ticket_still_answers_handled(desk):
     assert (await desk.send())["status"] == "handled"
 
 
-async def test_supplied_deadline_shorter_than_bound_is_respected(desk):
+async def test_supplied_deadline_shorter_than_bound_is_respected(desk, monkeypatch):
     desk.app.early_defer = 5
-    slow(desk, 0.05)
-    started = time.monotonic()
-    answer = await desk.app.deliver(
-        "P", "r", "ticket.created", "2026-12-20T15:00:00Z", {"ticket_id": "T", "order_id": "O"},
-        timeout=0.05,
-    )
-    assert answer["status"] == "deferred" and time.monotonic() - started < 0.2
+    opened = gate(desk)
+    seen = bounds(monkeypatch)
+    async with asyncio.timeout(10):
+        answer = await desk.app.deliver(
+            "P", "r", "ticket.created", "2026-12-20T15:00:00Z", {"ticket_id": "T", "order_id": "O"},
+            timeout=0.05,
+        )
+    assert answer["status"] == "deferred" and seen[0] <= 0.05
+    opened.set()
     await settle(desk)
     assert desk.payments() == [("payments_refund", 17200)]
 
 
-async def test_bound_is_measured_from_receipt(desk):
+async def test_bound_is_measured_from_receipt(desk, monkeypatch):
     desk.app.early_defer = 0.5
-    slow(desk, 0.05)
-    started = time.monotonic()
+    opened = gate(desk)
+    seen = bounds(monkeypatch)
     # The item waited 0.45 s in the listener before deliver was called.
-    answer = await desk.app.deliver(
-        "P", "r", "ticket.created", "2026-12-20T15:00:00Z", {"ticket_id": "T", "order_id": "O"},
-        received=time.monotonic() - 0.45,
-    )
-    assert answer["status"] == "deferred" and time.monotonic() - started < 0.2
+    async with asyncio.timeout(10):
+        answer = await desk.app.deliver(
+            "P", "r", "ticket.created", "2026-12-20T15:00:00Z", {"ticket_id": "T", "order_id": "O"},
+            received=time.monotonic() - 0.45,
+        )
+    assert answer["status"] == "deferred" and seen[0] <= 0.05
     with desk.db.connection() as c:  # durably accepted before the answer
         assert c.execute("SELECT count(*) FROM inbox WHERE rid='r'").fetchone()[0] == 1
+    opened.set()
     await settle(desk)
     assert desk.payments() == [("payments_refund", 17200)]
 
 
-async def test_opening_burst_answers_every_delivery_in_bound_once(desk):
-    slow(desk, 0.03)
-    started = time.monotonic()
-    answers = await asyncio.gather(
-        *(desk.send(f"r{i}", days=10, ticket=f"T{i}") for i in range(12)),
-        *(desk.send(f"r{i}", days=10, ticket=f"T{i}") for i in range(12)),  # re-offers
-    )
-    assert time.monotonic() - started < 0.6
-    assert {a["status"] for a in answers} <= {"deferred", "handled"}
+async def test_opening_burst_answers_every_delivery_in_bound_once(desk, monkeypatch):
+    opened = gate(desk)
+    seen = bounds(monkeypatch)
+    async with asyncio.timeout(10):
+        answers = await asyncio.gather(
+            *(desk.send(f"r{i}", days=10, ticket=f"T{i}") for i in range(12)),
+            *(desk.send(f"r{i}", days=10, ticket=f"T{i}") for i in range(12)),  # re-offers
+        )
+    assert {a["status"] for a in answers} == {"deferred"}
+    assert seen and max(seen) <= desk.app.early_defer
     assert answers[:12] == answers[12:]
+    opened.set()
     await settle(desk)
     assert desk.payments() == [("payments_refund", 17200)] * 12
     solved = [a["ticket_id"] for n, a, _ in desk.calls if n == "helpdesk_set_status"]
@@ -155,19 +192,38 @@ async def test_model_overlaps_reads_without_changing_the_decision(desk, tmp_path
     """The model call runs during the order and history reads; the saved
     decision is identical to a sequential run."""
 
+    model_started = asyncio.Event()
+    history_read = asyncio.Event()
+    get_order = desk.get_order
+    history = desk.customer_returns
+
     async def think(_):
-        await asyncio.sleep(0.1)
+        model_started.set()
+        await history_read.wait()
         return desk.facts
+
+    async def read_order(oid):
+        await model_started.wait()
+        return await get_order(oid)
+
+    async def read_history(customer, days):
+        result = await history(customer, days)
+        history_read.set()
+        return result
 
     (tmp_path / "ref").mkdir()
     reference = Desk(tmp_path / "ref")  # sequential model, instant reads
     await reference.send()
     desk.model.interpret.side_effect = think
-    slow(desk, 0.03)
-    desk.app.early_defer = 5
-    started = time.monotonic()
-    await desk.send()
-    elapsed = time.monotonic() - started
+    desk.get_order = read_order
+    desk.customer_returns = read_history
+    # Each side needs the other to progress. A sequential implementation
+    # deadlocks. The timeout only bounds a broken test, never scores latency.
+    async with asyncio.timeout(15):
+        await desk.send()
+        await asyncio.gather(*list(desk.app.tasks.values()))
+    assert model_started.is_set() and history_read.is_set()
+    desk.model.interpret.assert_awaited_once()
     with desk.db.connection() as c, reference.db.connection() as r:
         mine = json.loads(c.execute("SELECT plan FROM plans").fetchone()[0])
         theirs = json.loads(r.execute("SELECT plan FROM plans").fetchone()[0])
@@ -175,8 +231,6 @@ async def test_model_overlaps_reads_without_changing_the_decision(desk, tmp_path
     assert {k: v for k, v in mine["record"].items() if k != "model"} == {
         k: v for k, v in theirs["record"].items() if k != "model"
     }
-    # Sequential: ticket, order, history, model, 4 writes = 7 x 0.03 + 0.1.
-    assert elapsed < 0.03 * 7 + 0.1
 
 
 async def test_prefetch_error_never_preempts_a_risk_handoff(desk):

@@ -60,6 +60,20 @@ MESSAGES = {
     "Conflicting effect",
     "Gemini unavailable",
     "Attempted to exit cancel scope in a different task than it was entered in",
+    # Generic pipeline gates (static text only).
+    "Product tests failed",
+    "Examiner checks failed",
+    "A planted defect was not detected",
+    "Release differs from the examined build",
+    "Release digest mismatch",
+    "Release does not match the live app catalog",
+    "Release health probe failed",
+    "Release not active",
+    "Release not published",
+    "Change states no decision the product reads",
+    "Changed decisions are not read by any rule",
+    "Change requirements have no rule",
+    "Unexpected client",
 }
 CODES = {
     "503",

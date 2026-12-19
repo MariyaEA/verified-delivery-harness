@@ -1,0 +1,280 @@
+"""Analysis: discovery evidence -> requirements, decisions and examples.
+
+The deterministic pass always runs and is the baseline. A model pass may
+add requirements and worked examples, but anything it returns must cite
+evidence that exists and quote it verbatim; uncited or misquoted items are
+dropped. A decision without evidence is kept only as an explicit default.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from decimal import Decimal, InvalidOperation
+
+from pydantic import BaseModel, ValidationError
+
+from ..productkit.spec import Decision, Evidence, Example, Requirement
+from .discovery import TIME, candidates
+
+DEFAULT_RISK_TERMS = [
+    "injury",
+    "injured",
+    "unsafe",
+    "lawyer",
+    "legal action",
+    "chargeback",
+    "dispute",
+    "fraud",
+]
+MONEY = re.compile(r"\$\s?(\d[\d,]*(?:\.\d{1,2})?)")
+BARE = re.compile(r"\b(\d[\d,]*(?:\.\d{1,2})?)\b")
+
+
+def cents(text):
+    m = MONEY.search(text or "") or BARE.search(text or "")
+    if not m:
+        return None
+    try:
+        return int((Decimal(m.group(1).replace(",", "")) * 100).to_integral_value())
+    except InvalidOperation:
+        return None
+
+
+def clock(text):
+    for m in TIME.finditer(text or ""):
+        hour, minute, half = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+        if not half and not m.group(2):
+            continue  # a bare number is not a time
+        if half == "pm" and hour < 12:
+            hour += 12
+        if half == "am" and hour == 12:
+            hour = 0
+        return f"{hour:02d}:{minute:02d}"
+    return None
+
+
+def first_sentence(text, limit=300):
+    return (re.split(r"(?<=[.!?])\s", (text or "").strip())[0])[:limit]
+
+
+def by_topic(records, topic):
+    """Usable replies for a topic, follow-ups last so they win."""
+    rows = [r for r in records if r.get("topic") == topic and r.get("reply")]
+    return sorted(rows, key=lambda r: bool(r.get("follow_up_of")))
+
+
+def interview_evidence(r, quote=None):
+    return Evidence(source="interview", ref=f"interview:{r['key']}", quote=(quote or first_sentence(r["reply"]))[:400])
+
+
+def deterministic(order, discovery, change=False):
+    records = discovery["records"]
+    pages = discovery["pages"]
+    source = "change" if change else "order"
+    requirements: list[Requirement] = []
+    decisions: list[Decision] = []
+    defaults: list[str] = []
+    open_questions: list[str] = []
+
+    # A change states its own requirements; base pages were confirmed at build.
+    pages = {} if change else pages
+    for i, (src, ref, sentence) in enumerate(candidates(order["request_text"], pages), 1):
+        evidence = [Evidence(source=source if src == "order" else "policy", ref=ref, quote=sentence)]
+        confirm = [r for r in records if r.get("ref") == ref and sentence[:60] in r["question"] and r.get("reply")]
+        text = sentence
+        for r in confirm:
+            evidence.append(interview_evidence(r))
+            said, stated = set(re.findall(r"\d+", r["reply"])), set(re.findall(r"\d+", sentence))
+            if said and stated and said.isdisjoint(stated):
+                text = f"{sentence} (Interview states: {first_sentence(r['reply'], 200)})"
+                open_questions.append(f"REQ-{i}: page or order and interview give different numbers")
+        requirements.append(Requirement(id=f"REQ-{i}", text=text[:600], evidence=evidence))
+
+    def decide(id_, topic, kind, value, evidence, default_value, rationale=""):
+        if value is None:
+            decisions.append(
+                Decision(id=id_, topic=topic, kind=kind, value=default_value, default=True,
+                         evidence=[Evidence(source="default", ref="harness-default")],
+                         rationale=rationale or "No clear answer; conservative default.")
+            )
+            defaults.append(id_)
+        else:
+            # The rationale argument explains the default only.
+            source = evidence[0].source if evidence else "unknown"
+            decisions.append(Decision(id=id_, topic=topic, kind=kind, value=value, evidence=evidence,
+                                      rationale=f"Stated in the {source}; quoted in the evidence."))
+
+    # Approval threshold: interview first, then the written sources.
+    value, ev = None, []
+    for r in by_topic(records, "approval_threshold"):
+        if (c := cents(r["reply"])) is not None:
+            value, ev = c, [interview_evidence(r)]
+    if value is None:
+        for src, ref, s in candidates(order["request_text"], pages):
+            if "approv" in s.casefold() and MONEY.search(s):
+                value, ev = cents(s), [Evidence(source=source if src == "order" else "policy", ref=ref, quote=s)]
+                break
+    decide("approval_threshold", "Money above this needs a person's approval", "approval_threshold_cents",
+           value, ev, 0, "Unknown threshold: every payment waits for approval.")
+
+    value, ev = None, []
+    for r in by_topic(records, "approval_channel"):
+        m = re.search(r"#([a-z0-9][a-z0-9_\-]{1,40})", r["reply"].casefold()) or re.search(
+            r"\b([a-z0-9][a-z0-9_\-]{1,40})\s+channel", r["reply"].casefold()
+        )
+        if m:
+            value, ev = m.group(1), [interview_evidence(r)]
+    decide("approval_channel", "Where approval requests go", "channel", value, ev, "approvals")
+
+    terms, ev = [], []
+    for r in by_topic(records, "people_only"):
+        parts = re.split(r",|;|\bor\b|\band\b|\n|\.", r["reply"])
+        found = [
+            re.sub(r"^(any|an|a|the|all)\s+", "", p.strip(" -*").casefold())
+            for p in parts if 0 < len(p.split()) <= 4
+        ]
+        found = [t for t in found if len(t) >= 4 and not re.search(r"\b(always|person|human|these)\b", t)]
+        if found:
+            terms, ev = found[:12], [interview_evidence(r)]
+    decide("people_only", "Situations that always go to a person", "risk_terms", terms or None, ev,
+           DEFAULT_RISK_TERMS, "Not stated: common safety, legal and dispute terms.")
+
+    value, ev = None, []
+    for r in by_topic(records, "schedule"):
+        if t := clock(r["reply"]):
+            value, ev = {"daily_at": t, "timezone_note": first_sentence(r["reply"], 120)}, [interview_evidence(r)]
+    decisions.append(
+        Decision(id="schedule", topic="Recurring work", kind="schedule", value=value,
+                 evidence=ev or [Evidence(source="default", ref="harness-default")],
+                 default=value is None, rationale="Times are read as UTC on the World clock unless the reply names a zone.")
+    )
+    if value is None:
+        defaults.append("schedule")
+    elif not re.search(r"\b(utc|gmt|z)\b", value["timezone_note"].casefold()):
+        open_questions.append("schedule: time zone not confirmed, UTC assumed")
+
+    value, ev = None, []
+    for r in by_topic(records, "outages"):
+        if m := re.search(r"\b(\d{1,4})\b", r["reply"]):
+            value, ev = int(m.group(1)), [interview_evidence(r)]
+    decide("outage_minutes", "Longest wait during an outage before telling a person", "minutes",
+           value, ev, 30, "Not stated: 30 minutes.")
+
+    value, ev = None, []
+    for r in by_topic(records, "test_mode"):
+        if re.search(r"\b(yes|correct|absolutely|only|always)\b", r["reply"], re.IGNORECASE):
+            value, ev = True, [interview_evidence(r)]
+        elif re.search(r"\bno\b", r["reply"], re.IGNORECASE):
+            value, ev = False, [interview_evidence(r)]
+    decide("test_mode", "Only simulated test-mode operations", "bool", value, ev, True)
+    if value is False:
+        open_questions.append("test_mode: interview said no; the harness still runs test mode only")
+
+    value, ev = None, []
+    for r in by_topic(records, "reply_style"):
+        value, ev = first_sentence(r["reply"], 300), [interview_evidence(r)]
+    decide("reply_style", "How customer messages are written", "text", value, ev,
+           "Short, plain and signed by the team.")
+
+    for i, (src, ref, s) in enumerate(candidates(order["request_text"], pages), 1):
+        if m := re.search(r"within\s+(\d{1,3})\s+days?", s, re.IGNORECASE):
+            decisions.append(Decision(id=f"window_{i}", topic=s[:120], kind="window_days", value=int(m.group(1)),
+                                      evidence=[Evidence(source=source if src == "order" else "policy", ref=ref, quote=s)]))
+        for j, m in enumerate(re.finditer(r"(\d{1,3}(?:\.\d+)?)\s*(%|percent)", s, re.IGNORECASE)):
+            decisions.append(Decision(id=f"percent_{i}_{j}", topic=s[:120], kind="percent", value=float(m.group(1)),
+                                      evidence=[Evidence(source=source if src == "order" else "policy", ref=ref, quote=s)]))
+
+    for r in records:
+        if not r.get("reply") and not any(x.get("follow_up_of") == r["key"] and x.get("reply") for x in records):
+            open_questions.append(f"unanswered: {r['topic']} ({r['persona']})")
+    return {"requirements": requirements, "decisions": decisions, "defaults": defaults,
+            "open_questions": open_questions, "examples": []}
+
+
+class AnalysisEnvelope(BaseModel):
+    """The model returns JSON text; the harness parses and checks it."""
+
+    requirements_json: str = "[]"
+    decisions_json: str = "[]"
+    examples_json: str = "[]"
+
+
+def evidence_index(order, discovery):
+    index = {"request_text": order["request_text"]}
+    for pid, text in discovery["pages"].items():
+        index[f"page:{pid}"] = text
+    for r in discovery["records"]:
+        if r.get("reply"):
+            index[f"interview:{r['key']}"] = r["reply"]
+    return index
+
+
+def grounded(evidence: list[Evidence], index) -> bool:
+    if not evidence:
+        return False
+    for e in evidence:
+        text = index.get(e.ref)
+        if text is None or not e.quote or " ".join(e.quote.split()).casefold() not in " ".join(text.split()).casefold():
+            return False
+    return True
+
+
+def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
+    """Add grounded model requirements and examples. Returns notes."""
+    notes = []
+    if envelope is None:
+        return notes
+    try:
+        reqs = json.loads(envelope.requirements_json or "[]")
+        examples = json.loads(envelope.examples_json or "[]")
+    except json.JSONDecodeError:
+        return ["model analysis: invalid JSON, ignored"]
+    known = {r.text.casefold() for r in base["requirements"]}
+    n = len(base["requirements"])
+    for raw in reqs if isinstance(reqs, list) else []:
+        try:
+            req = Requirement.model_validate(raw)
+        except ValidationError:
+            notes.append("model requirement rejected: invalid shape")
+            continue
+        if not grounded(req.evidence, index):
+            notes.append("model requirement rejected: evidence not verbatim")
+            continue
+        if req.text.casefold() in known:
+            continue
+        n += 1
+        base["requirements"].append(req.model_copy(update={"id": f"REQ-{n}"}))
+    try:
+        decisions = json.loads(envelope.decisions_json or "[]")
+    except json.JSONDecodeError:
+        decisions = []
+    known_ids = {d.id for d in base["decisions"]}
+    for raw in decisions if isinstance(decisions, list) else []:
+        try:
+            dec = Decision.model_validate(raw)
+        except ValidationError:
+            notes.append("model decision rejected: invalid shape")
+            continue
+        if dec.id in known_ids:
+            notes.append(f"model decision {dec.id} ignored: baseline decision kept")
+            continue
+        if dec.default or not grounded(dec.evidence, index):
+            notes.append(f"model decision {dec.id} rejected: evidence not verbatim")
+            continue
+        known_ids.add(dec.id)
+        base["decisions"].append(dec)
+    for raw in examples if isinstance(examples, list) else []:
+        try:
+            ex = Example.model_validate(raw)
+        except ValidationError:
+            notes.append("model example rejected: invalid shape")
+            continue
+        if not grounded(ex.evidence, index):
+            notes.append("model example rejected: evidence not verbatim")
+            continue
+        if any(e.get("tool") not in catalog_names for e in ex.expect_effects):
+            notes.append("model example rejected: undocumented tool")
+            continue
+        base["examples"].append(ex)
+    return notes

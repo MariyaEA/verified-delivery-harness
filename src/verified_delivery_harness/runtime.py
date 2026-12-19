@@ -7,14 +7,16 @@ from verified_delivery_harness.pipeline import Pipeline
 from verified_delivery_harness.worker import Worker
 from verified_delivery_harness.world_client import WorldClient
 
-from .attempt import check_order, directory, reserved_order
+from .attempt import check_order, directory, profile, reserved_order
 
 logger = logging.getLogger(__name__)
 
 
 class Runtime:
-    def __init__(self, storage):
+    def __init__(self, storage, traffic=None):
         self.storage = storage
+        self.traffic = traffic
+        self._generic = None
         self.pipeline = Pipeline(storage)
         self.worker = Worker(
             storage,
@@ -47,6 +49,8 @@ class Runtime:
             original["product_id"],
         ):
             raise ValueError("Unexpected client")
+        if profile() == "generic":
+            return await self.generic_pipeline().process(order)
         world = order["world"]
 
         logger.info(
@@ -95,3 +99,18 @@ class Runtime:
         )
 
         return await self.pipeline.process(order)
+
+    def generic_pipeline(self):
+        if self._generic is None:
+            from .generic.pipeline import GenericPipeline
+            from .generic.router import TrafficRouter
+
+            traffic = self.traffic
+            if isinstance(traffic, TrafficRouter):
+                traffic = traffic.generic
+            if traffic is None:
+                from .generic.traffic import GenericTraffic
+
+                traffic = GenericTraffic(self.storage)
+            self._generic = GenericPipeline(self.storage, traffic)
+        return self._generic

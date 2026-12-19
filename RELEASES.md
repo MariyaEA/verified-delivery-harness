@@ -1,17 +1,27 @@
-# Release history
+# Releases
 
-The harness started at 2b46889. Order halden-order-1 belongs to run 01a27aad-bb07-745f-8054-e933537fb918 and product product-87120507059843b8. The original checkpoint was schema_inspection.
+## Harness
 
-[Issue 1](https://github.com/MariyaEA/trp2-product-87120507059843b8/issues/1) covers financial execution and recovery. [Issue 2](https://github.com/MariyaEA/trp2-product-87120507059843b8/issues/2) covers Relay and versioned delivery.
+The harness itself has no deployed release from this worktree. Baseline: 55fc876 plus the recovery fixes copied from halden-fifth. The generic harness is uncommitted pending operator approval. Halden release history is in [docs/halden/RELEASES.md](docs/halden/RELEASES.md).
 
-The candidate 2.0.0 policy has no received change order or published change release. Publication requires the actual order and updated page to match the expected change.
+## Larkspur Pantry
 
-## 1.0.0
+No order received, no product built, no repository created, no release activated.
 
-[Published product commit 36d3c8057b9271f993232aee15c7c52040723b2a](https://github.com/MariyaEA/trp2-product-87120507059843b8/commit/36d3c8057b9271f993232aee15c7c52040723b2a) was verified against remote main. The build ledger recorded publication at 2026-12-15T18:21:13.007238Z and 12,220 ms in the pipeline. The SQLite effective timestamp is 2026-12-13T23:00:00Z on the simulated clock. Local order status is deploying / awaiting_world_notification. Acceptance has not been started.
+## Rehearsal products (local test remote only)
 
-The foreground Relay was restarted after publication. Its database heartbeat matched the published commit and showed background processing enabled. A previous detached launch and a session job did not persist. The session job was removed. Keep the foreground terminal running. The harness preflight script was subsequently corrected for the frozen-phase credential restriction. The released application source digest is unchanged.
+Fernhollow Tool Library, product created by the rehearsal, published to a temporary local bare repository. Snapshot: [evidence/rehearsal-fernhollow/product-repo.bundle](evidence/rehearsal-fernhollow/product-repo.bundle) (`git clone product-repo.bundle`).
 
-## Second attempt candidate
+| Version | Commit | Gates | Activation |
+| --- | --- | --- | --- |
+| 1.0.0 | Build, then Release commit | 7 product tests, examiner 28/28, mutants 7/7 | Staged; acceptance confirmed by the mock World |
+| 1.1.0 (change) | Build, then Release commit | product tests recovered after a killed run, examiner 39/39, mutants 7/7 | Activated during traffic; `report_change_live` sent |
 
-Prepared separately from 6344dc2 on halden-reliability. No new deployment, public release, World mutation, Relay restart or acceptance run was performed during preparation. The second attempt needs a fresh submitted order and preflight in its own workspace.
+Commit SHAs differ on each rehearsal run; the bundle and `summary.json` record those of the recorded run.
+
+## Before the Friday run
+
+1. Review and commit this work (operator approval required), so the ledger's harness identity names a clean commit; rerun `scripts/rehearse_generic.py` once afterwards.
+2. Choose the GitHub account for `HARNESS_GH_TOKEN` and `HARNESS_GH_OWNER`, and check `gh auth status` with that token in a private shell.
+3. Set `GEMINI_API_KEY` and `GEMINI_MODEL`, and check that the configured model answers a structured request.
+4. Follow the README's Friday steps with a fresh `HARNESS_ATTEMPT`.

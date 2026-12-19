@@ -19,6 +19,8 @@ from verified_delivery_harness.storage import Storage
 
 from .attempt import check_order, database, reserved_order
 from .checks import check_status, is_check, submit_check
+from .generic.router import TrafficRouter
+from .generic.traffic import GenericTraffic
 from .runtime import Runtime
 from .traffic import Traffic
 
@@ -26,8 +28,20 @@ load_dotenv()
 
 storage = Storage(str(database()))
 
-traffic = Traffic(storage)
-runtime = Runtime(storage)
+def runtime_interpreter():
+    if not os.getenv("GEMINI_API_KEY"):
+        return None
+    from .generic.models import RuntimeInterpreter
+
+    return RuntimeInterpreter()
+
+
+traffic = TrafficRouter(
+    storage,
+    halden=Traffic(storage),
+    generic=GenericTraffic(storage, interpreter=runtime_interpreter()),
+)
+runtime = Runtime(storage, traffic)
 orchestrator = Orchestrator(storage)
 mcp = MCPServer(
     name="Verified Delivery Harness",

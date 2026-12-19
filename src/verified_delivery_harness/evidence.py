@@ -40,7 +40,7 @@ def record_event(
     from .attempt import directory
 
     folder = directory() / category
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
 
     safe_event = {key: value for key, value in event.items() if key in ALLOWED_FIELDS}
 

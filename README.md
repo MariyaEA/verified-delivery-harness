@@ -1,55 +1,66 @@
-# Halden Trail returns desk – second attempt candidate
+# Verified Delivery Harness
 
-Python 3.12, uv, Sim Hours Factory v1 and Relay. This branch is for an independent attempt. It does not create a run. Never run two listeners for the same Relay registration.
+A Sim Hours Factory v1 harness that builds, verifies, publishes and runs a product for a client it has not seen before. It interviews the client's people through the World, writes a versioned **mold** (requirements, decisions with evidence, rules, explicit defaults), renders a product repository from it, has an independent examiner test the product with checks the builder cannot read, and activates only a release that passed. Change orders go through the same pipeline while traffic continues.
+
+Python 3.12, uv, MCP over the Sim Hours Relay, SQLite, Git. The retained Halden returns desk is still available as a profile (`HARNESS_PROFILE=halden`); its records are in [docs/halden/](docs/halden/).
+
+Start with [DESIGN.md](DESIGN.md). Results are in [RESULTS.md](RESULTS.md), claims and their limits in [CLAIMS.md](CLAIMS.md), releases in [RELEASES.md](RELEASES.md).
 
 ## Verify locally
 
 ```sh
 uv sync --locked
-uv run pytest -q
-uv run ruff check src tests
+uv run pytest -q                      # 576 tests, about 75 s
+uv run ruff check src tests scripts
+uv run python scripts/rehearse_generic.py --out /tmp/rehearsal   # about 35 s
 ```
 
-Tests use temporary data, mocked external calls and in-memory MCP sessions. No live acceptance traffic is needed.
+`tests/generic/` exercises the generic path end to end in process. `scripts/rehearse_generic.py` runs the real relay process against mock external services over real HTTP (see [RESULTS.md](RESULTS.md) for exactly what is real and what is mocked). Neither contacts the live World, the live Relay, GitHub or a model provider.
 
-## After the previous acceptance ends
+## Configuration
 
-Stop the previous listener first. Start from the new harness worktree. Use a private environment or its own ignored .env containing SIMHOURS_REGISTRATION_SECRET, SIMHOURS_RELAY_URL, SIMHOURS_RELAY_KEY, GEMINI_API_KEY and HARNESS_REPO_URL. Configure GitHub CLI and Git push access for MariyaEA. Do not copy the old database, World credentials or discovery data. World credentials come exclusively from the newly delivered order.
+Copy `.env.example` to an ignored `.env`. Keys:
 
-First startup only, from the repository root in a dedicated terminal:
+- Relay: `SIMHOURS_REGISTRATION_SECRET`, `SIMHOURS_RELAY_URL`, `SIMHOURS_RELAY_KEY`.
+- Model: `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`. `order.model_gateway` is never read. Without a key every stage uses its deterministic path.
+- Repositories: `HARNESS_FORGE=github` with `HARNESS_GH_OWNER` and `HARNESS_GH_TOKEN` (the harness's own account or bot token, used only as `GH_TOKEN` for `gh`/`git` subprocesses). Commits are authored as `HARNESS_GIT_NAME <HARNESS_GIT_EMAIL>`. `HARNESS_FORGE=local` publishes to bare repositories under `HARNESS_LOCAL_FORGE` (rehearsals).
+- Profile: `HARNESS_PROFILE=generic`, `HARNESS_ATTEMPT=<new name>`. State lives in `data/attempts/<name>/` (private: contains World credentials and customer data).
 
-```sh
-umask 077
-export HALDEN_ATTEMPT=second
-export ENABLE_ORDER_PROCESSING=true
-export HALDEN_CREATE_REPO=1
-gh auth status >/dev/null 2>&1 && test ! -e "data/attempts/$HALDEN_ATTEMPT" && uv run python -m verified_delivery_harness.relay
-```
+World tokens come only from the received order. The factory token is used for discovery and acceptance, the app token only by the running product; the two are never interchanged.
 
-HALDEN_CREATE_REPO=1 opts into public product repository and issue creation when the new build reaches publication. The listener must be running when Sim Hours sends the new order. The first real Halden order binds this attempt. The background worker fetches the schemas, checks the base returns page against the reviewed policy fingerprint, interviews the four representatives, tests the copied product, publishes and selects the release. It stops before acceptance. A changed base policy requires review. The build collects fresh stakeholder answers but cannot reconcile conflicting answers automatically.
+## Friday run (operator steps)
 
-In another terminal in the same worktree, after order submission:
+Nothing below has been run against the live World from this worktree.
 
-```sh
-export HALDEN_ATTEMPT=second
-uv run python scripts/monitor_halden.py
-uv run python scripts/start_halden_acceptance.py
-```
+1. Stop any other listener for the same Relay registration. Choose a fresh attempt name.
+2. Start the listener in a dedicated terminal:
 
-Before acceptance, review discovery offline (no World calls): every question and reply, unanswered questions, the derived decision settings with their source, and what the Relay will load:
+   ```sh
+   umask 077
+   export HARNESS_PROFILE=generic HARNESS_ATTEMPT=<fresh-name> ENABLE_ORDER_PROCESSING=true HARNESS_FORGE=github
+   test ! -e "data/attempts/$HARNESS_ATTEMPT" && uv run python -m verified_delivery_harness.relay
+   ```
 
-```sh
-uv run python scripts/show_discovery.py
-```
+3. When the order arrives the worker discovers, builds, examines, publishes and stages release 1.0.0, then stops at `awaiting_world_notification`. Watch it read-only:
 
-Only after checking the new order, run, release and successful preflight, explicitly start the timed shift:
+   ```sh
+   uv run python scripts/show_generic.py        # questions, replies, decisions (defaults marked), gates
+   uv run python scripts/monitor_halden.py      # heartbeat, inbox, approvals (profile-neutral)
+   ```
 
-```sh
-uv run python scripts/start_halden_acceptance.py --confirm
-```
+4. Review the defaults and open questions. Then run the acceptance preflight (dry run, sends nothing), and only after it passes, start the shift:
 
-For an interrupted listener, use the same attempt name and environment, omit the first-start directory check and run `uv run python -m verified_delivery_harness.relay` once. For a failed initial build in the frozen phase, inspect the error first. Use `uv run python scripts/build_halden.py` only after correcting it. Never delete local evidence to force a retry.
+   ```sh
+   uv run python scripts/start_acceptance.py
+   uv run python scripts/start_acceptance.py --confirm
+   ```
 
-## Monitoring
+5. A change order during the shift is built and verified while traffic continues. It activates only after every gate passes, and then calls `report_change_live`. No operator step is needed. A failing check leaves the previous release serving.
+6. After the shift, commit the live evidence to the product repository (review first, then push):
 
-The read-only monitor reports Relay heartbeat, active version, pending approvals, inbox completion, exhausted retries and recent attempt traces. A deferred Factory reply is immutable. Check inbox.done and the effect journal before drawing conclusions about eventual processing. In-flight timings overlap, so do not sum nested durations. Local state under data/attempts/<name>/ contains secrets and customer data. Keep it private.
+   ```sh
+   uv run python scripts/export_evidence.py
+   uv run python scripts/export_evidence.py --push
+   ```
+
+For an interrupted listener, restart it with the same attempt name. Interrupted jobs are recovered at startup. Never delete local state to force a retry.

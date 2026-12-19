@@ -1,0 +1,32 @@
+{
+  "examiner": "28/28 checks passed",
+  "money_repeat_checks": 4,
+  "mutations": "7/7 killed",
+  "mutation_results": {
+    "approval_bypass": "killed",
+    "amount_inflation": "killed",
+    "ignore_people_only": "killed",
+    "unstable_key": "killed",
+    "resend_journaled_effect": "killed",
+    "transient_as_permanent": "killed",
+    "trust_model_output": "killed"
+  },
+  "product_tests": {
+    "passed": true,
+    "recovered": false,
+    "attempts": [
+      {
+        "number": 1,
+        "outcome": "passed",
+        "returncode": 0,
+        "passed": 7,
+        "failed": 0,
+        "failures": [],
+        "reason": ""
+      }
+    ]
+  },
+  "failed_checks": [],
+  "build_commit": "a8a018934820462ca0a3db0c5f8061ce45fc341e",
+  "runtime_digest": "79dc12d9d494f1074883440d60f6aeb1e7789f340902588c906d64f54571f37c"
+}

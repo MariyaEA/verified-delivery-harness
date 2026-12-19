@@ -1,3 +1,5 @@
+> Superseded for Week 2 Final by README.md (generic harness). Kept as the Halden handoff record.
+
 # Halden second acceptance handoff
 
 **Second acceptance is active** for product `product-8a8fdc9133f84e19`. Durable retries are active. One unused graded attempt remains. Leave Relay running. Do not start another listener, restart Relay, make World calls or use the remaining attempt.

@@ -10,8 +10,11 @@ from pathlib import Path
 def source_digest(directory=None):
     root = directory or Path(__file__).resolve().parent
     digest = hashlib.sha256()
-    for file in sorted(root.glob("*.py")):
-        digest.update(file.name.encode())
+    # Subpackages (generic/, productkit/) are part of the running harness.
+    for file in sorted(root.rglob("*.py")):
+        if "__pycache__" in file.parts:
+            continue
+        digest.update(file.relative_to(root).as_posix().encode())
         digest.update(file.read_bytes())
     return digest.hexdigest()
 
@@ -65,7 +68,10 @@ class RepositoryManager:
         source = Path(__file__).resolve().parent
 
         root = source.parents[1]
-        files = [*source.glob("*.py"), *(root / "tests").glob("test_*.py")]
+        files = [
+            *(f for f in source.rglob("*.py") if "__pycache__" not in f.parts),
+            *(root / "tests").glob("test_*.py"),
+        ]
         files.extend(
             root / name
             for name in (

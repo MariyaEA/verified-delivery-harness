@@ -58,7 +58,7 @@ class DurableJobs:
                 (now, now),
             ).fetchall()
         for p, r, body in rows:
-            if (p, r) not in self.tasks:
+            if (p, r) not in self.tasks and self.owns(p):
                 self.enqueue(p, r, *json.loads(body))
 
     async def scheduler(self):
@@ -134,18 +134,8 @@ class DurableJobs:
                         raise
                     except Exception as exc:  # noqa: BLE001 - per-attempt isolation
                         error = type(exc).__name__
-                        # Acknowledged work stays due across a documented
-                        # temporary outage, even after the usual five tries.
-                        outage = isinstance(exc, WorldToolError) and exc.code == "503"
-                        if isinstance(exc, ValidationError):
-                            permanent = "Invalid World arguments. Review required."
-                        elif isinstance(exc, KeyError) and exc.args in (
-                            ("paid",),
-                            ("refunded",),
-                            ("credited",),
-                            ("remaining",),
-                        ):
-                            permanent = "Invalid financial data. Review required."
+                        outage = self.is_outage(exc, attempt, job)
+                        permanent = self.permanent_reason(exc)
                         warn("processing", exc)
                     finally:
                         with self.db.connection() as c:
@@ -187,6 +177,28 @@ class DurableJobs:
                     )
                 if not error or terminal:
                     return result
+
+    def owns(self, product):
+        """Whether this processor runs the product's inbox jobs."""
+        return True
+
+    def is_outage(self, exc, attempt, job):
+        """Acknowledged work stays due across a documented temporary
+        outage, even after the usual five tries."""
+        return isinstance(exc, WorldToolError) and exc.code == "503"
+
+    def permanent_reason(self, exc):
+        """A failure retrying cannot fix: answer deferred for review now."""
+        if isinstance(exc, ValidationError):
+            return "Invalid World arguments. Review required."
+        if isinstance(exc, KeyError) and exc.args in (
+            ("paid",),
+            ("refunded",),
+            ("credited",),
+            ("remaining",),
+        ):
+            return "Invalid financial data. Review required."
+        return None
 
     def served_version(self, p, kind, data):
         """Policy version of the saved decision, if any."""

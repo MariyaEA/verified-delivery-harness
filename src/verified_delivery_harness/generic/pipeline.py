@@ -1,0 +1,282 @@
+"""Generic order pipeline: new products and changes for any client.
+
+Stages (each timed in the ledger with model, harness, tokens, cost,
+outcome and commit):
+
+analysis       discovery (factory token), deterministic extraction, optional
+               grounded model refinement -> requirements, decisions, examples
+planning       model plan validated against the app catalog, or the
+               deterministic plan -> versioned mold
+implementation product repository, issues, render, traceable commit, product
+               tests with bounded transient recovery
+evaluation     isolated examiner on the exported commit, mutation checks
+publication    results commit (docs only; runtime digest unchanged), push,
+               remote head check
+activation     health check of the release checkout against the live app
+               catalog, SQLite activation, report_change_live for changes
+
+A failed gate leaves the active release unchanged. Tickets held for a
+failed change are released to review (DeploymentManager.fail_change via
+Worker). Diagnostics are sanitized; the first failure is preserved.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from datetime import UTC, datetime
+from pathlib import Path
+
+from ..attempt import directory
+from ..productkit import spec
+from ..productkit.spec import Mold
+from ..world_client import WorldClient
+from . import analysis as analysis_mod
+from . import loader
+from .builder import ProductBuilder, secret_values
+from .catalog import app_catalog
+from .discovery import GenericDiscovery
+from .examiner import Examiner
+from .forge import forge_from_env
+from .ledger import Ledger
+from .models import StageRouter
+from .mutation import run_mutants
+from .planning import plan, reconcile_examples
+from .verify import verify
+
+CHANGE_PREFIX = "About the change just requested: "
+CHANGE_TOPICS = ("approval_threshold", "people_only", "schedule", "example")
+
+
+class GateFailed(Exception):
+    """A verification gate failed. The message is static and sanitized."""
+
+
+class GenericPipeline:
+    def __init__(self, storage, traffic, *, root=None, forge=None, router=None,
+                 factory_client=None, app_tools=None, runner=None, examiner_root=None,
+                 verify_attempts=3, verify_backoff=1.0):
+        self.storage = storage
+        self.traffic = traffic
+        self.root = Path(root) if root else directory()
+        self.forge = forge or forge_from_env(self.root / "forge")
+        self.ledger = Ledger(self.root / "ledger")
+        self.router = router or StageRouter(self.ledger)
+        self.factory_client = factory_client or (
+            lambda order: WorldClient(order["world"]["mcp_url"], order["world"]["factory_token"])
+        )
+        self.app_tools = app_tools or self._app_tools
+        self.runner = runner
+        self.examiner_root = Path(examiner_root) if examiner_root else self.root / "examiner"
+        self.builder = ProductBuilder(self.root / "products", self.forge, self.ledger)
+        self.verify_attempts = verify_attempts
+        self.verify_backoff = verify_backoff
+
+    async def _app_tools(self, order):
+        return await WorldClient(order["world"]["mcp_url"], order["world"]["app_token"]).list_tools()
+
+    def status(self, order_id, state, stage, note="", release=None):
+        self.storage.update_order(order_id, state, stage, note, release)
+
+    def molds(self, product_id):
+        folder = self.root / "molds" / product_id
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def active_mold(self, product_id):
+        active = self.traffic.deployment.active_release(product_id)
+        if not active:
+            return None
+        return Mold.model_validate_json((self.molds(product_id) / f"{active['version']}.json").read_text())
+
+    async def process(self, order):
+        oid, pid = order["order_id"], order["product_id"]
+        ctx = {"order_id": oid, "run_id": order["run_id"], "product_id": pid}
+        change = order["kind"] == "change"
+        previous = self.active_mold(pid) if change else None
+        if change and previous is None:
+            raise GateFailed("Base release missing")
+        folder = self.root / "orders" / oid
+        folder.mkdir(parents=True, exist_ok=True)
+        factory = self.factory_client(order)
+
+        # ---- analysis ------------------------------------------------------
+        self.status(oid, "discovering", "analysis")
+        with self.ledger.stage("analysis", step="discovery", **ctx) as entry:
+            # A change confirms its own statements and asks only the topics a
+            # change can move; the base pages were confirmed at build time
+            # and are re-read so an updated page is seen.
+            discovery = await GenericDiscovery(factory, folder / "discovery", order["client_name"]).run(
+                order["request_text"], prefix=CHANGE_PREFIX if change else "",
+                topics=CHANGE_TOPICS if change else None,
+            )
+            entry["note"] = (
+                f"{discovery['summary']['questions_asked']}/{discovery['summary']['question_limit']} questions, "
+                f"{discovery['summary']['follow_ups']} follow-ups"
+            )
+        app_tools = await self.app_tools(order)
+        catalog = app_catalog(app_tools)
+        result = analysis_mod.deterministic(order, discovery, change=change)
+        result["change_text"] = order["request_text"] if change else ""
+        envelope = await self.router.call(
+            "analysis", "refine",
+            {"untrusted_order": order["request_text"][:6000],
+             "untrusted_pages": discovery["pages"],
+             "interviews": [{"ref": f"interview:{r['key']}", "persona": r["persona"], "question": r["question"],
+                             "untrusted_reply": r.get("reply")} for r in discovery["records"]],
+             "baseline_requirements": [r.model_dump() for r in result["requirements"]],
+             "baseline_decisions": [d.model_dump() for d in result["decisions"]],
+             "app_tools": sorted(catalog)},
+            analysis_mod.AnalysisEnvelope, ctx,
+        )
+        notes = analysis_mod.merge_model(result, envelope, analysis_mod.evidence_index(order, discovery), set(catalog))
+        (folder / "analysis.json").write_text(json.dumps({
+            "requirements": [r.model_dump() for r in result["requirements"]],
+            "decisions": [d.model_dump() for d in result["decisions"]],
+            "examples": [e.model_dump() for e in result["examples"]],
+            "defaults": result["defaults"], "open_questions": result["open_questions"], "notes": notes,
+        }, indent=2))
+
+        # ---- planning ------------------------------------------------------
+        self.status(oid, "discovering", "planning")
+        version = spec.bump(previous.version) if previous else "1.0.0"
+        if self.traffic.deployment.get_release(pid, version):
+            raise GateFailed("Release already exists")
+        with self.ledger.stage("planning", step="mold", version=version, **ctx) as entry:
+            mold, plan_notes = await plan(self.router, ctx, order, result, app_tools, version, previous)
+            if previous:
+                mold = await reconcile_examples(mold, previous, result["examples"])
+                plan_notes.append(f"{len(mold.superseded) - len(previous.superseded)} example(s) superseded")
+            entry["note"] = "; ".join(plan_notes)[:300]
+        mold_path = self.molds(pid) / f"{version}.json"
+        mold_path.write_text(json.dumps(mold.model_dump(), indent=2))
+        (folder / f"mold-{version}.json").write_text(mold_path.read_text())
+
+        # ---- implementation ------------------------------------------------
+        self.status(oid, "building", "implementation")
+        secrets = secret_values(order)
+        with self.ledger.stage("implementation", step="render_commit", version=version, **ctx) as entry:
+            path = await self.builder.checkout(pid)
+            issues = await self.builder.issues(pid, mold, order)
+            self.builder.render(path, mold, order, app_tools, discovery["records"])
+            build_sha = await self.builder.commit(
+                path, f"Build {mold.client_name} {version}", issues, order, version,
+                self.ledger.harness, secrets,
+            )
+            entry["commit_sha"] = build_sha
+        self.status(oid, "testing", "product_tests")
+        with self.ledger.stage("implementation", step="product_tests", version=version,
+                               commit_sha=build_sha, **ctx) as entry:
+            tests = await verify(path, self.runner, self.verify_attempts, self.verify_backoff)
+            entry["outcome"] = ("recovered" if tests.recovered else "passed") if tests.passed else "failed"
+            entry["note"] = tests.summary()
+        (folder / f"product-tests-{version}.json").write_text(json.dumps(tests.record(), indent=2))
+        if not tests.passed:
+            raise GateFailed("Product tests failed")
+
+        # ---- evaluation ----------------------------------------------------
+        self.status(oid, "testing", "evaluation")
+        examiner = Examiner(self.examiner_root / oid)
+        export = await self.builder.export(path, build_sha, self.examiner_root / oid / "export")
+        with self.ledger.stage("evaluation", step="examiner", version=version, commit_sha=build_sha, **ctx) as entry:
+            report = await examiner.examine(
+                export, mold.model_dump(), catalog, tag="ex" + version.replace(".", "_"),
+                repo_path=path, trace_fn=self.builder.trace, secrets=secrets,
+            )
+            failed = [c["id"] for c in report["checks"] if not c["passed"] and c["applicable"]]
+            entry["outcome"] = "passed" if report["passed"] else "failed"
+            entry["note"] = f"{len(report['checks'])} checks, failed: {failed[:5]}"
+        with self.ledger.stage("evaluation", step="mutations", version=version, commit_sha=build_sha, **ctx) as entry:
+            mutations = await run_mutants(examiner, export, mold.model_dump(), catalog, self.examiner_root / oid)
+            entry["outcome"] = "passed" if mutations["all_killed"] else "failed"
+            entry["note"] = f"{mutations['killed']}/{mutations['applicable']} killed"
+        summary = {
+            "examiner": f"{sum(c['passed'] for c in report['checks'])}/{len(report['checks'])} checks passed",
+            "money_repeat_checks": report["money_repeat_checks"],
+            "mutations": f"{mutations['killed']}/{mutations['applicable']} killed",
+            "mutation_results": mutations["results"],
+            "product_tests": tests.record(),
+            "failed_checks": failed,
+            "build_commit": build_sha,
+            "runtime_digest": report["digest"],
+        }
+        (folder / f"verification-{version}.json").write_text(json.dumps(summary, indent=2))
+        if not report["passed"]:
+            raise GateFailed("Examiner checks failed")
+        if not mutations["all_killed"]:
+            raise GateFailed("A planted defect was not detected")
+
+        # ---- publication ---------------------------------------------------
+        self.status(oid, "deploying", "publication")
+        with self.ledger.stage("implementation", step="release_commit", version=version, **ctx) as entry:
+            # Docs and ledger only: the runtime digest must stay the examined one.
+            self.builder.render(path, mold, order, app_tools, discovery["records"])
+            self.builder.append_release(path, mold, summary, order)
+            sha = await self.builder.commit(
+                path, f"Release {mold.client_name} {version}", issues, order, version,
+                self.ledger.harness, secrets,
+            )
+            await self.builder.push(path, pid, sha)
+            entry["commit_sha"] = sha
+        release_dir = await self.builder.export(path, sha, self.root / "releases" / pid / f"{version}-{sha[:12]}")
+        if loader.digest(release_dir) != report["digest"]:
+            raise GateFailed("Release differs from the examined build")
+
+        # ---- activation ----------------------------------------------------
+        self.status(oid, "deploying", "activation")
+        with self.ledger.stage("activation", version=version, commit_sha=sha, **ctx) as entry:
+            await self.health(release_dir, report["digest"], order)
+            release = {
+                "product_id": pid, "version": version,
+                "repo_url": self.forge.url(f"trp2-{pid}"), "commit_sha": sha,
+                "notes": f"mold {version}; runtime {report['digest'][:16]}",
+            }
+            self.traffic.register(pid, version, release_dir, report["digest"])
+            if change:
+                await self.ready_for_change()
+            self.traffic.deployment.activate(
+                release, activated_at=order["virtual_now"], change_order_id=oid if change else None
+            )
+            if self.traffic.deployment.active_release(pid) != release:
+                raise GateFailed("Release not active")
+            entry["outcome"] = "activated"
+        if change:
+            self.status(oid, "deploying", "report_change_live", release=release)
+            result = await factory.call_tool(
+                "report_change_live", {"order_id": oid, "version": version, "commit_sha": sha}
+            )
+            if not isinstance(result, dict) or result.get("ok") is False:
+                raise GateFailed("Change notification failed")
+            self.status(oid, "live", "serving", "Verified change live", release=release)
+        else:
+            self.status(oid, "deploying", "awaiting_world_notification", "Verified release published", release)
+        self.ledger.record(stage="release", outcome="live" if change else "published", version=version,
+                           commit_sha=sha, ended_at=datetime.now(UTC).isoformat(), **ctx)
+        shutil.copy2(self.ledger.path, folder / "ledger.jsonl")
+        return release
+
+    async def health(self, release_dir, digest, order):
+        product = loader.load(release_dir, "health")
+        if product.digest != digest:
+            raise GateFailed("Release digest mismatch")
+        live = app_catalog(await self.app_tools(order))
+        if product.spec.validate(product.mold, live):
+            raise GateFailed("Release does not match the live app catalog")
+        engine = product.engine.Engine(product.mold, None, None)
+        status, _ = await engine.handle("health.probe.unknown", {}, None)
+        if status != "rejected":
+            raise GateFailed("Release health probe failed")
+
+    async def ready_for_change(self):
+        """A change activates only while traffic is being processed: the
+        Relay heartbeat (if this process runs one) must be recent."""
+        if os.getenv("HARNESS_REQUIRE_HEARTBEAT", "1") != "1":
+            return
+        import time
+
+        with self.storage.connection() as c:
+            exists = c.execute("SELECT 1 FROM sqlite_master WHERE name='heartbeat'").fetchone()
+            beat = c.execute("SELECT seen FROM heartbeat WHERE id=1").fetchone() if exists else None
+        if not beat or time.time() - beat[0] > 30:
+            raise GateFailed("Live Relay unavailable")

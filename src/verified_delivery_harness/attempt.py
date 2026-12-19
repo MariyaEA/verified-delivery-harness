@@ -8,10 +8,25 @@ from urllib.parse import urlsplit
 
 
 def directory():
-    name = os.environ.get("HALDEN_ATTEMPT", "")
+    name = os.environ.get("HARNESS_ATTEMPT") or os.environ.get("HALDEN_ATTEMPT", "")
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name):
-        raise ValueError("Set HALDEN_ATTEMPT to a unique attempt name")
+        raise ValueError("Set HARNESS_ATTEMPT to a unique attempt name")
     return Path("data") / "attempts" / name
+
+
+def profile():
+    """Which pipeline builds products: "generic" (any client, built from
+    discovered requirements) or "halden" (the retained Halden returns desk).
+
+    HARNESS_PROFILE wins. Otherwise an environment that sets only the
+    legacy HALDEN_ATTEMPT keeps the Halden path; everything else is generic.
+    """
+    value = os.getenv("HARNESS_PROFILE", "").casefold()
+    if value in ("halden", "generic"):
+        return value
+    if os.getenv("HALDEN_ATTEMPT") and not os.getenv("HARNESS_ATTEMPT"):
+        return "halden"
+    return "generic"
 
 
 def database():
@@ -48,15 +63,23 @@ def check_order(db, order):
         not original or order["product_id"] != original["product_id"]
     ):
         raise ValueError("Unexpected change order")
-    if (
-        order["kind"] == "new_product"
-        and "halden" not in order["client_name"].casefold()
-    ):
-        raise ValueError("Unexpected client")
+    if order["kind"] == "new_product":
+        name = order["client_name"]
+        if not isinstance(name, str) or not name.strip() or len(name) > 200:
+            raise ValueError("Unexpected client")
+        if profile() == "halden" and "halden" not in name.casefold():
+            raise ValueError("Unexpected client")
     world = order["world"]
     url = urlsplit(world["mcp_url"])
+    # Rehearsals serve a mock World on this machine. Only an explicit opt-in
+    # accepts plain HTTP, and only for a loopback host.
+    loopback = (
+        os.getenv("HARNESS_ALLOW_LOOPBACK_WORLD") == "1"
+        and url.scheme == "http"
+        and url.hostname in ("127.0.0.1", "localhost")
+    )
     if (
-        url.scheme != "https"
+        (url.scheme != "https" and not loopback)
         or not url.hostname
         or url.username
         or not world["app_token"]

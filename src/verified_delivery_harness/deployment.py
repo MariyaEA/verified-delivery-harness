@@ -69,6 +69,7 @@ class DeploymentManager:
         self,
         release: dict,
         activated_at: str | None = None,
+        change_order_id: str | None = None,
     ):
         required = (
             "product_id",
@@ -131,8 +132,9 @@ class DeploymentManager:
             # tickets resume at once and select this release.
             conn.execute(
                 """UPDATE pending_changes SET state='active', updated_at=?
-                WHERE product_id=? AND target_version=? AND state!='active'""",
-                (time.time(), release["product_id"], release["version"]),
+                WHERE product_id=? AND state!='active'
+                AND (target_version=? OR order_id=?)""",
+                (time.time(), release["product_id"], release["version"], change_order_id),
             )
             if conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbox'"
