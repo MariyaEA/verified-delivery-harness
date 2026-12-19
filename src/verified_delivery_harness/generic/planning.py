@@ -142,11 +142,7 @@ def deterministic_change(previous: Mold, change_analysis, version, order_id):
         raise ValueError("Changed decisions are not read by any rule")
     decisions = [updates.get(d.id, d) for d in previous.decisions]
 
-    n = len(previous.requirements)
-    new_reqs = []
-    for req in change_analysis["requirements"]:
-        n += 1
-        new_reqs.append(req.model_copy(update={"id": f"REQ-{n}"}))
+    new_reqs = list(change_analysis["requirements"])  # ids already stable
     rules = []
     for r in previous.rules:
         event = r.trigger.event or f"schedule:{r.id}"
@@ -191,10 +187,9 @@ async def plan(router, context, order, analysis, tools, version, previous: Mold 
                 merged[d.id] = d.model_dump()
         base["decisions"] = list(merged.values())
         base["defaults"] = [k for k, v in merged.items() if v.get("default")]
-        n = len(previous.requirements)
-        base["requirements"] = [r.model_dump() for r in previous.requirements] + [
-            {**r.model_dump(), "id": f"REQ-{n + i}"} for i, r in enumerate(analysis["requirements"], 1)
-        ]
+        # Requirement ids are already final and stable (analysis numbers them
+        # after the previous mold's); they are never renumbered here.
+        base["requirements"] = [r.model_dump() for r in previous.requirements + analysis["requirements"]]
     data = {
         "language": LANGUAGE, "execution_contract": spec.EXECUTION_CONTRACT,
         "task": "Return plan_json with rules, approvals and optional extraction. Preserve previous rules unless changed. "
@@ -254,7 +249,9 @@ async def repair_candidate(router, context, mold, tools, feedback):
     data = {
         "task": "Fix the failed implementation. Return plan_json with complete rules, approvals and extraction. "
                 "Do not change requirements, decisions, examples or expected outcomes. "
-                "Recheck branches, statuses, amounts and tool arguments against the examples.",
+                "Recheck branches, statuses, amounts and tool arguments against the examples. "
+                "feedback.gate business_logic: behavior is wrong; traceability: behavior is right but the rule "
+                "serving each untraced_requirements id must list it in requirement_ids.",
         "execution_contract": spec.EXECUTION_CONTRACT,
         "language": LANGUAGE, "rule_schema": Rule.model_json_schema(),
         "approvals_schema": spec.Approvals.model_json_schema(),

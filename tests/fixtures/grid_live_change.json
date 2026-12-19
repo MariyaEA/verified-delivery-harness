@@ -579,6 +579,13 @@
         "decided_event": "review.closed"
       },
       "extraction": null
+    },
+    "ids": {
+      "REQ-1": "REQ-1",
+      "REQ-2": "REQ-2",
+      "REQ-3": "REQ-3",
+      "REQ-4": "REQ-4",
+      "REQ-5": "REQ-5"
     }
   },
   "change": {
@@ -1162,6 +1169,11 @@
         "decided_event": "review.closed"
       },
       "extraction": null
+    },
+    "ids": {
+      "REQ-1": "REQ-6",
+      "REQ-2": "REQ-7",
+      "REQ-3": "REQ-8"
     }
   },
   "provenance": "Captured from the real-model solar rehearsal at e1cb9b3 (OpenRouter builder anthropic/claude-sonnet-5.5): merged analysis (requirements, decisions, examples, analysis-local ids) and the planned rules of each order. The change plan is the first candidate, which failed coverage and contains a duplicate audit rule."

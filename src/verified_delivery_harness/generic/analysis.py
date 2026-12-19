@@ -74,7 +74,14 @@ def interview_evidence(r, quote=None):
     return Evidence(source="interview", ref=f"interview:{r['key']}", quote=(quote or first_sentence(r["reply"]))[:400])
 
 
-def deterministic(order, discovery, change=False):
+def req_number(rid):
+    m = re.fullmatch(r"REQ-(\d+)", rid or "")
+    return int(m.group(1)) if m else 0
+
+
+def deterministic(order, discovery, change=False, first_id=1):
+    """first_id continues the product's requirement numbering: identifiers are
+    stable across the initial build and every change order."""
     records = discovery["records"]
     pages = discovery["pages"]
     source = "change" if change else "order"
@@ -105,8 +112,8 @@ def deterministic(order, discovery, change=False):
             if len(amendments) == 1:
                 text = next(iter(amendments))[:600]
             else:
-                open_questions.append(f"unresolved: REQ-{i} conflicts with interview evidence")
-        requirements.append(Requirement(id=f"REQ-{i}", text=text[:600], evidence=evidence))
+                open_questions.append(f"unresolved: REQ-{i + first_id - 1} conflicts with interview evidence")
+        requirements.append(Requirement(id=f"REQ-{i + first_id - 1}", text=text[:600], evidence=evidence))
 
     def usable(topic):
         rows = by_topic(records, topic)
@@ -276,7 +283,7 @@ def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
     except json.JSONDecodeError:
         return ["model analysis: invalid JSON, ignored"]
     known = {r.text.casefold() for r in base["requirements"]}
-    n = len(base["requirements"])
+    n = max((req_number(r.id) for r in base["requirements"]), default=base.get("first_id", 1) - 1)
     for raw in reqs if isinstance(reqs, list) else []:
         try:
             req = Requirement.model_validate(raw)
@@ -354,7 +361,7 @@ def _statement(text):
     return " ".join(str(text).split()).casefold().rstrip(".")
 
 
-def link_duplicates(new_requirements, prior_requirements, examples):
+def link_duplicates(new_requirements, prior_requirements, examples, obligations_by_req=None):
     """Connect a new requirement without its own example to an earlier
     requirement that states nothing more.
 
@@ -371,6 +378,10 @@ def link_duplicates(new_requirements, prior_requirements, examples):
         if req.id in covered:
             continue
         quotes = {_statement(e.quote) for e in req.evidence}
+        # Obligations grounded outside its evidence (amounts in its text) make
+        # it more than a restatement.
+        quotes |= {_statement(o["quote"]) for o in (obligations_by_req or {}).get(req.id, []) if o.get("from_text")
+                   or o.get("ungrounded")}
         if not quotes or not any(len(q.split()) >= 4 for q in quotes):
             continue
         for other in prior_requirements:
@@ -383,6 +394,181 @@ def link_duplicates(new_requirements, prior_requirements, examples):
                           "evidence": sorted(e.quote for e in req.evidence),
                           "examples": [ex["id"] for ex in sources]})
             oracles += [{**ex, "id": f"{ex['id']}~{req.id}", "requirement_ids": [req.id],
-                         "evidence": [e.model_dump() for e in req.evidence[:1]]} for ex in sources]
+                         "evidence": [e.model_dump() for e in req.evidence]} for ex in sources]
             break
     return links, oracles
+
+
+# ---- example-to-requirement mapping, checked before generation ---------------
+#
+# A requirement is a set of material obligations: its quoted source
+# statements that say something checkable (a documented tool, a quantity, a
+# harness decision topic, or a full sentence). Confirmations ("Yes,
+# confirmed.") are not obligations. An example maps to a requirement only if
+# it quotes one of that requirement's obligations AND its expected behavior
+# shows that obligation. A shared quote alone is not enough.
+
+TIME_OR_DATE = re.compile(r"\b\d{1,2}:\d{2}\b|\b\d{4}-\d{2}-\d{2}\S*")
+CONFIRMATION = re.compile(r"(?i)^\W*(yes|yeah|yep|correct|confirmed|right|exactly|agreed|that'?s (right|correct))\b")
+STOP = {"that", "this", "with", "from", "they", "them", "have", "must", "when", "what", "were", "will", "into",
+        "over", "need", "needs", "before", "after", "then", "than", "only", "should", "would", "there", "their",
+        "the", "and", "for", "per", "are", "was", "our", "you", "all", "any", "not", "but", "has", "had", "get",
+        "got", "can", "its", "who", "how", "why", "yes", "one"}
+
+
+def _material(quote, tools):
+    words = re.findall(r"[A-Za-z0-9_$]+", quote)
+    if CONFIRMATION.match(quote) and len(words) <= 6 and not re.search(r"\d", quote):
+        return False  # a bare confirmation confirms a statement; it is not one
+    return bool(re.search(r"\d", quote) or set(words) & tools or len(words) >= 4)
+
+
+MONEY = re.compile(r"(?i)\$\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:cents?\b|¢)")
+
+
+def amounts(text):
+    """Money amounts stated in a text, in cents ("$20" and "2000 cents" are equal)."""
+    found = set()
+    for dollars, cents in MONEY.findall(str(text)):
+        try:
+            found.add(round(float(dollars.replace(",", "")) * 100) if dollars else round(float(cents.replace(",", ""))))
+        except ValueError:
+            continue
+    return found
+
+
+def _content(text):
+    return {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", str(text).casefold()) if w not in STOP} - STOP
+
+
+def _same_statement(a, b):
+    a, b = _statement(a), _statement(b)
+    return bool(a and b) and (a in b or b in a)
+
+
+def obligations(req, decisions, tools, worked=()):
+    """The material obligations of one requirement, each with what an
+    example must show to exercise it. ``worked`` are interview refs whose
+    replies are client worked examples (answers to a generic example
+    question, so not tied to one statement by the question)."""
+    out, seen = [], set()
+    # An amended requirement's text is an interview reply that replaced the
+    # source statement; the replaced statement is not an obligation.
+    amended = len(req.evidence) > 1 and any(_statement(req.text) == _statement(e.quote) for e in req.evidence[1:])
+    for n, e in enumerate(req.evidence):
+        if not _material(e.quote, tools) or _statement(e.quote) in seen or unclear(e.quote, "text"):
+            continue  # confirmations and hedged replies are not obligations
+        if amended and n == 0 and _statement(e.quote) != _statement(req.text):
+            continue
+        seen.add(_statement(e.quote))
+        words = set(re.findall(r"[A-Za-z0-9_]+", e.quote))
+        out.append({
+            "requirement": req.id, "ref": e.ref, "quote": e.quote,
+            "decisions": sorted({d.id for d in decisions if not d.default and any(
+                x.ref == e.ref and _same_statement(x.quote, e.quote) for x in d.evidence)}),
+            "tools": sorted(words & tools),
+            "quantity": bool(re.search(r"\d", TIME_OR_DATE.sub(" ", e.quote))),
+            "worked": sorted(worked),
+        })
+    # Compound requirements: every amount the requirement's text states is a
+    # material obligation. One missing from its own evidence is grounded in
+    # the decision whose quoted evidence states it; one grounded nowhere can
+    # never be shown, so it stays uncovered and goes back to analysis.
+    stated = set().union(*(amounts(e.quote) for e in req.evidence)) if req.evidence else set()
+    for amount in sorted(amounts(req.text) - stated):
+        source = next(((d, x) for d in decisions if not d.default for x in d.evidence
+                       if amount in amounts(x.quote) and not unclear(x.quote, "text")), None)
+        if source is None:
+            out.append({"requirement": req.id, "ref": None, "quote": f"ungrounded amount {amount} cents in the text",
+                        "decisions": [], "tools": [], "quantity": True, "worked": [], "ungrounded": True})
+            continue
+        d, x = source
+        out.append({"requirement": req.id, "ref": x.ref, "quote": x.quote, "decisions": [d.id],
+                    "tools": sorted(set(re.findall(r"[A-Za-z0-9_]+", x.quote)) & tools), "quantity": True,
+                    "worked": sorted(worked), "from_text": True})
+    return out
+
+
+def _numeric_args(effect):
+    return any(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (effect.get("args") or {}).values())
+
+
+def shows(example, obligation) -> bool:
+    """Does the example's expected observable behavior exercise the obligation?"""
+    ex = example if isinstance(example, dict) else example.model_dump()
+    effects, forbidden = ex["expect_effects"], set(ex["forbid_tools"])
+    decisions, tools = set(obligation["decisions"]), set(obligation["tools"])
+    ok = bool(effects or forbidden)
+    if "approval_threshold" in decisions:  # harness decision topics, not business rules
+        ok &= ex.get("approval") is not None or ex.get("expect_status") == "deferred"
+    if "schedule" in decisions:
+        ok &= ex["event"].startswith("schedule:")
+    if "people_only" in decisions:
+        ok &= bool(forbidden) or ex.get("expect_status") == "deferred"
+    quantity = obligation["quantity"] and not decisions
+    if tools:
+        if quantity:  # a stated quantity for a named tool: a concrete expected call
+            ok &= any(e.get("tool") in tools and _numeric_args(e) for e in effects)
+        else:
+            ok &= bool(({e.get("tool") for e in effects} | forbidden) & tools)
+    elif quantity:
+        ok &= any(_numeric_args(e) for e in effects)
+    return ok
+
+
+def quotes(example, obligation) -> bool:
+    ex = example if isinstance(example, dict) else example.model_dump()
+    # The statement itself from the same source, or a client worked example
+    # whose content is about this statement (two shared content words).
+    return any((e["ref"] == obligation["ref"] and _same_statement(e["quote"], obligation["quote"]))
+               or (e["ref"] in obligation["worked"]
+                   and len(_content(e["quote"]) & _content(obligation["quote"])) >= 2)
+               for e in ex["evidence"])
+
+
+def maps_to(example, obligations_of_req) -> bool:
+    return any(quotes(example, o) and shows(example, o) for o in obligations_of_req)
+
+
+def check_mapping(requirements, examples, decisions, tools, worked=()):
+    """Validate every single-label example against its requirement; correct
+    unambiguous errors; unlabel ambiguous or unsupported ones.
+
+    Returns (corrections, unlabeled, obligations by requirement). Examples
+    (pydantic) are updated in place; every change is recorded with the
+    evidence that justifies it."""
+    obls = {r.id: obligations(r, decisions, tools, worked) for r in requirements}
+    corrections, unlabeled = [], []
+    for ex in examples:
+        if len(ex.requirement_ids) != 1:
+            continue
+        label = ex.requirement_ids[0]
+        if label in obls and maps_to(ex, obls[label]):
+            continue
+        fits = [rid for rid, o in obls.items() if maps_to(ex, o)]
+        if len(fits) == 1:
+            o = next(o for o in obls[fits[0]] if quotes(ex, o) and shows(ex, o))
+            corrections.append({"example": ex.id, "from": label, "to": fits[0],
+                                "evidence": {"ref": o["ref"], "quote": o["quote"]},
+                                "shows": {"decisions": o["decisions"], "tools": o["tools"]}})
+            ex.requirement_ids = [fits[0]]
+        else:
+            unlabeled.append({"example": ex.id, "from": label,
+                              "reason": "ambiguous" if fits else "no requirement it quotes and shows",
+                              "candidates": fits})
+            ex.requirement_ids = []
+    return corrections, unlabeled, obls
+
+
+def uncovered_obligations(obls, oracles):
+    """Obligations no valid oracle both quotes and shows, and requirements
+    with no oracle of their own (the examiner asserts each requirement)."""
+    missing = []
+    for rid, items in obls.items():
+        own = [x for x in oracles if executable(x) and x["requirement_ids"] == [rid]]
+        if not own:
+            missing.append({"requirement": rid, "quote": None})
+        for o in items:
+            if not any(executable(x) and quotes(x, o) and shows(x, o) for x in oracles):
+                missing.append({"requirement": rid, "quote": o["quote"]})
+    return missing

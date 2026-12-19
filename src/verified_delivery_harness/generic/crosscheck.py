@@ -94,7 +94,8 @@ def compare(mold, envelope: CrossCheckEnvelope | None, index):
 
 
 def summary(result):
-    if result.get("status") in (None, "skipped", "unavailable"):
-        return result.get("status", "skipped")
+    if result.get("status") in (None, "skipped", "unavailable", "off"):
+        status = result.get("status", "skipped")
+        return f"{status} ({result['reason']})" if result.get("reason") else status
     return (f"{len(result['agree'])} agree, {len(result['disagree'])} disagree, "
             f"{result['ungrounded']} ungrounded, {result['unstated']} unstated")

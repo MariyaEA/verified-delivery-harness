@@ -227,19 +227,26 @@ class Examiner:
             seen.add(signature)
             result = await self.scenario(product, data, ex, approval=ex["approval"])
             effects = [json.loads(e) for e in result["world"].effects()]
-            ok = not result["errors"] and any(ids[0] in rule.requirement_ids and
-                any(rule.id == fired for fired, _ in result["trace"]) for rule in mold.rules)
-            ok &= all(any(t == exp["tool"] and exp.get("args") and
-                          all(k in args and args[k] == v for k, v in exp["args"].items())
-                          for t, args in effects) for exp in ex["expect_effects"])
-            ok &= not any(t in ex["forbid_tools"] for t, _ in effects)
-            if ex.get("expect_status"):
-                ok &= result["statuses"][-1] == ex["expect_status"]
+            # Reasons are fixed categories: "behavior" (effects, status, errors,
+            # due time) is business logic; "untraced" means the behavior is right
+            # but no rule that ran lists the requirement.
+            reasons = []
+            if result["errors"] or not all(
+                    any(t == exp["tool"] and exp.get("args") and
+                        all(k in args and args[k] == v for k, v in exp["args"].items()) for t, args in effects)
+                    for exp in ex["expect_effects"]) or any(t in ex["forbid_tools"] for t, _ in effects) or (
+                    ex.get("expect_status") and result["statuses"][-1] != ex["expect_status"]):
+                reasons.append("behavior")
+            fired = {r for r, _ in result["trace"]}
+            serving = [r for r in mold.rules if ids[0] in r.requirement_ids and r.id in fired]
             if ex["event"].startswith("schedule:"):
                 # The rule serving the requirement must be due at the stated instant.
-                ok &= any(ids[0] in r.requirement_ids and product.engine.due_slots(r, None, ex["payload"]["slot"])
-                          for r in mold.rules)
-            add(f"assertion:{ids[0]}:{ex['id']}", "behavior", ok, ex["evidence"][0]["ref"])
+                serving = [r for r in serving if product.engine.due_slots(r, None, ex["payload"]["slot"])]
+            if not serving:
+                reasons.append("untraced")
+            ok = not reasons
+            add(f"assertion:{ids[0]}:{ex['id']}", "behavior", ok,
+                ex["evidence"][0]["ref"] + ("; " + ",".join(reasons) if reasons else ""))
             if ok:
                 assertions.setdefault(ids[0], []).append(ex["id"])
         missing = getattr(self, "obligations", set()) - assertions.keys()

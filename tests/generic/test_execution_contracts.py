@@ -172,6 +172,7 @@ async def test_failed_repair_never_publishes(harness, tmp_path, builder, message
 
 
 CHANGE_CAPTURE = Path(__file__).parents[1] / "fixtures/grid_live_change.json"
+CHANGE_CAPTURE_2 = Path(__file__).parents[1] / "fixtures/grid_live_change2.json"
 EXPECTED = Path(__file__).parents[1] / "fixtures/grid_expected.json"
 
 
@@ -179,12 +180,14 @@ class ChangeReplay:
     """Replays the captured real-model analysis and plans of both orders.
 
     Captured: requirements, decisions, examples and the first plan of each
-    order. Simulated, not captured: the builder's answer to the validator's
-    duplicate-schedule errors, which drops the duplicating rule and keeps its
-    requirement ids on the rule it duplicated."""
+    order. The captures used per-order requirement numbers; their labels are
+    translated with the run's own recorded mapping, because the model now
+    receives stable ids. Simulated, not captured: the builder's answer to the
+    validator's duplicate-schedule errors, which drops the duplicating rule
+    and keeps its requirement ids on the rule it duplicated."""
 
-    def __init__(self):
-        self.saved = json.loads(CHANGE_CAPTURE.read_text())
+    def __init__(self, capture=CHANGE_CAPTURE):
+        self.saved = json.loads(capture.read_text())
         self.calls = []
 
     async def generate(self, model, system, data, schema):
@@ -192,7 +195,10 @@ class ChangeReplay:
             if "requirements_to_cover" in data:
                 self.calls.append("cover")
                 return json.dumps({"examples_json": "[]"}), {}
-            part = self.saved["change" if "previous_decisions" in data else "base"]["analysis"]
+            order = self.saved["change" if "previous_decisions" in data else "base"]
+            part = json.loads(json.dumps(order["analysis"]))
+            for ex in part["examples"]:
+                ex["requirement_ids"] = [order["ids"].get(i, i) for i in ex["requirement_ids"]]
             self.calls.append("refine")
             return json.dumps({k + "_json": json.dumps(part[k]) for k in ("requirements", "decisions", "examples")}), {}
         if schema.__name__ == "PlanEnvelope":
@@ -209,13 +215,18 @@ class ChangeReplay:
 
 
 @pytest.mark.asyncio
-async def test_captured_failed_change_now_completes(harness, tmp_path):
-    original = spec.Mold.model_validate({
-        **json.loads(CAPTURE.read_text()), **json.loads(CHANGE_CAPTURE.read_text())["change"]["plan"],
-        "examples": []})
-    assert any("duplicates scheduled work" in e for e in spec.validate(original, app_catalog(TOOLS)))
+@pytest.mark.parametrize("capture", [CHANGE_CAPTURE, CHANGE_CAPTURE_2], ids=["run1-e1cb9b3", "run2-3f3944d"])
+async def test_captured_failed_change_now_completes(harness, tmp_path, capture):
+    """Both real-model changes that failed now complete offline: activation,
+    one live report, post-change settlement and both scheduled audits match
+    the independent expectations."""
+    first_run = capture == CHANGE_CAPTURE
+    if first_run:
+        original = spec.Mold.model_validate({
+            **json.loads(CAPTURE.read_text()), **json.loads(capture.read_text())["change"]["plan"], "examples": []})
+        assert any("duplicates scheduled work" in e for e in spec.validate(original, app_catalog(TOOLS)))
 
-    provider = ChangeReplay()
+    provider = ChangeReplay(capture)
     h = solar(tmp_path / "change", provider)
     world = h.world
     expected = json.loads(EXPECTED.read_text())
@@ -241,14 +252,16 @@ async def test_captured_failed_change_now_completes(harness, tmp_path):
     change = await h.build(dict(order, kind="change", order_id="grid-change", request_text=CHANGE,
                                 virtual_now="2026-03-14T07:00:00Z"))
     analysis = json.loads((h.root / "orders" / "grid-change" / "analysis.json").read_text())
-    # The restated audit requirement is linked by its quote to the base audit
-    # requirement and its examples, not sent back to planning or invented.
-    links = analysis["requirement_links"]
-    assert [(link["same_as"], bool(link["examples"])) for link in links] == [("REQ-5", True)]
+    # The model's mislabels are corrected from evidence and observable behavior:
+    # the audit example to the audit requirement, approval examples to the
+    # requirement whose approval obligation they show. Nothing is invented.
+    moves = {(c["from"], c["to"]) for c in analysis["mapping_corrections"]}
+    assert ("REQ-7", "REQ-8") in moves and ("REQ-6", "REQ-7") in moves
+    assert all(c["evidence"]["quote"] for c in analysis["mapping_corrections"])
     assert analysis["uncovered"] == [] and "cover" not in provider.calls
-    assert provider.calls.count("plan-fix") == 1
+    assert provider.calls.count("plan-fix") == (1 if first_run else 0)
     mold = spec.Mold.model_validate_json((h.root / "orders" / "grid-change" / "mold-1.1.0.json").read_text())
-    assert [r.id for r in mold.rules if r.trigger.kind == "schedule"] == ["daily_audit"]
+    assert len([r for r in mold.rules if r.trigger.kind == "schedule"]) == 1  # no duplicate audit
     proof = json.loads((h.root / "orders" / "grid-change" / "verification-1.1.0.json").read_text())
     assert proof["product_tests"]["passed"] and not proof["failed_checks"]
     assert "survived" not in proof["mutation_results"].values()
@@ -288,3 +301,47 @@ async def test_missing_oracle_goes_back_to_analysis_and_stops_before_generation(
     steps = [(e["stage"], e.get("step"), e["outcome"]) for e in h.ledger.entries()]
     assert ("analysis", "coverage", "uncovered") in steps
     assert not any(stage in ("planning", "implementation", "evaluation") for stage, _, _ in steps)
+
+
+class Untraced(Offline):
+    """Correct behavior, but the first plan lists one requirement on the wrong rule."""
+    def __init__(self):
+        self.feedback = []
+        self.correct = None
+
+    async def generate(self, model, system, data, schema):
+        if "feedback" in data:
+            self.feedback.append(data["feedback"])
+            return json.dumps({"plan_json": json.dumps(self.correct)}), {}
+        raw, usage = await super().generate(model, system, data, schema)
+        if "baseline_requirements" in data or "requirements" not in data:
+            return raw, usage
+        self.correct = json.loads(json.loads(raw)["plan_json"])
+        plan = json.loads(json.loads(raw)["plan_json"])
+        moved = plan["rules"][0]["requirement_ids"].pop(0)
+        plan["rules"][1]["requirement_ids"].append(moved)
+        return json.dumps({"plan_json": json.dumps(plan)}), usage
+
+
+@pytest.mark.asyncio
+async def test_repair_is_told_traceability_not_business_logic(harness, tmp_path):
+    builder = Untraced()
+    h = solar(tmp_path / "trace", builder)
+    release = await h.build(h.order(request_text=ORDER, client_name="Solar"))
+    assert builder.feedback == [{"gate": "traceability", "untraced_requirements": ["REQ-1"]}]
+    assert release["version"] == "1.0.0"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["gate", "advisory"])
+async def test_a_required_cross_check_that_cannot_run_is_never_silent(harness, tmp_path, monkeypatch, mode):
+    monkeypatch.setenv("HARNESS_EXAMINER_CROSSCHECK", mode)
+    h = solar(tmp_path / mode, Offline())  # the offline builder gives no cross-check answer
+    if mode == "gate":
+        with pytest.raises(GateFailed, match="Independent cross-check unavailable"):
+            await h.build(h.order(request_text=ORDER, client_name="Solar"))
+        assert h.traffic.deployment.active_release(PRODUCT) is None
+    else:
+        await h.build(h.order(request_text=ORDER, client_name="Solar"))
+        proof = json.loads((h.root / "orders" / "fern-1" / "verification-1.0.0.json").read_text())
+        assert proof["independent_crosscheck"].startswith("unavailable (")

@@ -452,8 +452,10 @@ class RecordedProvider:
                              "evidence": [{"source": "interview", "ref": change_ex, "quote": "a $30 deposit returned 2 days late gives back $24"}]})
         if change_ex:
             examples = [e for e in examples if e["id"] == "change-late-fee"]
-            examples[0]["requirement_ids"] = ["REQ-1"]
-            examples.append({"id": "changed-limit", "requirement_ids": ["REQ-2"], "event": "loan.returned",
+            # Stable ids: label with the ids this order's requirements were given.
+            new_ids = [r["id"] for r in data["baseline_requirements"]]
+            examples[0]["requirement_ids"] = [new_ids[0]]
+            examples.append({"id": "changed-limit", "requirement_ids": [new_ids[1]], "event": "loan.returned",
                              "payload": {"loan_id": "L7"}, "model": {"damaged": False}, "approval": "approved",
                              "world": {"loans_get": {"L7": dict(LOANS["L2"], loan_id="L7", deposit_cents=3000)}},
                              "expect_effects": [{"tool": "approvals_request", "args": {"amount": 3000}}],

@@ -87,7 +87,7 @@ class Offline:
         if "baseline_requirements" in data:
             examples = []
             for i, req in enumerate(data["baseline_requirements"], 1):
-                ex = {"id": f"sample-{change}-{i}", "requirement_ids": [req["id"]], "evidence": req["evidence"][:1]}
+                ex = {"id": f"sample-{change}-{i}", "requirement_ids": [req["id"]], "evidence": req["evidence"][:1] + req["evidence"][1:][-1:]}
                 if i >= 4:
                     slot = f"2026-03-{10+i}T08:00:00Z"
                     ex.update(event="schedule:audit", payload={"slot": slot},

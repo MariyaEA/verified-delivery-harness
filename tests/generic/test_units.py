@@ -200,6 +200,65 @@ def test_only_a_requirement_stating_nothing_new_is_linked():
     assert oracles[0]["evidence"][0]["quote"] == "Audit daily at 11:00 local time."
 
 
+def test_examples_map_by_evidence_and_behavior_not_by_a_shared_quote():
+    from verified_delivery_harness.productkit.spec import (
+        Decision,
+        Evidence,
+        Example,
+        Requirement,
+    )
+
+    rate = "Starting today pay_out must pay $0.04 per unit."
+    above = "Above $20."
+    run = "The audit runs daily at 11:00 local time."
+
+    def ev(ref, quote):
+        return Evidence(source="order", ref=ref, quote=quote)
+
+    simple = Requirement(id="REQ-6", text=rate, evidence=[ev("request_text", rate), ev("interview:a", "Yes, confirmed.")])
+    # Compound: the text also states the approval amount, which its own evidence
+    # does not; that obligation is grounded in the approval decision's evidence.
+    compound = Requirement(id="REQ-7", text=rate + " Amounts above $20 need approval first.",
+                           evidence=[ev("request_text", rate)])
+    audit = Requirement(id="REQ-8", text=run, evidence=[ev("interview:b", run)])
+    decisions = [Decision(id="approval_threshold", topic="approval", kind="cents", value=2000,
+                          evidence=[ev("interview:c", above)])]
+
+    def example(eid, label, quotes, **kw):
+        return Example(id=eid, requirement_ids=[label], event=kw.pop("event", "unit.closed"),
+                       payload=kw.pop("payload", {"id": eid}), evidence=[ev(r, q) for r, q in quotes], **kw)
+    pays = example("pays", "REQ-6", [("request_text", rate)], expect_effects=[{"tool": "pay_out", "args": {"amount": 800}}])
+    asks = example("asks", "REQ-6", [("request_text", rate), ("interview:c", above)], approval="pending",
+                   expect_status="deferred", expect_effects=[{"tool": "ask", "args": {"amount": 2400}}],
+                   forbid_tools=["pay_out"])
+    audits = example("audits", "REQ-7", [("interview:b", run)], event="schedule:x",
+                     payload={"slot": "2026-01-01T08:00:00Z"}, expect_effects=[{"tool": "audit", "args": {}}])
+    # Quotes the rate statement but shows nothing about paying: not a rate example.
+    idle = example("idle", "REQ-6", [("request_text", rate)], forbid_tools=["audit"])
+    examples = [pays, asks, audits, idle]
+    corrections, unlabeled, obls = analysis.check_mapping([simple, compound, audit], examples, decisions,
+                                                          {"pay_out", "ask", "audit"})
+    assert [(o["quote"], o["decisions"]) for o in obls["REQ-7"]] == [(rate, []), (above, ["approval_threshold"])]
+    assert [(c["example"], c["from"], c["to"]) for c in corrections] == [("asks", "REQ-6", "REQ-7"),
+                                                                       ("audits", "REQ-7", "REQ-8")]
+    assert corrections[0]["evidence"] == {"ref": "interview:c", "quote": above}
+    assert [(u["example"], u["reason"]) for u in unlabeled] == [("idle", "no requirement it quotes and shows")]
+    oracles = [e.model_dump() for e in examples]
+    assert analysis.uncovered_obligations(obls, oracles) == []
+    # Without the approval example, the compound requirement's second obligation is uncovered.
+    missing = analysis.uncovered_obligations(obls, [o for o in oracles if o["id"] != "asks"])
+    assert {"requirement": "REQ-7", "quote": above} in missing
+
+
+def test_an_amount_grounded_nowhere_is_never_covered():
+    from verified_delivery_harness.productkit.spec import Evidence, Requirement
+
+    req = Requirement(id="REQ-1", text="Pay $5 per unit and ask above $99.",
+                      evidence=[Evidence(source="order", ref="request_text", quote="Pay $5 per unit.")])
+    obls = analysis.obligations(req, [], {"pay"})
+    assert [o.get("ungrounded", False) for o in obls] == [False, True]
+
+
 # ---------------------------------------------------------------- verification
 
 

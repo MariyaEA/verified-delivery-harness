@@ -78,6 +78,7 @@ MESSAGES = {
     "Change active but not reported live",
     "Automatic repair timed out",
     "Requirement without an executable example",
+    "Independent cross-check unavailable",
 }
 CODES = {
     "503",

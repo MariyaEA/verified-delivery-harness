@@ -17,6 +17,25 @@ from fixtures.grid import CHANGE, ORDER, Grid, Offline
 from verified_delivery_harness.generic.models import Budget, StageRouter
 
 
+class CapturedBase:
+    """Answers the initial order's analysis and planning with captured
+    real-model output. Everything downstream (product tests, examiner,
+    mutants, cross-check, traffic) still runs on this revision."""
+
+    def __init__(self, path):
+        self.base = json.loads(Path(path).read_text())["base"]
+
+    async def generate(self, model, system, data, schema):
+        if schema.__name__ == "AnalysisEnvelope":
+            part = json.loads(json.dumps(self.base["analysis"]))
+            for ex in part["examples"]:
+                ex["requirement_ids"] = [self.base["ids"].get(i, i) for i in ex["requirement_ids"]]
+            return json.dumps({k + "_json": json.dumps(part[k]) for k in ("requirements", "decisions", "examples")}), {}
+        if schema.__name__ == "PlanEnvelope":
+            return json.dumps({"plan_json": json.dumps(self.base["plan"])}), {}
+        raise RuntimeError("no captured answer for " + schema.__name__)
+
+
 async def main(options):
     root = ROOT / "data" / "grid"
     root.mkdir(parents=True, exist_ok=True)
@@ -43,8 +62,15 @@ async def main(options):
         examiner = "openrouter:" + os.environ["OPENROUTER_EXAMINER_MODEL"]
         if builder == examiner:
             raise SystemExit("Use distinct builder and examiner models")
-        h.router = StageRouter(h.ledger, routes={"analysis": builder, "planning": builder, "evaluation": examiner},
-                               budget=Budget(max_usd=options.max_usd))
+        live = StageRouter(h.ledger, routes={"analysis": builder, "planning": builder, "evaluation": examiner},
+                           budget=Budget(max_usd=options.max_usd))
+        h.router = live
+        if options.reuse_base:
+            # Change-focused: the initial build replays captured real-model
+            # answers; its verification and the cross-check run live.
+            h.router = StageRouter(h.ledger, providers={"replay": CapturedBase(options.reuse_base)},
+                                   routes={"analysis": "replay:captured-base", "planning": "replay:captured-base",
+                                           "evaluation": examiner}, budget=Budget(max_usd=options.max_usd))
     h.pipeline = h.make_pipeline()
     order = h.order(client_name="Solstice Cooperative", request_text=ORDER, virtual_now="2026-03-13T07:55:00Z")
     await h.build(order)
@@ -73,6 +99,8 @@ async def main(options):
             h.heartbeat()
             await asyncio.sleep(3)
 
+    if options.live and options.reuse_base:
+        h.pipeline.router = live  # the change is analysed and planned by the real builder model
     beat = asyncio.create_task(heartbeat())
     try:
         await h.build(dict(order, kind="change", order_id="grid-change", request_text=CHANGE,
@@ -86,10 +114,21 @@ async def main(options):
     observed["audits"] = [a["slot"] for t, a in world.writes.values() if t == "audit_grid"]
     if observed != expected or not world.confirmed or len(world.reports) != 1:
         raise RuntimeError("Audit, clarification or change report mismatch")
-    if options.live and {e["order_id"] for e in h.ledger.entries() if e["stage"] == "planning"
-                         and e["step"] == "mold" and "model plan validated" in (e["note"] or "")} != {
-                             order["order_id"], "grid-change"}:
+    planned = {e["order_id"] for e in h.ledger.entries() if e["stage"] == "planning"
+               and e["step"] == "mold" and "model plan validated" in (e["note"] or "")}
+    if options.live and planned != {order["order_id"], "grid-change"}:
         raise RuntimeError("Missing real planning evidence")
+    if options.live:
+        # No verification stage may have been skipped: every published version
+        # carries an independent cross-check that actually ran.
+        for oid, version in ((order["order_id"], "1.0.0"), ("grid-change", "1.1.0")):
+            proof = json.loads((h.root / "orders" / oid / f"verification-{version}.json").read_text())
+            if not proof["product_tests"]["passed"] or proof["failed_checks"] or "survived" in proof[
+                    "mutation_results"].values() or proof["independent_crosscheck"].startswith(("unavailable", "off")):
+                raise RuntimeError(f"Incomplete verification for {version}")
+            print(f"{version}: tests passed, examiner {proof['examiner']}, mutants "
+                  f"{sum(v == 'killed' for v in proof['mutation_results'].values())} killed, "
+                  f"cross-check {proof['independent_crosscheck']}")
     (work / "observed.json").write_text(json.dumps(observed, indent=2))
     print("PASS independent settlement, duplicate, approval, clarification, audit and change checks")
 
@@ -99,7 +138,12 @@ if __name__ == "__main__":
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--i-authorize-spend", action="store_true")
     parser.add_argument("--max-usd", type=float)
+    parser.add_argument("--reuse-base", help="captured real-model base answers (change-focused live run)")
     opts = parser.parse_args()
     if opts.live and not (opts.i_authorize_spend and opts.max_usd and math.isfinite(opts.max_usd) and opts.max_usd > 0):
         parser.error("Live mode requires --i-authorize-spend and --max-usd")
+    if opts.reuse_base and not opts.live:
+        parser.error("--reuse-base is for live mode")
+    if opts.reuse_base:
+        opts.reuse_base = str(Path(opts.reuse_base).resolve())  # main() changes directory
     asyncio.run(main(opts))
