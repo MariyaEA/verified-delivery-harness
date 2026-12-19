@@ -47,8 +47,8 @@ HARNESS_EXAMINER_CROSSCHECK=advisory
 ```
 
 - The model IDs are proposals from OpenRouter's public catalog (2026-12-19). They are confirmed only after the paid smoke check passes.
-- `HARNESS_MODEL_PRICES` makes the spend guard reserve each call's real worst case instead of the flat `HARNESS_MODEL_RESERVE_USD` ($0.10). Use the worst-case per-endpoint prices that the free check prints.
-- `HARNESS_MODEL_MAX_USD` caps provider-reported OpenRouter spend for this attempt (ledger-backed, survives restarts). With a $3 weekly key, leave room for the smoke check and an optional live rehearsal.
+- `HARNESS_MODEL_PRICES` makes the spend guard estimate each call from configured prices and an approximate token count instead of the flat `HARNESS_MODEL_RESERVE_USD` ($0.10). Use the worst-case per-endpoint prices that the free check prints.
+- `HARNESS_MODEL_MAX_USD` limits admission using estimated reservations and settled costs for this attempt (SQLite-backed, survives restarts). Billed costs may exceed estimates, so use a provider-side limit too. With a $3 weekly key, leave room for the smoke check and an optional live rehearsal.
 - To make OpenRouter primary instead of Gemini: `HARNESS_STAGE_ROUTES={"analysis":"openrouter:anthropic/claude-sonnet-5.5,gemini:<model>","planning":"openrouter:anthropic/claude-sonnet-5.5,gemini:<model>"}`.
 - Runtime extraction tries Gemini, then `OPENROUTER_RUNTIME_MODEL` (never the builder model). Override with `HARNESS_RUNTIME_ROUTE`.
 - Never set `GEMINI_BASE_URL` or `HARNESS_ALLOW_LOOPBACK_WORLD` for a real run.

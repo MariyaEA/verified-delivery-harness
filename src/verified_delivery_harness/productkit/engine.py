@@ -236,7 +236,7 @@ def parse_time(value):
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
-def due_slots(rule: Rule, last_now: str | None, now: str, limit=48):
+def due_slots(rule: Rule, last_now: str | None, now: str, limit=None):
     """Schedule slots in (last_now, now], oldest first, at most ``limit``.
 
     Slots are ISO timestamps in UTC on the virtual clock. A slot is an
@@ -245,8 +245,8 @@ def due_slots(rule: Rule, last_now: str | None, now: str, limit=48):
     t = rule.trigger
     if t.kind != "schedule":
         return []
-    end = parse_time(now)
-    start = parse_time(last_now) if last_now else end - timedelta(minutes=1)
+    end = parse_time(now).astimezone(UTC)
+    start = parse_time(last_now).astimezone(UTC) if last_now else end - timedelta(minutes=1)
     if start >= end:
         return []
     slots = []
@@ -255,18 +255,22 @@ def due_slots(rule: Rule, last_now: str | None, now: str, limit=48):
         epoch = datetime(2000, 1, 1, tzinfo=UTC)
         k = (start - epoch) // step + 1
         slot = epoch + k * step
-        while slot <= end and len(slots) < limit:
+        while slot <= end and (limit is None or len(slots) < limit):
             slots.append(slot)
             slot += step
     else:
         hh, mm = (int(x) for x in t.daily_at.split(":"))
-        day = start.replace(hour=hh, minute=mm, second=0, microsecond=0)
-        if day <= start:
+        from zoneinfo import ZoneInfo
+
+        zone = ZoneInfo(t.timezone)
+        day = start.astimezone(zone).replace(hour=hh, minute=mm, second=0, microsecond=0, fold=0)
+        while day.date() <= end.astimezone(zone).date() and (limit is None or len(slots) < limit):
+            slot = day.astimezone(UTC)
+            # One occurrence at a fold. Skip nonexistent local minutes.
+            if start < slot <= end and slot.astimezone(zone) == day:
+                slots.append(slot)
             day += timedelta(days=1)
-        while day <= end and len(slots) < limit:
-            slots.append(day)
-            day += timedelta(days=1)
-    return [s.isoformat().replace("+00:00", "Z") for s in slots[-limit:]]
+    return [s.isoformat().replace("+00:00", "Z") for s in slots]
 
 
 def validate_model(mold: Mold, raw) -> dict:
@@ -392,8 +396,12 @@ class Engine:
         for item in items:
             local = dict(env, item=item)
             subject = self.subject(rule, local)
+            if approved is not None and subject != approved["subject"]:
+                continue
             local["subject"] = subject
             outcomes.append(await self.decide(rule, local, payload, now, approved))
+        if approved is not None and not outcomes:
+            raise PermanentError("approval_subject_missing")
         return outcomes
 
     async def decide(self, rule, env, payload, now, approved):
@@ -421,8 +429,8 @@ class Engine:
             threshold = self.value(rule.approval_threshold, env, "threshold")
             if type(threshold) is not int:
                 raise PermanentError("invalid_threshold")
-            if amount > threshold:
-                record = approved or self.store.approval(rule=rule.id, subject=subject)
+            record = approved or self.store.approval(rule=rule.id, subject=subject)
+            if amount > threshold or record is not None:
                 if record is None or record.get("status") not in ("approved", "rejected"):
                     if record is None:
                         await self.request_approval(rule, env, payload, now)
@@ -449,6 +457,9 @@ class Engine:
                 if type(amount) is not int or amount <= 0:
                     continue  # nothing to pay
             planned.append({"index": index, "tool": step.tool, "args": args, "money": step.money})
+        if sum(step["money"] for step in planned) > 1:
+            # One threshold check authorizes one amount per subject.
+            raise PermanentError("multiple_payments_for_subject")
         plan = {"outcome": outcome, "group": group, "branch": branch or group,
                 "amount": env.get("amount"), "version": self.version, "steps": planned}
         stored = self.store.pin(rule.id, env["subject"], plan)
@@ -501,7 +512,13 @@ class Engine:
             raise PermanentError("approval_status_conflict")
         if status == "pending":
             return "deferred", "Approval pending"
-        if isinstance(world.get("amount"), int) and world["amount"] != record["amount"]:
+        if world.get(a.id_field, approval_id) != approval_id:
+            raise PermanentError("approval_id_conflict")
+        if a.request_args.get("subject") == "=subject" and world.get("subject", record["subject"]) != record["subject"]:
+            raise PermanentError("approval_subject_conflict")
+        if any(key in world and (type(world[key]) is not int or world[key] != record["amount"])
+               for key in ({"amount", "amount_cents", "cents"} |
+                           {k for k, v in a.request_args.items() if v == "=amount"})):
             raise PermanentError("approval_amount_conflict")
         record["status"] = status
         self.store.update_approval(record)

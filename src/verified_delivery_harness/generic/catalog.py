@@ -13,7 +13,7 @@ import hashlib
 import re
 from dataclasses import asdict, dataclass
 
-from ..productkit.spec import FACTORY_ONLY
+from ..productkit.spec import FACTORY_ONLY, monetary_fields
 
 WEBHOOK = re.compile(r"\b([a-z][a-z0-9_]{1,30}\.[a-z][a-z0-9_]{1,30})\s+webhook")
 MONEY_WORDS = ("refund", "credit", "charge", "payout", "payment", "deposit", "pay_")
@@ -43,10 +43,7 @@ def classify(tools: list[dict]) -> dict[str, ToolInfo]:
         schema = schema_of(tool)
         props = schema.get("properties", {}) or {}
         effect = "idempotency_key" in props
-        integer_amount = any(
-            "amount" in k or k.endswith("_cents") for k, v in props.items()
-            if isinstance(v, dict) and v.get("type") in ("integer", "number")
-        )
+        integer_amount = bool(monetary_fields(schema, name))
         money = effect and (integer_amount or any(w in name for w in MONEY_WORDS))
         description = tool.get("description") or ""
         out[name] = ToolInfo(

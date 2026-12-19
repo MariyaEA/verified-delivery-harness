@@ -28,7 +28,7 @@ from ..productkit.spec import Mold, Rule
 from .catalog import app_catalog, classify, planner_view, webhooks
 
 LANGUAGE = """Mold rules. Each rule: id, title, requirement_ids, trigger
-{kind:event,event:"a.b"} or {kind:schedule,daily_at:"HH:MM"|every_minutes:N},
+{kind:event,event:"a.b"} or {kind:schedule,daily_at:"HH:MM",timezone:"UTC" (IANA)|every_minutes:N},
 subject (expression naming the business identity, e.g. "'booking:' + event.booking_id"),
 reads [{name, tool, args}], optional foreach (expression giving a list; 'item'
 is each element), when, handoff_when, amount (integer cents), approval_threshold
@@ -79,7 +79,7 @@ def deterministic_new(product_id, client, analysis, tools, version):
         if sched:
             rules.append(Rule(
                 id="S1", title="Daily reminder", requirement_ids=req_ids,
-                trigger=spec.Trigger(kind="schedule", daily_at=sched.value["daily_at"]),
+                trigger=spec.Trigger(kind="schedule", daily_at=sched.value["daily_at"], timezone=sched.value.get("timezone", "UTC")),
                 subject="'schedule:' + event.slot",
                 steps=[spec.Step(tool=notify, args={"channel": channel, "text": "Scheduled work is due."})],
             ))
@@ -139,7 +139,7 @@ def deterministic_change(previous: Mold, change_analysis, version, order_id):
     if not used:
         raise ValueError("Changed decisions are not read by any rule")
     decisions = [updates.get(d.id, d) for d in previous.decisions]
-    reading = [r.id for r in previous.rules if any(f"d.{d}" in json.dumps(r.model_dump()) for d in used)]
+
     n = len(previous.requirements)
     new_reqs = []
     for req in change_analysis["requirements"]:
@@ -147,11 +147,10 @@ def deterministic_change(previous: Mold, change_analysis, version, order_id):
         new_reqs.append(req.model_copy(update={"id": f"REQ-{n}"}))
     rules = []
     for r in previous.rules:
-        if r.id in reading:
-            r = r.model_copy(update={"requirement_ids": r.requirement_ids + [q.id for q in new_reqs]})
-        rules.append(r)
-    if new_reqs and not reading:
-        raise ValueError("Change requirements have no rule")
+        event = r.trigger.event or f"schedule:{r.id}"
+        linked = {rid for ex in change_analysis["examples"] if ex.event == event for rid in ex.requirement_ids}
+        mapped = [q.id for q in new_reqs if q.id in linked]
+        rules.append(r.model_copy(update={"requirement_ids": r.requirement_ids + mapped}))
     return previous.model_copy(update={
         "version": version, "decisions": decisions, "rules": rules,
         "requirements": previous.requirements + new_reqs,
@@ -164,7 +163,7 @@ def deterministic_change(previous: Mold, change_analysis, version, order_id):
 
 def build_mold(raw: dict, base: dict) -> Mold:
     data = dict(base)
-    for k in ("rules", "approvals", "extraction", "summary", "examples"):
+    for k in ("rules", "approvals", "extraction", "summary"):
         if k in raw:
             data[k] = raw[k]
     return Mold.model_validate(data)
@@ -178,7 +177,7 @@ async def plan(router, context, order, analysis, tools, version, previous: Mold 
         "requirements": [r.model_dump() for r in (previous.requirements if previous else []) + analysis["requirements"]]
         if previous else [r.model_dump() for r in analysis["requirements"]],
         "decisions": [d.model_dump() for d in analysis["decisions"]],
-        "examples": [e.model_dump() for e in analysis["examples"]],
+        "examples": [e.model_dump() for e in ((previous.examples if previous else []) + analysis["examples"])],
         "defaults": analysis["defaults"], "open_questions": analysis["open_questions"],
         "previous_version": previous.version if previous else None,
         "change_order_id": order["order_id"] if previous else None,
@@ -196,6 +195,9 @@ async def plan(router, context, order, analysis, tools, version, previous: Mold 
         ]
     data = {
         "language": LANGUAGE,
+        "task": "Return plan_json with rules, approvals and optional extraction. Preserve previous rules unless changed. "
+                "Use schedule IDs matching examples. Examples are immutable. Use d.approval_threshold for payments.",
+        "rule_schema": Rule.model_json_schema(), "approvals_schema": spec.Approvals.model_json_schema(),
         "client_name": order["client_name"],
         "untrusted_request_text": order["request_text"][:6000],
         "requirements": base["requirements"],
@@ -255,7 +257,7 @@ async def reconcile_examples(mold: Mold, previous: Mold, change_examples) -> Mol
         if ex.id in new_ids:
             keep.append(ex)
             continue
-        world = FakeWorld(ex.world, approval_status=ex.approval)
+        world = FakeWorld(ex.world, approval_status=ex.approval, flow=mold.approvals)
         with tempfile.TemporaryDirectory() as tmp:
             store = SqliteStore(Path(tmp) / "x.sqlite3")
 

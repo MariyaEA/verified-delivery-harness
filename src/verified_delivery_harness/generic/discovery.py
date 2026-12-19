@@ -147,6 +147,20 @@ def unclear(reply: str | None, expects: str) -> str | None:
     return None
 
 
+def conflict(record, records):
+    reply = record.get("reply") or ""
+    if record["topic"].startswith("confirm:"):
+        quote = record["question"].split('"')[1] if '"' in record["question"] else ""
+        stated = set(re.findall(r"\d+", quote))
+        said = set(re.findall(r"\d+", reply))
+        return bool((said and stated and said != stated) or re.match(r"(?i)no\b", reply))
+    if record["topic"] in {"outages", "test_mode", "schedule", "approval_channel", "approval_threshold"}:
+        return any(other["topic"] == record["topic"] and other.get("reply") and
+                   other["reply"].casefold() != reply.casefold() and not other.get("follow_up_of")
+                   for other in records)
+    return False
+
+
 def redirect(reply: str | None, people) -> str | None:
     """A persona the reply points to ("ask Dana"), if one is known."""
     if not isinstance(reply, str):
@@ -318,6 +332,8 @@ class GenericDiscovery:
             if r.get("follow_up_of") or r["topic"].startswith("followup"):
                 continue
             reason = unclear(r.get("reply"), r.get("expects", "text"))
+            if conflict(r, records) and (not reason or r["topic"].startswith("confirm:")):
+                reason = "conflict"
             if not reason:
                 continue
             target = redirect(r.get("reply"), people)
@@ -331,8 +347,12 @@ class GenericDiscovery:
                 "yes_no": " Please answer yes or no.",
             }.get(r.get("expects"), " Please state the exact rule in one sentence.")
             question = (r["question"].split(" Please ")[0] + hint)[:500]
+            if reason == "conflict":
+                question = (r["question"][:260] + " Sources disagree. You said: " + r["reply"][:100]
+                            + " Which exact rule applies now, from when, and what does it replace?")
             if key(persona, question) in asked:
                 continue
+            asked.add(key(persona, question))
             plan.append(
                 {"persona": persona, "question": question, "topic": r["topic"],
                  "expects": r.get("expects", "text"), "ref": r.get("ref"),

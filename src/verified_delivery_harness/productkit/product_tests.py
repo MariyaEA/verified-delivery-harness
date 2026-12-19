@@ -40,7 +40,7 @@ def test_defaults_are_explicit():
 
 @pytest.mark.parametrize("example", MOLD.examples, ids=lambda e: e.id)
 def test_example(example, tmp_path):
-    world = FakeWorld(example.world, approval_status=example.approval)
+    world = FakeWorld(example.world, approval_status=example.approval, flow=MOLD.approvals)
     store = SqliteStore(tmp_path / "p.sqlite3")
     model = example.model
 

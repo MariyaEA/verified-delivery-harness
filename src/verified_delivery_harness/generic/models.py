@@ -35,7 +35,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import math
 import os
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field
@@ -66,16 +68,15 @@ def capped_providers():
 class SpendGuard:
     """Dollar cap shared by every model caller that writes to one ledger.
 
-    Before a capped call, its worst-case cost is reserved; the call is
+    Before a capped call, its estimated cost is reserved; the call is
     refused if committed spend plus all in-flight reservations plus this one
-    would exceed the cap, so concurrent calls and retries cannot overshoot.
+    would exceed the cap. Actual billed cost can exceed an estimate.
     After the call the reservation is released and the charge committed:
     the provider-reported cost if there is one, else a cost from the
     configured price table, else the whole reservation (cost_usd stays
     null and "unavailable"; only budget_usd carries the charge). A
     non-200 answer is charged nothing; a timeout is charged the reservation.
-    Committed spend is read back from the ledger (budget_usd), so a restart
-    keeps it. One guard per ledger path per process; the Relay holds an
+    SQLite reserves before dispatch and retains interrupted reservations. One guard per ledger path per process; the Relay holds an
     exclusive lock, so one process serves an attempt.
     """
 
@@ -86,8 +87,26 @@ class SpendGuard:
         self.ledger = ledger
         self.max_usd = max_usd
         self.lock = threading.Lock()
-        self.reserved = 0.0
-        self.committed = sum(self.charge_of(e) for e in ledger.entries())
+        self.path = ledger.path.with_suffix(".sqlite3") if ledger.path else None
+        self.memory = None if self.path else sqlite3.connect(":memory:")
+        with self.connection() as c:
+            c.execute("BEGIN IMMEDIATE")
+            c.execute("CREATE TABLE IF NOT EXISTS calls(id INTEGER PRIMARY KEY, scope TEXT, usd REAL, pending INTEGER)")
+            if not c.execute("SELECT 1 FROM calls LIMIT 1").fetchone():
+                for e in ledger.entries():
+                    scope = "runtime" if e.get("stage") == "runtime" else "legacy"
+                    c.execute("INSERT INTO calls(scope,usd,pending) VALUES(?,?,0)", (scope, self.charge_of(e)))
+
+    @contextlib.contextmanager
+    def connection(self):
+        with self.lock:
+            db = self.memory or sqlite3.connect(self.path, timeout=10)
+            try:
+                with db:
+                    yield db
+            finally:
+                if self.path:
+                    db.close()
 
     @staticmethod
     def charge_of(entry):
@@ -104,28 +123,33 @@ class SpendGuard:
             guard = cls._registry.get(key)
             if guard is None:
                 guard = cls._registry[key] = cls(ledger, max_usd)
-            guard.max_usd = max_usd
+            if max_usd is not None:
+                guard.max_usd = min(guard.max_usd, max_usd) if guard.max_usd is not None else max_usd
             return guard
 
-    def reserve(self, amount) -> bool:
-        with self.lock:
-            if self.max_usd is not None and self.committed + self.reserved + amount > self.max_usd + 1e-12:
-                return False
-            self.reserved += amount
-            return True
+    def reserve(self, amount, scope, limit):
+        if not math.isfinite(amount) or amount < 0 or (self.max_usd is not None and not math.isfinite(self.max_usd)):
+            raise BudgetExceeded("invalid_price")
+        with self.connection() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if limit is not None and c.execute("SELECT count(*) FROM calls WHERE scope=?", (scope,)).fetchone()[0] >= limit:
+                raise BudgetExceeded("calls")
+            used = c.execute("SELECT coalesce(sum(usd),0) FROM calls").fetchone()[0]
+            if self.max_usd is not None and used + amount > self.max_usd + 1e-12:
+                raise BudgetExceeded("usd")
+            return c.execute("INSERT INTO calls(scope,usd,pending) VALUES(?,?,1)", (scope, amount)).lastrowid
 
-    def settle(self, reserved, charged):
-        with self.lock:
-            self.reserved = max(0.0, self.reserved - reserved)
-            self.committed += charged
+    def settle(self, ticket, charged):
+        with self.connection() as c:
+            c.execute("UPDATE calls SET pending=0,usd=? WHERE id=? AND pending=1", (charged, ticket))
 
     def spent(self):
-        with self.lock:
-            return round(self.committed, 6)
+        with self.connection() as c:
+            return round(c.execute("SELECT coalesce(sum(usd),0) FROM calls").fetchone()[0], 6)
 
 
 def estimate_usd(model, data, max_output):
-    """Worst-case cost of one call: configured price, or a flat reserve."""
+    """Estimate one call using configured prices or a flat reserve."""
     price = prices().get(model or "")
     if isinstance(price, dict):
         try:
@@ -151,17 +175,20 @@ def charge_for(model, usage, reserved):
     return None, "unavailable", reserved
 
 
-async def attempt(provider_name, provider, model, data, schema, *, timeout, guard, entry):
+async def attempt(provider_name, provider, model, data, schema, *, timeout, guard, entry, call_limit=None):
     """One provider call under the spend guard. Fills the ledger entry.
     Returns the parsed schema instance, or raises ProviderError/TimeoutError,
     or returns None for invalid output."""
     reserved = 0.0
     if provider_name in capped_providers():
         reserved = estimate_usd(model, data, getattr(provider, "max_output", lambda m: 8000)(model))
-        if not guard.reserve(reserved):
-            entry["outcome"] = "budget_exceeded:usd"
-            raise BudgetExceeded("usd")
-    charged = 0.0
+    scope = "runtime" if entry.get("stage") == "runtime" else "order:" + str(entry.get("order_id"))
+    try:
+        ticket = guard.reserve(reserved, scope, call_limit)
+    except BudgetExceeded as exc:
+        entry["outcome"] = f"budget_exceeded:{exc}"
+        raise
+    charged = reserved
     try:
         text, usage = await asyncio.wait_for(provider.generate(model, SYSTEM, data, schema), timeout)
         entry.update({k: v for k, v in usage.items() if k in ("input_tokens", "output_tokens")})
@@ -182,6 +209,7 @@ async def attempt(provider_name, provider, model, data, schema, *, timeout, guar
                      budget_usd=charged if reserved else None)
         raise
     except ProviderError as exc:
+        charged = 0.0
         entry.update(outcome=f"provider_error:{exc.code}", cost_usd=None, cost_source="unavailable",
                      budget_usd=0.0 if reserved else None)
         raise
@@ -191,8 +219,8 @@ async def attempt(provider_name, provider, model, data, schema, *, timeout, guar
                      cost_source="unavailable", budget_usd=charged if reserved else None)
         raise
     finally:
-        if reserved:
-            guard.settle(reserved, charged)
+        if math.isfinite(charged) and charged >= 0:
+            guard.settle(ticket, charged)
 
 
 @dataclass
@@ -365,7 +393,7 @@ class OpenRouterProvider:
         except httpx.TimeoutException:
             raise TimeoutError from None
         except httpx.HTTPError:
-            raise ProviderError(503) from None
+            raise TimeoutError from None
         if response.status_code != 200:
             raise ProviderError(response.status_code)
         try:
@@ -521,7 +549,8 @@ class StageRouter:
                 ) as entry:
                     try:
                         parsed = await attempt(provider_name, provider, current, data, schema,
-                                               timeout=self.budget.timeout, guard=self.guard, entry=entry)
+                                               timeout=self.budget.timeout, guard=self.guard, entry=entry,
+                                               call_limit=self.budget.max_calls if context.get("order_id") else None)
                     except BudgetExceeded:
                         break  # this provider is over the dollar cap: try the next entry
                     except ProviderError as exc:
@@ -619,7 +648,6 @@ class RuntimeInterpreter:
     async def __call__(self, fields, text):
         if self.calls >= self.max_calls:
             return {}  # over the runtime call cap: unknown, never a decision
-        self.calls += 1
         schema = self.schema(fields)
         data = {"untrusted_text": text, "fields": fields}
         for provider_name, model in self.chain:
@@ -631,13 +659,15 @@ class RuntimeInterpreter:
                     entry["outcome"] = "provider_unavailable"
                     continue
                 parsed = await attempt(provider_name, provider, model, data, schema,
-                                       timeout=self.timeout, guard=self.guard, entry=entry)
+                                       timeout=self.timeout, guard=self.guard, entry=entry, call_limit=self.max_calls)
                 if parsed is not None:
                     return parsed.model_dump()
             except Exception:  # noqa: BLE001,S112 - next provider; unknown if none answers
                 continue
             finally:
                 entry["duration_ms"] = round((time.perf_counter() - started) * 1000, 2)
+                if provider is not None and not entry.get("outcome", "").startswith("budget_exceeded"):
+                    self.calls += 1
                 if self.ledger is not None:
                     with contextlib.suppress(Exception):  # evidence never blocks a delivery
                         self.ledger.record(**entry)

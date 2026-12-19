@@ -103,7 +103,23 @@ MUTANTS = {
 
 async def run_mutants(examiner, export_dir: Path, harness_mold: dict, catalog: dict, workdir: Path):
     results = {}
-    for name, plant in MUTANTS.items():
+    plants = dict(MUTANTS)
+    if harness_mold.get("change_order_id"):
+        def omit_change(root):
+            mold = _mold(root)
+            for ex in examiner.oracles:
+                for expected in ex["expect_effects"]:
+                    for rule in mold["rules"]:
+                        if set(rule["requirement_ids"]).intersection(ex["requirement_ids"]):
+                            for group in ("steps", "otherwise", "handoff", "on_rejected"):
+                                for step in rule[group]:
+                                    if step["tool"] == expected["tool"]:
+                                        step["when"] = "false"
+                                        _save(root, mold)
+                                        return True
+            return False
+        plants["omit_change_effect"] = omit_change
+    for name, plant in plants.items():
         target = Path(workdir) / f"mutant-{name}"
         if target.exists():
             shutil.rmtree(target)
@@ -114,6 +130,8 @@ async def run_mutants(examiner, export_dir: Path, harness_mold: dict, catalog: d
         planted = json.loads((target / "product" / "mold.json").read_text())
         report = await examiner.examine(target, planted, catalog, tag=f"m{name[:10]}")
         behavioral = [c for c in report["checks"] if c["family"] != "static"]
+        if name == "omit_change_effect":
+            behavioral = [c for c in behavioral if c["id"].startswith("assertion:")]
         killed = (not report["passed"]) and any(not c["passed"] for c in behavioral)
         results[name] = "killed" if killed else "survived"
         shutil.rmtree(target, ignore_errors=True)

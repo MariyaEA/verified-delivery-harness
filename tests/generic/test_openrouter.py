@@ -415,3 +415,25 @@ def test_runtime_openrouter_requests_are_small(openrouter_env, monkeypatch):
     monkeypatch.delenv("HARNESS_RUNTIME_MAX_TOKENS", raising=False)
     interpreter = RuntimeInterpreter([("openrouter", "vendor/cheap")])
     assert interpreter.provider("openrouter").max_output("vendor/cheap") == 300
+
+
+@pytest.mark.asyncio
+async def test_crash_reservation_and_fallback_calls_survive_restart(tmp_path):
+    from verified_delivery_harness.generic.models import BudgetExceeded, SpendGuard
+
+    ledger = Ledger(tmp_path, harness="h")
+    first = SpendGuard(ledger, 0.25)
+    first.reserve(0.20, "runtime", 3)  # interrupted after admission, before usage or JSONL
+    second = SpendGuard(ledger, 0.25)
+    with pytest.raises(BudgetExceeded, match="usd"):
+        second.reserve(0.10, "runtime", 3)
+    failed = Answers("gemini", ProviderError(503))
+    good = Answers("recorded", '{"damaged": true}')
+    chain = [("gemini", "a"), ("recorded", "b")]
+    providers = {"gemini": failed, "recorded": good}
+    runtime = RuntimeInterpreter(chain, providers, max_calls=3, ledger=ledger, max_usd=0.25)
+    assert await runtime(FIELDS_DAMAGED, "note") == {"damaged": True}
+    SpendGuard._registry.clear()
+    restarted = RuntimeInterpreter(chain, providers, max_calls=3, ledger=ledger, max_usd=0.25)
+    assert await restarted(FIELDS_DAMAGED, "note") == {}
+    assert failed.calls == good.calls == 1

@@ -24,7 +24,7 @@ import hashlib
 import json
 import time
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import anyio
 import httpx
@@ -110,6 +110,7 @@ class GenericTraffic(DurableJobs):
             c.executescript("""
             CREATE TABLE IF NOT EXISTS inbox(product TEXT, rid TEXT, body TEXT, done INTEGER DEFAULT 0, failure TEXT, PRIMARY KEY(product,rid));
             CREATE TABLE IF NOT EXISTS gx_releases(product TEXT, version TEXT, path TEXT, digest TEXT, PRIMARY KEY(product, version));
+            CREATE TABLE IF NOT EXISTS gx_target(product TEXT PRIMARY KEY, target TEXT);
             CREATE TABLE IF NOT EXISTS gx_clock(product TEXT PRIMARY KEY, last_now TEXT);
             -- The first answer to a request is final for the Factory; the
             -- decision that follows a deferred answer, and the version that
@@ -198,6 +199,9 @@ class GenericTraffic(DurableJobs):
                 VALUES(?,?,?,(SELECT version FROM active_releases WHERE product_id=?))""",
                 (product, rid, json.dumps([kind, now, payload]), product),
             )
+        return self.dispatch(product, rid)
+
+    def dispatch(self, product, rid):
         key = (product, rid)
         if key not in self.tasks:
             task = asyncio.create_task(self.run(*key))
@@ -237,46 +241,97 @@ class GenericTraffic(DurableJobs):
         except TimeoutError:
             return self.save(p, r, active["version"], "deferred", "Queued for processing", stage="answer")
 
-    def tick(self, p, now):
-        """Enqueue every schedule slot due between the last seen virtual
-        time and now. Slot request IDs make each slot run once."""
-        if not isinstance(now, str) or not now:
-            return []
-        active = self.deployment.active_release(p)
-        if not active:
-            return []
-        product = self.product(p, active["version"])
+    def schedule_due(self):
         with self.db.connection() as c:
-            c.execute("BEGIN IMMEDIATE")
-            row = c.execute("SELECT last_now FROM gx_clock WHERE product=?", (p,)).fetchone()
-            last = row[0] if row else None
-            try:
-                newer = last is None or product.engine.parse_time(now) > product.engine.parse_time(last)
-            except ValueError:
-                return []
-            if newer:
-                c.execute("INSERT OR REPLACE INTO gx_clock VALUES(?,?)", (p, now))
-        if not newer:
+            targets = c.execute("SELECT product,target FROM gx_target").fetchall()
+        for product, target in targets:
+            self.tick(product, target)
+        super().schedule_due()
+
+    def tick(self, p, now):
+        """One atomic page per delivery or scheduler pass. Keep the target until drained."""
+        active = self.deployment.active_release(p)
+        if not active or not isinstance(now, str):
+            return []
+        parse = self.product(p, active["version"]).engine.parse_time
+        try:
+            end = parse(now).astimezone(UTC)
+        except ValueError:
             return []
         queued = []
-        for rule in product.mold.rules:
-            for slot in product.engine.due_slots(rule, last, now):
-                rid = f"slot:{rule.id}:{slot}"
-                queued.append(rid)
-                self.enqueue(p, rid, "slot", slot, {"rule": rule.id, "slot": slot, "version": active["version"]})
+        with self.db.connection() as c:
+            c.execute("BEGIN IMMEDIATE")
+            target = c.execute("SELECT target FROM gx_target WHERE product=?", (p,)).fetchone()
+            if target:
+                end = max(end, parse(target[0]))
+            row = c.execute("SELECT last_now FROM gx_clock WHERE product=?", (p,)).fetchone()
+            start = parse(row[0]) if row else end - timedelta(minutes=1)
+            if start >= end:
+                return []
+            # Split at release boundaries. A pending change may introduce slots
+            # that the old product cannot enumerate, so retain that interval.
+            changes = c.execute("SELECT effective_at FROM pending_changes WHERE product_id=? AND state='pending'",
+                                (p,)).fetchall()
+            pending = min((parse(r[0]) for r in changes), default=None)
+            releases = sorted((parse(r[0]), r[1]) for r in c.execute(
+                "SELECT activated_at,version FROM releases WHERE product_id=?", (p,)))
+            version = next((v for t, v in reversed(releases) if t <= start), releases[0][1])
+            boundary = next((t for t, _ in releases[1:] if start < t <= end), None)
+            stop = boundary - timedelta(microseconds=1) if boundary else end
+            if boundary and stop <= start:
+                version = next(v for t, v in releases if t == boundary)
+                following = next((t for t, _ in releases if boundary < t <= end), None)
+                stop = following - timedelta(microseconds=1) if following else end
+            product = self.product(p, version)
+            slots = sorted((slot, rule.id) for rule in product.mold.rules
+                           for slot in product.engine.due_slots(rule, start.isoformat(), stop.isoformat(), limit=49))
+            if len(slots) > 48:
+                stop = parse(slots[47][0])
+            for slot, rule_id in slots:
+                if parse(slot) > stop:
+                    break
+                rid = f"slot:{rule_id}:{slot}"
+                body = ["slot", slot, {"rule": rule_id, "slot": slot, "version": version}]
+                if c.execute("INSERT OR IGNORE INTO inbox(product,rid,body,version) VALUES(?,?,?,?)",
+                             (p, rid, json.dumps(body), version)).rowcount:
+                    queued.append(rid)
+            if pending and pending <= stop:
+                stop = max(start, pending - timedelta(microseconds=1))
+            c.execute("INSERT OR REPLACE INTO gx_clock VALUES(?,?)", (p, stop.isoformat()))
+            if stop < end:
+                c.execute("INSERT OR REPLACE INTO gx_target VALUES(?,?)", (p, end.isoformat()))
+            else:
+                c.execute("DELETE FROM gx_target WHERE product=?", (p,))
+        for rid in queued:
+            self.dispatch(p, rid)
         return queued
 
     # ----- processing ---------------------------------------------------------
     async def process(self, p, world, kind, now, data, version=None):
         store = None
         if kind == "slot":
-            version = data["version"]
+            state, release, _ = self.deployment.policy_for(p, now)
+            if state == "pending":
+                raise PolicyPending(now)
+            if state == "failed":
+                return "deferred", "A policy update did not activate. Review required."
+            version = release["version"] if release else data["version"]
+            if version != data["version"]:
+                selected = self.product(p, version)
+                rule = next((r for r in selected.mold.rules if r.id == data["rule"]), None)
+                if rule is None or not selected.engine.due_slots(rule, None, now):
+                    return "handled", "Slot superseded by policy change"
         else:
             active = self.deployment.active_release(p)
             product = self.product(p, active["version"])
             mold = product.mold
             if mold.approvals and kind == mold.approvals.decided_event:
-                record = self.store(product).approval(approval_id=data.get("approval_id"))
+                aid = data.get(mold.approvals.read_id_arg)
+                if not isinstance(aid, str):
+                    aid = data.get("approval_id")
+                if not isinstance(aid, str) or not aid:
+                    return "rejected", "Invalid approval ID"
+                record = self.store(product).approval(approval_id=aid)
                 if record is None:
                     return "rejected", "Unknown approval"
                 version = record["version"]  # decided under the version that asked

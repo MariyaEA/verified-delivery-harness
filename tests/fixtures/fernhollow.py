@@ -450,6 +450,30 @@ class RecordedProvider:
                              "model": {"damaged": False}, "expect_status": "handled",
                              "expect_effects": [{"tool": "deposits_return", "args": {"loan_id": "L6", "amount": 2400}}],
                              "evidence": [{"source": "interview", "ref": change_ex, "quote": "a $30 deposit returned 2 days late gives back $24"}]})
+        if change_ex:
+            examples = [e for e in examples if e["id"] == "change-late-fee"]
+            examples[0]["requirement_ids"] = ["REQ-1"]
+            examples.append({"id": "changed-limit", "requirement_ids": ["REQ-2"], "event": "loan.returned",
+                             "payload": {"loan_id": "L7"}, "model": {"damaged": False}, "approval": "approved",
+                             "world": {"loans_get": {"L7": dict(LOANS["L2"], loan_id="L7", deposit_cents=3000)}},
+                             "expect_effects": [{"tool": "approvals_request", "args": {"amount": 3000}}],
+                             "evidence": [{"source": "change", "ref": "request_text", "quote": "deposits over $25 need approval"}]})
+        else:
+            mapping = {"drill-late": "REQ-5", "saw-approval": "REQ-6", "overdue-reminder": "REQ-7"}
+            for ex in examples:
+                ex["requirement_ids"] = [mapping[ex["id"]]]
+            for num, loan, expected in [(1, "L1", 2400), (2, "L3", None), (3, "L2", 6000), (4, "L3", 2500)]:
+                item = dict(LOANS[loan], loan_id=f"case{num}")
+                if num == 4:
+                    item["condition_note"] = "Good"
+                rid = item["loan_id"]
+                examples.append({"id": rid, "event": "loan.returned", "payload": {"loan_id": rid},
+                                 "world": {"loans_get": {rid: item}}, "model": {"damaged": False},
+                                 "approval": "approved", "requirement_ids": [f"REQ-{num}"],
+                                 "expect_effects": [{"tool": "deposits_return", "args": {"loan_id": rid, "amount": expected}}]
+                                 if expected else [{"tool": "loans_set_status", "args": {"status": "with_staff"}}],
+                                 "forbid_tools": [] if expected else ["deposits_return"],
+                                 "evidence": [data["baseline_requirements"][num - 1]["evidence"][0]]})
         requirements = []
         return {"requirements_json": json.dumps(requirements), "decisions_json": json.dumps(decisions),
                 "examples_json": json.dumps(examples)}

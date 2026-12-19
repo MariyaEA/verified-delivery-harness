@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 from pydantic import BaseModel, ValidationError
 
 from ..productkit.spec import Decision, Evidence, Example, Requirement
-from .discovery import TIME, candidates
+from .discovery import TIME, candidates, conflict, unclear
 
 DEFAULT_RISK_TERMS = [
     "injury",
@@ -79,17 +79,38 @@ def deterministic(order, discovery, change=False):
 
     # A change states its own requirements; base pages were confirmed at build.
     pages = {} if change else pages
-    for i, (src, ref, sentence) in enumerate(candidates(order["request_text"], pages), 1):
-        evidence = [Evidence(source=source if src == "order" else "policy", ref=ref, quote=sentence)]
-        confirm = [r for r in records if r.get("ref") == ref and sentence[:60] in r["question"] and r.get("reply")]
+    statements = candidates(order["request_text"], pages)
+    if change:
+        statements = [("order", "request_text", part.strip()) for sentence in
+                      re.split(r"(?<=[.!?])\s+|\n+", order["request_text"])
+                      for part in re.split(r"; |, and | and (?=[^,.]+(?:must|need|shall|should)\b)", sentence)
+                      if part.strip()]
+    if not statements and order["request_text"].strip():
+        statements = [("order", "request_text", order["request_text"][:400])]
+    for i, (src, ref, sentence) in enumerate(statements, 1):
+        evidence = [Evidence(source=source if src == "order" else "policy", ref=ref, quote=sentence[:400])]
+        confirm = [r for r in records if r.get("ref") == ref and sentence[:60].casefold() in r.get("question", "").casefold() and r.get("reply")]
         text = sentence
-        for r in confirm:
-            evidence.append(interview_evidence(r))
-            said, stated = set(re.findall(r"\d+", r["reply"])), set(re.findall(r"\d+", sentence))
-            if said and stated and said.isdisjoint(stated):
-                text = f"{sentence} (Interview states: {first_sentence(r['reply'], 200)})"
-                open_questions.append(f"REQ-{i}: page or order and interview give different numbers")
+        evidence.extend(interview_evidence(r, quote=r["reply"]) for r in confirm)
+        if any(conflict(r, records) for r in confirm):
+            amendments = {r["reply"] for r in confirm if not unclear(r["reply"], "text")
+                          and re.search(r"(?i)\b(replaces?|instead|from today|effective|now)\b", r["reply"])
+                          and re.search(r"\d|must|never", r["reply"], re.IGNORECASE)}
+            if len(amendments) == 1:
+                text = next(iter(amendments))[:600]
+            else:
+                open_questions.append(f"unresolved: REQ-{i} conflicts with interview evidence")
         requirements.append(Requirement(id=f"REQ-{i}", text=text[:600], evidence=evidence))
+
+    def usable(topic):
+        rows = by_topic(records, topic)
+        clear = [r for r in rows if not unclear(r["reply"], r.get("expects", "text"))]
+        amended = [r for r in clear if re.search(r"(?i)\b(replaces?|instead|from today|effective|now)\b", r["reply"])]
+        chosen = amended or clear
+        if rows and (not chosen or len({r["reply"].casefold() for r in chosen}) > 1):
+            open_questions.append("unresolved: " + topic + " " + ", ".join("interview:" + r["key"] for r in rows))
+            return []
+        return chosen
 
     def decide(id_, topic, kind, value, evidence, default_value, rationale=""):
         if value is None:
@@ -107,19 +128,33 @@ def deterministic(order, discovery, change=False):
 
     # Approval threshold: interview first, then the written sources.
     value, ev = None, []
-    for r in by_topic(records, "approval_threshold"):
-        if (c := cents(r["reply"])) is not None:
-            value, ev = c, [interview_evidence(r)]
-    if value is None:
-        for src, ref, s in candidates(order["request_text"], pages):
-            if "approv" in s.casefold() and MONEY.search(s):
-                value, ev = cents(s), [Evidence(source=source if src == "order" else "policy", ref=ref, quote=s)]
-                break
+    limits = {}
+    threshold_rows = by_topic(records, "approval_threshold")
+    for r in threshold_rows:
+        reply = r["reply"]
+        if unclear(reply, "money") or len(BARE.findall(reply)) != 1:
+            continue
+        if (c := cents(reply)) is not None:
+            if re.search(r"\b(?:cents?|centimes?)\b", reply, re.IGNORECASE):
+                continue  # this question asks for dollars
+            limits[c] = interview_evidence(r, quote=reply)
+    if not limits and not threshold_rows:
+        for src, ref, sentence in statements:
+            if ("approv" in sentence.casefold() and len(MONEY.findall(sentence)) == 1
+                    and not unclear(sentence, "money") and (c := cents(sentence)) is not None):
+                limits[c] = Evidence(source=source if src == "order" else "policy", ref=ref, quote=sentence)
+    if threshold_rows and not limits:
+        open_questions.append("approval_threshold: no clear limit, require approval")
+    if len(limits) == 1:
+        value, evidence = next(iter(limits.items()))
+        ev = [evidence]
+    elif limits:
+        open_questions.append("approval_threshold: conflicting limits at " + ", ".join(e.ref for e in limits.values()))
     decide("approval_threshold", "Money above this needs a person's approval", "approval_threshold_cents",
            value, ev, 0, "Unknown threshold: every payment waits for approval.")
 
     value, ev = None, []
-    for r in by_topic(records, "approval_channel"):
+    for r in usable("approval_channel"):
         m = re.search(r"#([a-z0-9][a-z0-9_\-]{1,40})", r["reply"].casefold()) or re.search(
             r"\b([a-z0-9][a-z0-9_\-]{1,40})\s+channel", r["reply"].casefold()
         )
@@ -128,7 +163,7 @@ def deterministic(order, discovery, change=False):
     decide("approval_channel", "Where approval requests go", "channel", value, ev, "approvals")
 
     terms, ev = [], []
-    for r in by_topic(records, "people_only"):
+    for r in usable("people_only"):
         parts = re.split(r",|;|\bor\b|\band\b|\n|\.", r["reply"])
         found = [
             re.sub(r"^(any|an|a|the|all)\s+", "", p.strip(" -*").casefold())
@@ -141,9 +176,12 @@ def deterministic(order, discovery, change=False):
            DEFAULT_RISK_TERMS, "Not stated: common safety, legal and dispute terms.")
 
     value, ev = None, []
-    for r in by_topic(records, "schedule"):
+    for r in usable("schedule"):
         if t := clock(r["reply"]):
-            value, ev = {"daily_at": t, "timezone_note": first_sentence(r["reply"], 120)}, [interview_evidence(r)]
+            zone = re.search(r"\b[A-Za-z_]+(?:/[A-Za-z_+-]+)+\b", r["reply"])
+            value = {"daily_at": t, "timezone_note": first_sentence(r["reply"], 120),
+                     "timezone": zone.group() if zone else "UTC"}
+            ev = [interview_evidence(r)]
     decisions.append(
         Decision(id="schedule", topic="Recurring work", kind="schedule", value=value,
                  evidence=ev or [Evidence(source="default", ref="harness-default")],
@@ -151,18 +189,18 @@ def deterministic(order, discovery, change=False):
     )
     if value is None:
         defaults.append("schedule")
-    elif not re.search(r"\b(utc|gmt|z)\b", value["timezone_note"].casefold()):
+    elif value["timezone"] == "UTC" and not re.search(r"\b(utc|gmt|z)\b", value["timezone_note"].casefold()):
         open_questions.append("schedule: time zone not confirmed, UTC assumed")
 
     value, ev = None, []
-    for r in by_topic(records, "outages"):
+    for r in usable("outages"):
         if m := re.search(r"\b(\d{1,4})\b", r["reply"]):
             value, ev = int(m.group(1)), [interview_evidence(r)]
     decide("outage_minutes", "Longest wait during an outage before telling a person", "minutes",
            value, ev, 30, "Not stated: 30 minutes.")
 
     value, ev = None, []
-    for r in by_topic(records, "test_mode"):
+    for r in usable("test_mode"):
         if re.search(r"\b(yes|correct|absolutely|only|always)\b", r["reply"], re.IGNORECASE):
             value, ev = True, [interview_evidence(r)]
         elif re.search(r"\bno\b", r["reply"], re.IGNORECASE):
@@ -172,12 +210,13 @@ def deterministic(order, discovery, change=False):
         open_questions.append("test_mode: interview said no; the harness still runs test mode only")
 
     value, ev = None, []
-    for r in by_topic(records, "reply_style"):
+    for r in usable("reply_style"):
         value, ev = first_sentence(r["reply"], 300), [interview_evidence(r)]
     decide("reply_style", "How customer messages are written", "text", value, ev,
            "Short, plain and signed by the team.")
 
-    for i, (src, ref, s) in enumerate(candidates(order["request_text"], pages), 1):
+    for i, (src, ref, _) in enumerate(statements, 1):
+        s = requirements[i - 1].text
         if m := re.search(r"within\s+(\d{1,3})\s+days?", s, re.IGNORECASE):
             decisions.append(Decision(id=f"window_{i}", topic=s[:120], kind="window_days", value=int(m.group(1)),
                                       evidence=[Evidence(source=source if src == "order" else "policy", ref=ref, quote=s)]))
@@ -259,7 +298,7 @@ def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
         if dec.id in known_ids:
             notes.append(f"model decision {dec.id} ignored: baseline decision kept")
             continue
-        if dec.default or not grounded(dec.evidence, index):
+        if dec.default or not grounded(dec.evidence, index) or any(unclear(index.get(e.ref), "text") for e in dec.evidence):
             notes.append(f"model decision {dec.id} rejected: evidence not verbatim")
             continue
         known_ids.add(dec.id)
@@ -270,7 +309,7 @@ def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
         except ValidationError:
             notes.append("model example rejected: invalid shape")
             continue
-        if not grounded(ex.evidence, index):
+        if not grounded(ex.evidence, index) or any(unclear(index.get(e.ref), "text") for e in ex.evidence):
             notes.append("model example rejected: evidence not verbatim")
             continue
         if any(e.get("tool") not in catalog_names for e in ex.expect_effects):

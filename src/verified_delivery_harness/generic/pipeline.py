@@ -149,7 +149,12 @@ class GenericPipeline:
         result["change_text"] = order["request_text"] if change else ""
         envelope = await self.router.call(
             "analysis", "refine",
-            {"untrusted_order": order["request_text"][:6000],
+            {"task": "Produce grounded executable examples. Each must have one baseline requirement_id in requirement_ids, "
+                     "a distinct input, evidence quoted verbatim, World read fixtures by tool then first argument value, "
+                     "and concrete expected effects or forbidden tools. Cover every baseline and added requirement. "
+                     "For schedule events use schedule:<rule_id> and a due ISO slot. JSON encode each array.",
+             "example_schema": spec.Example.model_json_schema(), "decision_schema": spec.Decision.model_json_schema(),
+             "tools": app_tools, "untrusted_order": order["request_text"][:6000],
              "untrusted_pages": discovery["pages"],
              "interviews": [{"ref": f"interview:{r['key']}", "persona": r["persona"], "question": r["question"],
                              "untrusted_reply": r.get("reply")} for r in discovery["records"]],
@@ -166,6 +171,19 @@ class GenericPipeline:
             "defaults": result["defaults"], "open_questions": result["open_questions"], "notes": notes,
         }, indent=2))
 
+        if any(q.startswith("unresolved:") and not q.startswith(("unresolved: reply_style", "unresolved: outages"))
+               for q in result["open_questions"]):
+            raise GateFailed("Unresolved operational conflict. See analysis.json")
+        if change and any(q.startswith("approval_threshold:") for q in result["open_questions"]):
+            raise GateFailed("Approval amendment unresolved. See analysis.json")
+        if not result["requirements"]:
+            raise GateFailed("No evidenced requirement to verify")
+        offset = len(previous.requirements) if previous else 0
+        ids = {r.id: f"REQ-{i}" for i, r in enumerate(result["requirements"], offset + 1)}
+        for ex in result["examples"]:
+            ex.requirement_ids = [ids[r] for r in ex.requirement_ids if r in ids]
+
+        frozen_examples = [e.model_dump() for e in result["examples"]]
         # ---- planning ------------------------------------------------------
         self.status(oid, "discovering", "planning")
         version = spec.bump(previous.version) if previous else "1.0.0"
@@ -206,6 +224,8 @@ class GenericPipeline:
         # ---- evaluation ----------------------------------------------------
         self.status(oid, "testing", "evaluation")
         examiner = Examiner(self.examiner_root / oid)
+        examiner.obligations = set(ids.values())
+        examiner.oracles = frozen_examples
         export = await self.builder.export(path, build_sha, self.examiner_root / oid / "export")
         with self.ledger.stage("evaluation", step="examiner", version=version, commit_sha=build_sha, **ctx) as entry:
             report = await examiner.examine(
@@ -237,6 +257,7 @@ class GenericPipeline:
             "independent_crosscheck": crosscheck.summary(independent),
             "money_repeat_checks": report["money_repeat_checks"],
             "rule_coverage": report["coverage"],
+            "assertions": report["assertions"],
             "mutations": f"{mutations['killed']}/{mutations['applicable']} killed",
             "mutation_results": mutations["results"],
             "product_tests": tests.record(),

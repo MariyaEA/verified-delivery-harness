@@ -83,6 +83,18 @@ class Trigger(Strict):
     event: str | None = None
     every_minutes: int | None = Field(default=None, ge=5, le=7 * 24 * 60)
     daily_at: str | None = None
+    timezone: str = "UTC"
+
+    @field_validator("timezone")
+    @classmethod
+    def zone(cls, value):
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("unknown IANA time zone") from exc
+        return value
 
     @field_validator("daily_at")
     @classmethod
@@ -208,6 +220,27 @@ def bump(version: str, part: str = "minor") -> str:
     return f"{major}.{minor + 1}.0"
 
 
+FINANCIAL = re.compile(r"(?i)\b(amount|cents?|currency|usd|money|monetary|payment|refund|payout|deposit|"
+                       r"reimburse(?:ment)?|transfer funds|minor units?|disburse(?:ment)?|dollars?)\b")
+
+
+def monetary_fields(schema, tool, business=""):
+    """Only escalate risk. Never allow documentation to bypass idempotency."""
+    props = schema.get("properties", {})
+    fields = set()
+    numeric = set()
+    for key, field in props.items():
+        if key == "idempotency_key" or not isinstance(field, dict):
+            continue
+        if field.get("type") in ("integer", "number"):
+            numeric.add(key)
+        if "amount" in key.lower() or FINANCIAL.search(key.replace("_", " ") + " " + str(field).replace("_", " ")):
+            fields.add(key)
+    if not fields and FINANCIAL.search(tool.replace("_", " ") + " " + str(schema.get("description", "")) + " " + business):
+        fields.update(numeric)
+    return fields
+
+
 def _schema(catalog, tool):
     entry = catalog.get(tool) or {}
     return entry.get("inputSchema", entry.get("input_schema", {})) or {}
@@ -254,7 +287,7 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
                 errors.append(f"{where}: unknown decision {ref.split('.')[1]}")
             if root == "item" and not foreach:
                 errors.append(f"{where}: item used outside foreach")
-            if money and root in UNTRUSTED:
+            if money and (root in UNTRUSTED or root == "subject" or (root == "item" and unsafe_items)):
                 errors.append(f"{where}: money amount depends on untrusted {root}")
 
     def check_tool(where, tool, args, *, mutation):
@@ -286,6 +319,12 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
         if not set(rule.requirement_ids) <= requirement_ids or not rule.requirement_ids:
             errors.append(f"{where}: unknown or missing requirement ids")
         fe = rule.foreach is not None
+        unsafe_items = False
+        if fe:
+            try:
+                unsafe_items = any(ref.split(".")[0] in UNTRUSTED for ref in expr.references(rule.foreach))
+            except expr.ExprError:
+                unsafe_items = True  # check_expr reports the invalid expression below
         t = rule.trigger
         if t.kind == "event" and (not t.event or not EVENT.match(t.event)):
             errors.append(f"{where}: event trigger needs a dotted event name")
@@ -313,17 +352,17 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
                 if step.when:
                     check_expr(sw, step.when, foreach=fe)
                 schema = _schema(catalog, step.tool)
-                money_args = {
-                    k
-                    for k in step.args
-                    if k in ("amount", "amount_cents", "cents")
-                    or (schema.get("properties", {}).get(k, {}) or {}).get("type") == "integer"
-                    and "amount" in k
-                }
+                business = " ".join(r.text for r in mold.requirements if r.id in rule.requirement_ids
+                                    and step.tool in r.text)
+                money_args = monetary_fields(schema, step.tool, business)
+                if rule.amount and group == "steps" and "=amount" in step.args.values():
+                    money_args.update(k for k, v in step.args.items() if v == "=amount")
                 if money_args and not step.money:
                     errors.append(f"{sw}: amount argument on a step not marked money")
                 if step.money:
                     has_money = True
+                    if money_args - {step.amount_arg}:
+                        errors.append(f"{sw}: monetary arguments must match amount_arg")
                     if group in ("handoff", "on_rejected", "otherwise"):
                         errors.append(f"{sw}: money only in the main steps")
                     if not step.amount_arg or step.amount_arg not in step.args:
@@ -334,6 +373,8 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
                     for e in _expressions(value):
                         check_expr(sw, e, money=step.money and key == step.amount_arg, foreach=fe)
         if has_money:
+            if "approval_threshold" in decision_ids and rule.approval_threshold != "d.approval_threshold":
+                errors.append(f"{where}: bind the discovered approval threshold")
             if not rule.amount:
                 errors.append(f"{where}: money steps need an amount expression")
             if mold.approvals is None or not rule.approval_threshold:
@@ -341,6 +382,11 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
     if mold.approvals:
         a = mold.approvals
         check_tool("approvals request", a.request_tool, a.request_args, mutation=True)
+        amounts = monetary_fields(_schema(catalog, a.request_tool), a.request_tool)
+        if "=amount" not in a.request_args.values() or any(a.request_args.get(k) != "=amount" for k in amounts):
+            errors.append("approval request must bind the rule amount")
+        if any(step.tool == a.request_tool for rule in mold.rules for step in rule.steps):
+            errors.append("approval request cannot be the payment tool")
         check_tool("approvals read", a.read_tool, {a.read_id_arg: "=approval.id"}, mutation=False)
         for e in _expressions(a.request_args):
             check_expr("approvals request", e, money=False, foreach=True)

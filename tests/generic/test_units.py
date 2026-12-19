@@ -322,3 +322,94 @@ def test_github_git_auth_uses_only_the_harness_token(tmp_path, monkeypatch):
     assert "password=harness-token-test-0001" in filled
     assert "personal" not in filled
     assert env["GIT_AUTHOR_NAME"] == "Verified Delivery Harness"
+
+
+def test_indirect_amount():
+    for change in ({"foreach": "event.items", "amount": "item.cents"},
+                   {"subject": "event.cents", "amount": "subject"}):
+        assert any("untrusted" in e for e in spec.validate(mold(**change), CATALOG))
+
+
+def test_batch_approval(tmp_path):
+    from verified_delivery_harness.productkit.engine import Engine, SqliteStore
+    from verified_delivery_harness.productkit.fakeworld import FakeWorld
+
+    plan = mold(foreach="reads.loan.items", subject="item.id", amount="item.cents")
+    plan.rules[0].steps[0].args["loan_id"] = "=item.id"
+    assert not spec.validate(plan, CATALOG)
+    items = [{"id": name, "cents": 5000} for name in ("first", "second")]
+    world = FakeWorld({"loans_get": {"*": {"items": items}}}, "approved")
+    store = SqliteStore(tmp_path / "store.db")
+    engine = Engine(plan, world, store)
+    asyncio.run(engine.handle("loan.returned", {"loan_id": "batch"}, None))
+    record = store.approval(rule="R1", subject="first")
+    asyncio.run(engine.approval_decided({"approval_id": record["approval_id"]}))
+    assert [args["loan_id"] for _, tool, args in world.calls if tool == "deposits_return"] == ["first"]
+
+
+def test_wrong_payment_field():
+    plan = mold()
+    step = plan.rules[0].steps[0]
+    step.amount_arg = "loan_id"
+    step.args.update(loan_id="=amount", amount="=event.amount")
+    assert any("amount_arg" in error for error in spec.validate(plan, CATALOG))
+
+
+@pytest.mark.parametrize("last,expected", [("Maybe $500, I am not sure.", 1000), ("Above $500.", 0)])
+def test_uncertain_payment_limit(last, expected):
+    records = [{"key": str(i), "reply": text, "topic": "approval_threshold"}
+               for i, text in enumerate(["Above $10.", last])]
+    result = analysis.deterministic({"request_text": "We lend tools."}, {"records": records, "pages": {}})
+    limit = next(d for d in result["decisions"] if d.id == "approval_threshold")
+    assert limit.value == expected
+    if not expected:
+        assert limit.default and result["open_questions"]
+
+
+def test_one_threshold_cannot_authorize_two_transfers(tmp_path):
+    from verified_delivery_harness.productkit.engine import (
+        Engine,
+        PermanentError,
+        SqliteStore,
+    )
+    from verified_delivery_harness.productkit.fakeworld import FakeWorld
+
+    plan = mold()
+    plan.rules[0].steps *= 2
+    world = FakeWorld({"loans_get": {"*": {"deposit_cents": 3000}}})
+    engine = Engine(plan, world, SqliteStore(tmp_path / "store.db"))
+    with pytest.raises(PermanentError, match="multiple_payments"):
+        asyncio.run(engine.handle("loan.returned", {"loan_id": "one"}, None))
+    assert not world.writes
+
+
+def test_local_daily_schedule_uses_virtual_clock_and_dst():
+    from verified_delivery_harness.productkit.engine import due_slots
+
+    rule = mold(trigger={"kind": "schedule", "daily_at": "01:30", "timezone": "America/New_York"}).rules[0]
+    assert due_slots(rule, "2026-11-01T00:00:00Z", "2026-11-02T08:00:00Z") == [
+        "2026-11-01T05:30:00Z", "2026-11-02T06:30:00Z"]
+    rule.trigger.daily_at = "02:30"
+    assert due_slots(rule, "2026-03-08T00:00:00Z", "2026-03-09T00:00:00Z") == []
+
+
+def test_unfamiliar_currency_schema_cannot_be_disguised_as_message():
+    from fixtures.grid import TOOLS
+
+    plan = mold(steps=[{"tool": "post_units", "args": {"batch": "A", "quantum": "=event.value"}}])
+    assert any("not marked money" in err for err in spec.validate(plan, CATALOG | app_catalog(TOOLS)))
+
+
+def test_conflicting_schedule_is_not_a_decision(tmp_path):
+    records = [{"key": str(i), "topic": "schedule", "question": "When?", "persona": "owner",
+                "expects": "time", "reply": answer} for i, answer in enumerate(["10:00 UTC", "15:00 UTC"])]
+    interview = GenericDiscovery(None, tmp_path, "client", limit=1)
+    follow = interview.follow_ups(records, [{"id": "owner"}])
+    assert len(follow) == 1 and follow[0]["reason"] == "conflict"
+    found = {"records": records, "pages": {}}
+    result = analysis.deterministic({"request_text": "Run the job."}, found)
+    assert "schedule" in result["defaults"] and "interview:0" in str(result["open_questions"])
+    records.append({**follow[0], "key": "2", "reply": "Effective today 16:00 UTC."})
+    result = analysis.deterministic({"request_text": "Run the job."}, found)
+    schedule = next(d for d in result["decisions"] if d.id == "schedule")
+    assert schedule.value["daily_at"] == "16:00" and schedule.evidence[0].ref == "interview:2"

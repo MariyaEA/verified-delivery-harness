@@ -219,6 +219,9 @@ async def test_change_under_load_recovers_from_a_transient_verification_failure(
     assert await harness.forge.remote_head(repo_name(PRODUCT)) == release["commit_sha"]
     assert world.change_reports == [{"order_id": "fern-change-1", "version": "1.1.0", "commit_sha": release["commit_sha"]}]
     assert harness.db.get_order("fern-change-1")["state"] == "live"
+    proof = json.loads((harness.root / "orders/fern-change-1/verification-1.1.0.json").read_text())
+    assert proof["mutation_results"]["omit_change_effect"] == "killed"
+    assert sorted(proof["assertions"].values()) == [["change-late-fee"], ["changed-limit"]]
     # Before the effective time: base policy ($2/day, 1 day late). After: $3/day, 2 days late.
     paid = {b["loan_id"]: b["amount"] for _, b in world.effects("deposits_return")}
     assert all(paid[f"B{i}"] == 2800 and paid[f"N{i}"] == 2400 for i in range(12))
@@ -329,3 +332,61 @@ async def test_change_live_report_retries_a_temporary_outage_and_never_a_refusal
         await harness2.pipeline.process(change)
     outcomes = [e["outcome"] for e in harness2.ledger.entries() if e.get("step") == "report_change_live"]
     assert outcomes == ["refused"]
+
+
+async def test_slot_change_hold_and_atomic_clock(harness, monkeypatch):
+    from verified_delivery_harness.deployment import PolicyPending
+
+    await harness.build()
+    traffic = harness.traffic
+    harness.db.create_order(harness.change_order())
+    slot = "2026-03-22T09:00:00Z"
+    traffic.tick(PRODUCT, "2026-03-22T08:50:00Z")
+    monkeypatch.setattr(traffic, "dispatch", lambda *args: pytest.fail("interrupted before dispatch"))
+    with pytest.raises(pytest.fail.Exception):
+        traffic.tick(PRODUCT, slot)
+    with harness.db.connection() as c:
+        row = c.execute("SELECT body FROM inbox WHERE rid LIKE 'slot:%'").fetchone()
+    assert row is not None
+    kind, now, body = json.loads(row[0])
+    with pytest.raises(PolicyPending):
+        await traffic.process(PRODUCT, {}, kind, now, body)
+
+
+async def test_catchup_resumes_virtual_day_across_releases(harness, monkeypatch):
+    from types import SimpleNamespace
+
+    from verified_delivery_harness.productkit import engine, spec
+
+    traffic = harness.traffic
+    release = await harness.build()
+    day = "2026-03-21T00:00:00Z"
+    end = "2026-03-22T00:00:00Z"
+
+    def product(_p, version):
+        trigger = spec.Trigger(kind="schedule", every_minutes=5)
+        rule = SimpleNamespace(trigger=trigger, id="pulse")
+        return SimpleNamespace(engine=engine, mold=SimpleNamespace(rules=[rule]))
+
+    def isolate(t):
+        monkeypatch.setattr(t, "product", product)
+        monkeypatch.setattr(t, "dispatch", lambda *_: None)
+
+    isolate(traffic)
+    assert len(engine.due_slots(product(PRODUCT, "1").mold.rules[0], day, end)) == 288
+    traffic.tick(PRODUCT, day)
+    assert len(traffic.tick(PRODUCT, end)) == 48
+    # A release changes while the target is outstanding. Resume without another delivery.
+    traffic.deployment.activate(dict(release, version="1.1.0"), activated_at="2026-03-21T12:00:00Z")
+    restarted = harness.make_traffic()
+    isolate(restarted)
+    restarted.recover()
+    for _ in range(6):
+        restarted.schedule_due()
+    assert restarted.tick(PRODUCT, end) == restarted.tick(PRODUCT, day) == []
+    with harness.db.connection() as c:
+        slots = [json.loads(row[0])[2] for row in c.execute("SELECT body FROM inbox WHERE rid LIKE 'slot:%'")]
+        assert not c.execute("SELECT * FROM gx_target").fetchall()
+    slots = [s for s in slots if s["slot"] > day]
+    assert len({s["slot"] for s in slots}) == len(slots) == 288
+    assert all(s["version"] == ("1.0.0" if s["slot"] < "2026-03-21T12:00:00Z" else "1.1.0") for s in slots)

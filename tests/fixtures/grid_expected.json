@@ -1,0 +1,6 @@
+{
+  "before": [["post_units", "A", 600], ["open_review", "B", 3000]],
+  "after_approval": [["post_units", "A", 600], ["open_review", "B", 3000], ["post_units", "B", 3000]],
+  "after_change": [["post_units", "A", 600], ["open_review", "B", 3000], ["post_units", "B", 3000], ["post_units", "D", 800]],
+  "audits": ["2026-03-13T08:00:00Z", "2026-03-14T08:00:00Z"]
+}

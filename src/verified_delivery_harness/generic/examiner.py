@@ -75,7 +75,7 @@ class ExaminerWorld:
             return failure
         for aid, status in self.approvals.items():
             if aid in [str(v) for v in args.values()]:
-                return {"ok": True, "data": {"status": status, "approval_id": aid}}
+                return {"ok": True, "data": {self.flow.status_field: status, self.flow.id_field: aid}}
         table = self.fixture.get(tool, {})
         k = str(args[min(args)]) if args else ""
         if k in table:
@@ -90,9 +90,9 @@ class ExaminerWorld:
             return failure
         if key not in self.writes:
             response = {"ok": True}
-            if "approval" in tool:
+            if self.flow and tool == self.flow.request_tool:
                 aid = "EX-" + hashlib.sha256(key.encode()).hexdigest()[:10]
-                response["approval_id"] = aid
+                response[self.flow.id_field] = aid
                 self.approvals.setdefault(aid, "pending")
             self.writes[key] = (tool, json.loads(json.dumps(args)), response)
         return {"ok": True, "data": self.writes[key][2]}
@@ -144,6 +144,7 @@ class Examiner:
         money_tools = {s.tool for r in mold.rules for s in r.steps if s.money}
         world = ExaminerWorld(world_fixture if world_fixture is not None else example["world"],
                               failures, money_tools)
+        world.flow = mold.approvals
         tmp = Path(tempfile.mkdtemp(dir=self.dir))
         store = product.engine.SqliteStore(tmp / "store.sqlite3")
         result = {"statuses": [], "errors": [], "trace": [], "world": world}
@@ -212,6 +213,36 @@ class Examiner:
             missing = await trace_fn(repo_path)
             add("static:commit_trace", "static", not missing, ", ".join(missing))
         checks += await self.behavior(product, data)
+        # These probes are frozen before planning. The builder cannot edit the oracle.
+        assertions = {}
+        seen = set()
+        for ex in getattr(self, "oracles", []):
+            ids = ex["requirement_ids"]
+            if len(ids) != 1 or not ex["evidence"]:
+                continue
+            signature = json.dumps([ex[k] for k in ("event", "payload", "world", "expect_effects", "forbid_tools")],
+                                   sort_keys=True)
+            if signature in seen or not (ex["expect_effects"] or ex["forbid_tools"]):
+                continue
+            seen.add(signature)
+            result = await self.scenario(product, data, ex, approval=ex["approval"] or "approved")
+            effects = [json.loads(e) for e in result["world"].effects()]
+            ok = not result["errors"] and any(ids[0] in rule.requirement_ids and
+                any(rule.id == fired for fired, _ in result["trace"]) for rule in mold.rules)
+            ok &= all(any(t == exp["tool"] and exp.get("args") and
+                          all(k in args and args[k] == v for k, v in exp["args"].items())
+                          for t, args in effects) for exp in ex["expect_effects"])
+            ok &= not any(t in ex["forbid_tools"] for t, _ in effects)
+            if ex.get("expect_status"):
+                ok &= result["statuses"][-1] == ex["expect_status"]
+            if ex["event"].startswith("schedule:"):
+                rule = next((r for r in mold.rules if "schedule:" + r.id == ex["event"]), None)
+                ok &= bool(rule and product.engine.due_slots(rule, None, ex["payload"]["slot"]))
+            add(f"assertion:{ids[0]}:{ex['id']}", "behavior", ok, ex["evidence"][0]["ref"])
+            if ok:
+                assertions.setdefault(ids[0], []).append(ex["id"])
+        missing = getattr(self, "obligations", set()) - assertions.keys()
+        add("coverage:observable", "coverage", not missing, f"missing assertions: {sorted(missing)}")
         fired = {r for c in checks if c.passed for r in c.rules}
         rule_ids = {r.id for r in mold.rules}
         add("coverage:rules", "coverage", rule_ids <= fired, f"not fired: {sorted(rule_ids - fired)}")
@@ -232,6 +263,7 @@ class Examiner:
         report = {
             "digest": product.digest,
             "coverage": coverage,
+            "assertions": assertions,
             "checks": [asdict(c) for c in checks],
             "passed": all(c.passed for c in checks if c.applicable),
             "money_repeat_checks": sum(1 for c in checks if c.family == "money_repeat"),
@@ -345,7 +377,7 @@ class Examiner:
                                 d["value"] = min(amounts) - 1
                         rejected = await self.scenario(product, variant, ex, approval="rejected")
                         approved = await self.scenario(product, variant, ex, approval="approved")
-                        asked = any("approval" in json.loads(e)[0] for e in rejected["world"].effects())
+                        asked = any(mold.approvals.request_tool == json.loads(e)[0] for e in rejected["world"].effects())
                         checks.append(Check(f"money_approval:{ex['id']}", "money_repeat",
                                             asked and not rejected["world"].money()
                                             and approved["world"].money() == w.money(),
@@ -394,7 +426,14 @@ class Examiner:
             if rule.trigger.kind != "schedule":
                 continue
             slots = product.engine.due_slots(rule, "2026-01-01T00:00:00Z", "2026-01-04T00:00:00Z")
-            expected = 3 if rule.trigger.daily_at else min(48, 3 * 1440 // rule.trigger.every_minutes)
+            expected = 3
+            if rule.trigger.every_minutes:
+                from datetime import UTC, datetime
+
+                epoch = datetime(2000, 1, 1, tzinfo=UTC)
+                minutes = int((datetime(2026, 1, 1, tzinfo=UTC) - epoch).total_seconds() // 60)
+                step = rule.trigger.every_minutes
+                expected = (minutes + 4320) // step - minutes // step
             checks.append(Check(f"schedule:slots:{rule.id}", "schedule",
                                 len(slots) == expected and len(set(slots)) == len(slots), f"{len(slots)} slots"))
         return checks
