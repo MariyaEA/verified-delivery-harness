@@ -148,6 +148,11 @@ class Runner:
         )
         try:
             out, _ = await asyncio.wait_for(process.communicate(), self.timeout)
+        except asyncio.CancelledError:
+            if process.returncode is None:
+                process.kill()
+            await process.wait()
+            raise
         except TimeoutError:
             process.kill()
             await process.wait()

@@ -43,7 +43,7 @@ from .forge import forge_from_env
 from .ledger import Ledger
 from .models import StageRouter
 from .mutation import run_mutants
-from .planning import plan, reconcile_examples
+from .planning import plan, reconcile_examples, repair_candidate
 from .verify import verify
 
 CHANGE_PREFIX = "About the change just requested: "
@@ -52,6 +52,14 @@ CHANGE_TOPICS = ("approval_threshold", "people_only", "schedule", "example")
 
 class GateFailed(Exception):
     """A verification gate failed. The message is static and sanitized."""
+
+
+class CandidateFailed(GateFailed):
+    """Only fixed, public failure categories may be sent back to planning."""
+
+    def __init__(self, reason, feedback):
+        super().__init__(reason)
+        self.feedback = feedback
 
 
 class GenericPipeline:
@@ -149,10 +157,11 @@ class GenericPipeline:
         result["change_text"] = order["request_text"] if change else ""
         envelope = await self.router.call(
             "analysis", "refine",
-            {"task": "Produce grounded executable examples. Each must have one baseline requirement_id in requirement_ids, "
+            {"execution_contract": spec.EXECUTION_CONTRACT,
+             "task": "Produce grounded executable examples. Each must have one baseline requirement_id in requirement_ids, "
                      "a distinct input, evidence quoted verbatim, World read fixtures by tool then first argument value, "
                      "and concrete expected effects or forbidden tools. Cover every baseline and added requirement. "
-                     "For schedule events use schedule:<rule_id> and a due ISO slot. JSON encode each array.",
+                     "For schedule events supply payload.slot as specified. JSON encode each array.",
              "example_schema": spec.Example.model_json_schema(), "decision_schema": spec.Decision.model_json_schema(),
              "tools": app_tools, "untrusted_order": order["request_text"][:6000],
              "untrusted_pages": discovery["pages"],
@@ -195,83 +204,37 @@ class GenericPipeline:
                 mold = await reconcile_examples(mold, previous, result["examples"])
                 plan_notes.append(f"{len(mold.superseded) - len(previous.superseded)} example(s) superseded")
             entry["note"] = "; ".join(plan_notes)[:300]
-        mold_path = self.molds(pid) / f"{version}.json"
-        mold_path.write_text(json.dumps(mold.model_dump(), indent=2))
-        (folder / f"mold-{version}.json").write_text(mold_path.read_text())
 
-        # ---- implementation ------------------------------------------------
-        self.status(oid, "building", "implementation")
+        async def verify_candidate(candidate, repaired=False):
+            return await self._verify_candidate(candidate, order, ctx, discovery, app_tools, ids, frozen_examples, repaired)
+
+        try:
+            path, issues, report, summary = await verify_candidate(mold)
+        except CandidateFailed as failure:
+            if not self.router.uses_model("planning"):
+                raise
+            # Never rerun the same assertion until it passes. A replacement must
+            # satisfy the original tests and a fresh private evaluation.
+            for prefix in ("mold", "product-tests", "verification"):
+                original = folder / f"{prefix}-{version}.json"
+                if original.exists():
+                    shutil.copy2(original, folder / f"{prefix}-{version}-first.json")
+            with self.ledger.stage("implementation", step="automatic_repair", version=version, **ctx) as entry:
+                entry["note"] = f"after: {failure}; gate {failure.feedback.get('gate')}; one attempt"
+                entry["outcome"] = "failed"
+                try:
+                    async with asyncio.timeout(self.repair_timeout):
+                        replacement = await repair_candidate(self.router, ctx, mold, app_tools, failure.feedback)
+                        if replacement is None:
+                            entry["outcome"] = "no_valid_replacement"
+                            raise GateFailed(str(failure)) from failure
+                        mold = replacement
+                        path, issues, report, summary = await verify_candidate(mold, repaired=True)
+                except TimeoutError:
+                    entry["outcome"] = "timeout"
+                    raise GateFailed("Automatic repair timed out") from None
+                entry["outcome"] = "repaired_and_reverified"
         secrets = secret_values(order)
-        with self.ledger.stage("implementation", step="render_commit", version=version, **ctx) as entry:
-            path = await self.builder.checkout(pid)
-            issues = await self.builder.issues(pid, mold, order)
-            self.builder.render(path, mold, order, app_tools, discovery["records"])
-            build_sha = await self.builder.commit(
-                path, f"Build {mold.client_name} {version}", issues, order, version,
-                self.ledger.harness, secrets,
-            )
-            entry["commit_sha"] = build_sha
-        self.status(oid, "testing", "product_tests")
-        with self.ledger.stage("implementation", step="product_tests", version=version,
-                               commit_sha=build_sha, **ctx) as entry:
-            tests = await verify(path, self.runner, self.verify_attempts, self.verify_backoff)
-            entry["outcome"] = ("recovered" if tests.recovered else "passed") if tests.passed else "failed"
-            entry["note"] = tests.summary()
-        (folder / f"product-tests-{version}.json").write_text(json.dumps(tests.record(), indent=2))
-        if not tests.passed:
-            raise GateFailed("Product tests failed")
-
-        # ---- evaluation ----------------------------------------------------
-        self.status(oid, "testing", "evaluation")
-        examiner = Examiner(self.examiner_root / oid)
-        examiner.obligations = set(ids.values())
-        examiner.oracles = frozen_examples
-        export = await self.builder.export(path, build_sha, self.examiner_root / oid / "export")
-        with self.ledger.stage("evaluation", step="examiner", version=version, commit_sha=build_sha, **ctx) as entry:
-            report = await examiner.examine(
-                export, mold.model_dump(), catalog, tag="ex" + version.replace(".", "_"),
-                repo_path=path, trace_fn=self.builder.trace, secrets=secrets,
-            )
-            failed = [c["id"] for c in report["checks"] if not c["passed"] and c["applicable"]]
-            entry["outcome"] = "passed" if report["passed"] else "failed"
-            entry["note"] = f"{len(report['checks'])} checks, failed: {failed[:5]}"
-        with self.ledger.stage("evaluation", step="mutations", version=version, commit_sha=build_sha, **ctx) as entry:
-            mutations = await run_mutants(examiner, export, mold.model_dump(), catalog, self.examiner_root / oid)
-            entry["outcome"] = "passed" if mutations["all_killed"] else "failed"
-            entry["note"] = f"{mutations['killed']}/{mutations['applicable']} killed"
-        independent = {"status": "skipped"}
-        if crosscheck.mode() != "off" and self.router.uses_model("evaluation"):
-            # The examiner's model sees evidence and decision ids only, never
-            # the mold's values; details stay in the examiner's private folder.
-            index = analysis_mod.evidence_index(order, discovery)
-            _decisions, data = crosscheck.request(mold, index, change=change)
-            envelope = await self.router.call(
-                "evaluation", "crosscheck", data, crosscheck.CrossCheckEnvelope, ctx | {"version": version}
-            )
-            independent = crosscheck.compare(mold, envelope, index)
-            private = self.examiner_root / oid / f"crosscheck-{version}.json"
-            private.write_text(json.dumps(independent, indent=2))
-            os.chmod(private, 0o600)
-        summary = {
-            "examiner": f"{sum(c['passed'] for c in report['checks'])}/{len(report['checks'])} checks passed",
-            "independent_crosscheck": crosscheck.summary(independent),
-            "money_repeat_checks": report["money_repeat_checks"],
-            "rule_coverage": report["coverage"],
-            "assertions": report["assertions"],
-            "mutations": f"{mutations['killed']}/{mutations['applicable']} killed",
-            "mutation_results": mutations["results"],
-            "product_tests": tests.record(),
-            "failed_checks": failed,
-            "build_commit": build_sha,
-            "runtime_digest": report["digest"],
-        }
-        (folder / f"verification-{version}.json").write_text(json.dumps(summary, indent=2))
-        if not report["passed"]:
-            raise GateFailed("Examiner checks failed")
-        if not mutations["all_killed"]:
-            raise GateFailed("A planted defect was not detected")
-        if crosscheck.mode() == "gate" and independent.get("disagree"):
-            raise GateFailed("Independent cross-check disagrees with the mold")
 
         # ---- publication ---------------------------------------------------
         self.status(oid, "deploying", "publication")
@@ -320,6 +283,105 @@ class GenericPipeline:
                            commit_sha=sha, ended_at=datetime.now(UTC).isoformat(), **ctx)
         shutil.copy2(self.ledger.path, folder / "ledger.jsonl")
         return release
+
+    # One repair: a builder call plus a full re-verification (tests, examiner, mutants).
+    repair_timeout = float(os.getenv("HARNESS_REPAIR_TIMEOUT_S", "300"))
+
+    async def _verify_candidate(self, mold, order, ctx, discovery, app_tools, ids, frozen_examples, repaired):
+        oid, pid, version = order["order_id"], order["product_id"], mold.version
+        folder = self.root / "orders" / oid
+        change = order["kind"] == "change"
+        catalog = app_catalog(app_tools)
+        private_dir = self.examiner_root / oid
+        if repaired:
+            private_dir = private_dir / "repair"
+        mold_path = self.molds(pid) / f"{version}.json"
+        mold_path.write_text(json.dumps(mold.model_dump(), indent=2))
+        (folder / f"mold-{version}.json").write_text(mold_path.read_text())
+
+        # ---- implementation ------------------------------------------------
+        self.status(oid, "building", "implementation")
+        secrets = secret_values(order)
+        with self.ledger.stage("implementation", step="render_commit", version=version, **ctx) as entry:
+            path = await self.builder.checkout(pid)
+            issues = await self.builder.issues(pid, mold, order)
+            self.builder.render(path, mold, order, app_tools, discovery["records"])
+            build_sha = await self.builder.commit(
+                path, f"Build {mold.client_name} {version}", issues, order, version,
+                self.ledger.harness, secrets,
+            )
+            entry["commit_sha"] = build_sha
+        self.status(oid, "testing", "product_tests")
+        with self.ledger.stage("implementation", step="product_tests", version=version,
+                               commit_sha=build_sha, **ctx) as entry:
+            tests = await verify(path, self.runner, self.verify_attempts, self.verify_backoff)
+            entry["outcome"] = ("recovered" if tests.recovered else "passed") if tests.passed else "failed"
+            entry["note"] = tests.summary()
+        (folder / f"product-tests-{version}.json").write_text(json.dumps(tests.record(), indent=2))
+        if not tests.passed:
+            last = tests.attempts[-1]
+            if last.outcome == "failed" and last.returncode == 1 and last.failures:
+                # Only reference examples already supplied to the builder by position.
+                indexes = [i for i, ex in enumerate(mold.examples)
+                           if any(f.test.endswith(f"::test_example[{ex.id}]") for f in last.failures)]
+                raise CandidateFailed("Product tests failed", {"gate": "product_tests", "example_indexes": indexes})
+            raise GateFailed("Product tests failed")
+
+        # ---- evaluation ----------------------------------------------------
+        self.status(oid, "testing", "evaluation")
+        examiner = Examiner(private_dir)
+        examiner.obligations = set(ids.values())
+        examiner.oracles = frozen_examples
+        export = await self.builder.export(path, build_sha, private_dir / "export")
+        with self.ledger.stage("evaluation", step="examiner", version=version, commit_sha=build_sha, **ctx) as entry:
+            report = await examiner.examine(
+                export, mold.model_dump(), catalog, tag="ex" + version.replace(".", "_"),
+                repo_path=path, trace_fn=self.builder.trace, secrets=secrets,
+            )
+            failed = [c["id"] for c in report["checks"] if not c["passed"] and c["applicable"]]
+            entry["outcome"] = "passed" if report["passed"] else "failed"
+            entry["note"] = f"{len(report['checks'])} checks, {len(failed)} failed"
+        with self.ledger.stage("evaluation", step="mutations", version=version, commit_sha=build_sha, **ctx) as entry:
+            mutations = await run_mutants(examiner, export, mold.model_dump(), catalog, private_dir)
+            entry["outcome"] = "passed" if mutations["all_killed"] else "failed"
+            entry["note"] = f"{mutations['killed']}/{mutations['applicable']} killed"
+        independent = {"status": "skipped"}
+        if crosscheck.mode() != "off" and self.router.uses_model("evaluation"):
+            # The examiner's model sees evidence and decision ids only, never
+            # the mold's values; details stay in the examiner's private folder.
+            index = analysis_mod.evidence_index(order, discovery)
+            _decisions, data = crosscheck.request(mold, index, change=change)
+            envelope = await self.router.call(
+                "evaluation", "crosscheck", data, crosscheck.CrossCheckEnvelope, ctx | {"version": version}
+            )
+            independent = crosscheck.compare(mold, envelope, index)
+            private = private_dir / f"crosscheck-{version}.json"
+            private.write_text(json.dumps(independent, indent=2))
+            os.chmod(private, 0o600)
+        summary = {
+            "examiner": f"{sum(c['passed'] for c in report['checks'])}/{len(report['checks'])} checks passed",
+            "independent_crosscheck": crosscheck.summary(independent),
+            "money_repeat_checks": report["money_repeat_checks"],
+            "rule_coverage": report["coverage"],
+            "assertions": report["assertions"],
+            "mutations": f"{mutations['killed']}/{mutations['applicable']} killed",
+            "mutation_results": mutations["results"],
+            "product_tests": tests.record(),
+            "failed_checks": failed,
+            "build_commit": build_sha,
+            "runtime_digest": report["digest"],
+        }
+        (folder / f"verification-{version}.json").write_text(json.dumps(summary, indent=2))
+        if not report["passed"]:
+            if any(c["family"] == "static" and not c["passed"] for c in report["checks"]):
+                raise GateFailed("Examiner checks failed")
+            raise CandidateFailed("Examiner checks failed", {"gate": "behavior_or_coverage"})
+        if not mutations["all_killed"]:
+            raise CandidateFailed("A planted defect was not detected", {"gate": "fault_detection"})
+        if crosscheck.mode() == "gate" and independent.get("disagree"):
+            raise GateFailed("Independent cross-check disagrees with the mold")
+
+        return path, issues, report, summary
 
     async def health(self, release_dir, digest, order):
         product = loader.load(release_dir, "health")

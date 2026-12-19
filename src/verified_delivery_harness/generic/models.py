@@ -210,6 +210,8 @@ async def attempt(provider_name, provider, model, data, schema, *, timeout, guar
         raise
     except ProviderError as exc:
         charged = 0.0
+        if exc.reason:
+            entry["note"] = exc.reason
         entry.update(outcome=f"provider_error:{exc.code}", cost_usd=None, cost_source="unavailable",
                      budget_usd=0.0 if reserved else None)
         raise
@@ -252,8 +254,9 @@ class Budget:
 
 
 class ProviderError(Exception):
-    def __init__(self, code):
-        super().__init__(f"provider error {code}")
+    def __init__(self, code, reason=""):
+        self.reason = reason
+        super().__init__(f"provider error {code}" + (f" ({reason})" if reason else ""))
         self.code = code
 
 
@@ -333,6 +336,36 @@ def model_options(model):
     return value if isinstance(value, dict) else {}
 
 
+def routing_error(status, error):
+    """Classify OpenRouter errors without forwarding arbitrary upstream text or metadata."""
+    message = str(error.get("message", "")).lower() if isinstance(error, dict) else ""
+    for category, markers in (
+        ("privacy_policy", ("data policy", "privacy", "data collection", "zero data retention", "zdr")),
+        ("account_restriction", ("guardrail", "allowlist", "account settings", "provider preferences", "blocked")),
+        ("unsupported_parameters", ("parameter", "structured output", "response_format", "json_schema")),
+        ("unknown_model", ("model not found", "invalid model", "unknown model")),
+        ("no_matching_endpoints", ("no endpoints", "no available providers", "no providers")),
+        ("rate_limited", ("rate limit",)),
+        ("insufficient_credits", ("insufficient credits",)),
+    ):
+        if any(marker in message for marker in markers):
+            if category == "unsupported_parameters":
+                fields = [k for k in ("temperature", "max_tokens", "reasoning", "response_format",
+                                      "structured_outputs", "json_schema") if k in message]
+                if fields:
+                    category += ":" + ",".join(fields)
+            return ProviderError(status, category)
+    return ProviderError(status, "unclassified_response")
+
+
+def required_parameters(model):
+    """Generation parameters used by the strict chat request, for catalog preflight."""
+    required = {"max_tokens", "response_format", "structured_outputs"}
+    if isinstance(model_options(model).get("reasoning"), dict):
+        required.add("reasoning")
+    return required
+
+
 class OpenRouterProvider:
     """OpenRouter chat completions with strict structured output.
 
@@ -372,10 +405,9 @@ class OpenRouterProvider:
                 "type": "json_schema",
                 "json_schema": {"name": schema.__name__, "strict": True, "schema": strict_schema(schema)},
             },
-            "temperature": 0,
+            # Forced sampling options can exclude every strict endpoint.
             "max_tokens": self.max_output(model),
             "provider": {"require_parameters": True},
-            "usage": {"include": True},
         }
         if isinstance(options.get("providers"), list):
             body["provider"]["order"] = options["providers"]
@@ -394,15 +426,18 @@ class OpenRouterProvider:
             raise TimeoutError from None
         except httpx.HTTPError:
             raise TimeoutError from None
-        if response.status_code != 200:
-            raise ProviderError(response.status_code)
         try:
             payload = response.json()
         except ValueError:
-            raise ProviderError(502) from None
-        if isinstance(payload.get("error"), dict):  # errors can arrive with HTTP 200
-            code = payload["error"].get("code")
-            raise ProviderError(code if isinstance(code, int) else 502)
+            payload = None
+        error = payload.get("error") if isinstance(payload, dict) else None
+        if response.status_code != 200:
+            raise routing_error(response.status_code, error)
+        if not isinstance(payload, dict):
+            raise ProviderError(502, "invalid_response")
+        if isinstance(error, dict):
+            code = error.get("code")
+            raise routing_error(code if type(code) is int else 502, error)
         try:
             choice = payload["choices"][0]
             text = choice["message"].get("content") or ""

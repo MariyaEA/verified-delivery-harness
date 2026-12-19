@@ -158,6 +158,24 @@ def parse(text: str) -> ast.Expression:
     return tree
 
 
+def event_paths(text):
+    """Include bracket access, which dotted expression references omit."""
+    for node in ast.walk(parse(text)):
+        if not isinstance(node, (ast.Attribute, ast.Subscript)):
+            continue
+        path = []
+        while isinstance(node, (ast.Attribute, ast.Subscript)):
+            if isinstance(node, ast.Attribute):
+                path.append(node.attr)
+            elif isinstance(node.slice, ast.Constant):
+                path.append(node.slice.value)
+            else:
+                path.append(None)
+            node = node.value
+        if isinstance(node, ast.Name) and node.id == "event":
+            yield tuple(reversed(path))
+
+
 def references(text: str) -> set[str]:
     """Dotted names an expression reads, e.g. {'event.order_id', 'reads.order.lines'}."""
     found = set()

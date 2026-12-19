@@ -25,6 +25,7 @@ Exit code 0 only if every selected check passed.
 import argparse
 import asyncio
 import json
+import math
 import os
 import subprocess
 import sys
@@ -83,17 +84,25 @@ def openrouter_models():
     return {name: os.getenv(name) for name in names if os.getenv(name)}
 
 
-async def openrouter(spend):
+async def openrouter(spend, diagnostic=False):
     import httpx
 
     from verified_delivery_harness.generic.crosscheck import CrossCheckEnvelope
-    from verified_delivery_harness.generic.models import OpenRouterProvider
+    from verified_delivery_harness.generic.models import (
+        OpenRouterProvider,
+        ProviderError,
+        required_parameters,
+    )
 
     base = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
     key = os.getenv("OPENROUTER_API_KEY")
     report("OPENROUTER_API_KEY set", bool(key), "" if key else "not set")
     models = openrouter_models()
     report("OpenRouter models configured", bool(models), ", ".join(f"{k}={v}" for k, v in models.items()) or "none")
+    if diagnostic:
+        if "OPENROUTER_MODEL" not in models:
+            return report("diagnostic builder configured", False)
+        models = {"OPENROUTER_MODEL": models["OPENROUTER_MODEL"]}
     prices = {}
     async with httpx.AsyncClient(timeout=20) as client:
         for role, model in models.items():
@@ -103,16 +112,16 @@ async def openrouter(spend):
             except (httpx.HTTPError, ValueError, KeyError, TypeError):
                 endpoints = []
             capable = [e for e in endpoints
-                       if {"structured_outputs", "response_format"} <= set(e.get("supported_parameters") or [])
+                       if required_parameters(model) <= set(e.get("supported_parameters") or [])
                        and e.get("status", 0) >= 0]
             if capable:
                 # Worst case: OpenRouter may route to any capable endpoint.
                 prices[model] = (max(float(e["pricing"]["prompt"]) for e in capable),
                                  max(float(e["pricing"]["completion"]) for e in capable))
-                detail = (f"{len(capable)}/{len(endpoints)} endpoints with structured outputs; up to "
+                detail = (f"{len(capable)}/{len(endpoints)} endpoints with required parameters; up to "
                           f"${prices[model][0] * 1e6:.3f} in / ${prices[model][1] * 1e6:.3f} out per Mtok")
             else:
-                detail = f"no healthy endpoint with structured outputs ({len(endpoints)} endpoints)"
+                detail = f"no healthy endpoint with required parameters ({len(endpoints)} endpoints)"
             report(f"{role} {model} available", bool(capable), detail)
         if key:
             try:
@@ -125,7 +134,7 @@ async def openrouter(spend):
                 report("key status readable", True, ", ".join(f"{k}={v}" for k, v in fields.items() if v is not None))
             else:
                 report("key status readable", False, "GET /key failed (key not printed)")
-    if not spend or not key:
+    if not spend or not key or not models or not all(RESULTS):
         if not spend:
             print("No paid request sent. Re-run with --spend after authorizing a few cents of credit.")
         return
@@ -151,14 +160,24 @@ async def openrouter(spend):
                 (Extracted, {"untrusted_text": "The drill came back cracked.",
                              "fields": {"damaged": "bool", "mood": ["calm", "upset"]}})]}
     calls = [(role, models[role], schema, data) for role in models for schema, data in plan.get(role, [])]
-    estimate = sum(prices[m][0] * 600 + prices[m][1] * SMOKE_MAX_TOKENS for _, m, _, _ in calls if m in prices)
+    if diagnostic:
+        calls = [call for call in calls if call[2] is PlanEnvelope]
+    elif len(calls) != 4 or models.get("OPENROUTER_MODEL") == models.get("OPENROUTER_EXAMINER_MODEL"):
+        return report("four schemas and distinct builder/examiner required", False)
+    limit = 128 if diagnostic else SMOKE_MAX_TOKENS
+    estimate = sum(prices[m][0] * 600 + prices[m][1] * limit for _, m, _, _ in calls if m in prices)
     cap = float(os.getenv("HARNESS_SMOKE_MAX_USD", "0.02"))
-    if any(m not in prices for _, m, _, _ in calls) or estimate > cap:
-        return report("paid smoke within cap", False, f"worst case ${estimate:.4f} vs cap ${cap:.4f} or unknown price")
-    report("paid smoke within cap", True, f"{len(calls)} requests, worst case ${estimate:.4f} (cap ${cap:.4f})")
-    provider = OpenRouterProvider(max_tokens=SMOKE_MAX_TOKENS)
+    if not math.isfinite(cap) or cap <= 0 or not math.isfinite(estimate) or estimate > cap or any(
+        m not in prices or min(prices[m]) < 0 for _, m, _, _ in calls
+    ):
+        return report("paid smoke within cap", False, f"estimate ${estimate:.4f} vs cap ${cap:.4f} or unknown price")
+    report("paid smoke within cap", True, f"{len(calls)} requests, estimate ${estimate:.4f} (cap ${cap:.4f})")
+    provider = OpenRouterProvider(max_tokens=limit)
     total = 0.0
     for role, model, schema, data in calls:
+        if total + prices[model][0] * 600 + prices[model][1] * limit > cap:
+            report("remaining smoke budget", False)
+            break
         started = time.monotonic()
         try:
             raw, usage = await provider.generate(model, "Reply with JSON only.", data, schema)
@@ -169,11 +188,17 @@ async def openrouter(spend):
             report(f"strict {schema.__name__} from {model}", True,
                    f"{time.monotonic() - started:.1f}s, tokens in={usage['input_tokens']} out={usage['output_tokens']}, "
                    + (f"cost ${cost:.6f}" if cost is not None else "cost unavailable"))
-        except Exception as exc:  # noqa: BLE001 - report the type only
-            report(f"strict {schema.__name__} from {model}", False,
-                   type(exc).__name__ + (f" {exc.code}" if hasattr(exc, "code") else ""))
+            if cost is None or total > cap:
+                report("confirmed spend within cap", False, "cost unavailable or cap exceeded")
+                break
+        except ProviderError as exc:
+            report(f"strict {schema.__name__} from {model}", False, f"ProviderError {exc.code} {exc.reason}")
+            break
+        except Exception as exc:  # noqa: BLE001 - never print request/response content
+            report(f"strict {schema.__name__} from {model}", False, type(exc).__name__)
+            break
     await provider.aclose()
-    print(f"provider-reported spend for this smoke check: ${total:.6f}")
+    print(f"sum of returned costs (unreported charges unknown): ${total:.6f}")
 
 
 def gh(*args):
@@ -208,7 +233,7 @@ async def main(options):
     if options.gemini:
         await gemini(options.fallback)
     if options.openrouter:
-        await openrouter(options.spend)
+        await openrouter(options.spend, options.diagnostic)
     if options.github:
         github()
     if not RESULTS:
@@ -223,4 +248,8 @@ if __name__ == "__main__":
     parser.add_argument("--github", action="store_true")
     parser.add_argument("--openrouter", action="store_true")
     parser.add_argument("--spend", action="store_true", help="allow the paid OpenRouter requests")
-    asyncio.run(main(parser.parse_args()))
+    parser.add_argument("--diagnostic", action="store_true", help="one strict 128-token builder request with --openrouter --spend")
+    args = parser.parse_args()
+    if args.diagnostic and (not args.openrouter or not args.spend or args.gemini or args.github):
+        parser.error("--diagnostic requires --openrouter --spend alone")
+    asyncio.run(main(args))

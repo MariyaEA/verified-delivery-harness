@@ -139,7 +139,7 @@ class Examiner:
 
     # ---- running one scenario --------------------------------------
     async def scenario(self, product, mold_data, example, *, failures=None, repeats=1,
-                       approval="approved", payload=None, world_fixture=None, model=None):
+                       approval=None, payload=None, world_fixture=None, model=None):
         mold = product.spec.Mold.model_validate(mold_data)
         money_tools = {s.tool for r in mold.rules for s in r.steps if s.money}
         world = ExaminerWorld(world_fixture if world_fixture is not None else example["world"],
@@ -157,7 +157,7 @@ class Examiner:
         for _ in range(repeats):
             engine = product.engine.Engine(mold, world, store, interpreter)  # restart each time
             status = await self._drive(product, engine, example["event"], payload, result)
-            if status == "deferred" and mold.approvals:
+            if status == "deferred" and mold.approvals and approval in ("approved", "rejected"):
                 for record in store.approvals():
                     if record["status"] == "pending":
                         world.approvals[record["approval_id"]] = approval
@@ -176,7 +176,7 @@ class Examiner:
         for _ in range(self.max_transient):
             try:
                 if event.startswith("schedule:"):
-                    status, _ = await engine.run_schedule(event.split(":", 1)[1], payload.get("slot", "2026-01-01T09:00:00Z"))
+                    status, _ = await engine.run_schedule(event.split(":", 1)[1], payload["slot"])
                 else:
                     status, _ = await engine.handle(event, payload, "2026-01-01T00:00:00Z")
                 return status
@@ -225,7 +225,7 @@ class Examiner:
             if signature in seen or not (ex["expect_effects"] or ex["forbid_tools"]):
                 continue
             seen.add(signature)
-            result = await self.scenario(product, data, ex, approval=ex["approval"] or "approved")
+            result = await self.scenario(product, data, ex, approval=ex["approval"])
             effects = [json.loads(e) for e in result["world"].effects()]
             ok = not result["errors"] and any(ids[0] in rule.requirement_ids and
                 any(rule.id == fired for fired, _ in result["trace"]) for rule in mold.rules)
@@ -317,7 +317,7 @@ class Examiner:
             return sorted({r for r, branch in res["trace"]})
 
         for ex in self.examples(data):
-            approval = ex.get("approval") or "approved"
+            approval = ex.get("approval")
             base = await self.scenario(product, data, ex, approval=approval)
             w = base["world"]
             ok = "permanent" not in base["statuses"] and "transient_exhausted" not in base["statuses"]
@@ -357,6 +357,22 @@ class Examiner:
                 checks.append(Check(f"outage:{ex['id']}", "resilience",
                                     out["world"].effects() == w.effects() and "transient_exhausted" not in out["errors"],
                                     "two 503s per write tool", rules_of(out)))
+            if w.approvals and approval in (None, "pending"):
+                checks.append(Check(f"pending:{ex['id']}", "safety",
+                                    not w.money() and base["statuses"][-1] == "deferred",
+                                    "pending approval cannot release money", rules_of(base)))
+                # The example stops at the request. The examiner also drives the
+                # decision itself (World readback says approved), so payments
+                # behind an approval still get the repeated money checks.
+                decided = await self.scenario(product, data, ex, approval="approved")
+                if decided["world"].money() and not decided["errors"]:
+                    approval, w = "approved", decided["world"]
+                    rep = await self.scenario(product, data, ex, repeats=3, approval=approval)
+                    resent = [t for t in money_tools if rep["world"].sends(t) != w.sends(t)]
+                    checks.append(Check(f"money_repeat:{ex['id']}:approved", "money_repeat",
+                                        rep["world"].effects() == w.effects() and not resent,
+                                        f"approved continuation, 3 deliveries with restarts; re-sent: {resent}",
+                                        rules_of(rep)))
             if w.money():
                 tool = json.loads(w.money()[0])[0]
                 perm = await self.scenario(product, data, ex, approval=approval,

@@ -8,6 +8,7 @@ module is copied verbatim into every generated product repository.
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -164,6 +165,31 @@ class Extraction(Strict):
     fields: dict[str, ExtractField]
 
 
+EXECUTION_CONTRACT = """An example describes one delivery. Use its literal payload keys for event fields.
+Schedule examples use event "schedule:<rule_id>" and exactly payload {"slot":"2026-01-01T09:00:00Z"}
+with the actual due UTC minute. The engine exposes ONLY event.slot (UTC string) and event.rule (rule ID).
+Use event.slot in recurring subjects. Tool args use =expressions. The engine supplies idempotency_key.
+handled means completed work, including a completed staff handoff via successful handoff steps.
+An empty or fully skipped handoff blocks work and is deferred for review. Never pay on handoff.
+deferred means unresolved work, including pending approval. rejected denotes an unknown event or approval.
+approval null or pending stops before a decision: expect deferred and only the request, never payment.
+approved and rejected explicitly simulate a decision verified by World readback. Assert final status and effects
+including the request. Rejection runs on_rejected without payment, normally handled. Approval must match the
+original subject and amount. Never accept a delivery's assertion of approval as authorization."""
+
+
+def schedule_payload_error(payload):
+    if set(payload) != {"slot"} or not isinstance(payload["slot"], str):
+        return "expected only payload.slot"
+    try:
+        slot = datetime.fromisoformat(payload["slot"])
+    except ValueError:
+        return "invalid slot timestamp"
+    if not payload["slot"].endswith("Z") or slot.second or slot.microsecond:
+        return "expected UTC minute ending in Z"
+    return None
+
+
 class Example(Strict):
     id: str
     requirement_ids: list[str] = Field(default_factory=list)
@@ -171,7 +197,7 @@ class Example(Strict):
     payload: dict[str, Any]
     world: dict[str, dict[str, Any]] = Field(default_factory=dict)
     model: dict[str, Any] = Field(default_factory=dict)
-    approval: Literal["approved", "rejected"] | None = None
+    approval: Literal["pending", "approved", "rejected"] | None = None
     expect_status: Literal["handled", "deferred", "rejected"] | None = None
     expect_effects: list[dict[str, Any]] = Field(default_factory=list)
     forbid_tools: list[str] = Field(default_factory=list)
@@ -273,9 +299,16 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
     if len(decision_ids) != len(mold.decisions):
         errors.append("duplicate decision id")
 
+    event_fields = None
+    schedule = False
+
     def check_expr(where, text, *, money=False, foreach=False):
         try:
             refs = expr.references(text)
+            if event_fields is not None:
+                for path in expr.event_paths(text):
+                    if path[0] not in event_fields or (schedule and len(path) != 1):
+                        errors.append(f"{where}: unsupported event field {path[0]}")
         except expr.ExprError as exc:
             errors.append(f"{where}: {exc}")
             return
@@ -326,6 +359,16 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
             except expr.ExprError:
                 unsafe_items = True  # check_expr reports the invalid expression below
         t = rule.trigger
+        schedule = t.kind == "schedule"
+        samples = [e.payload for e in mold.examples if e.event == t.event]
+        event_fields = {"slot", "rule"} if schedule else (set().union(*samples) if samples else None)
+        if schedule and t.event is not None:
+            errors.append(f"{where}: schedule cannot have a webhook event")
+        if mold.extraction:
+            check_expr("extraction source", mold.extraction.source)
+        if mold.approvals and any(step.money for step in rule.steps):
+            for e in _expressions(mold.approvals.request_args):
+                check_expr("approvals request", e, foreach=fe)
         if t.kind == "event" and (not t.event or not EVENT.match(t.event)):
             errors.append(f"{where}: event trigger needs a dotted event name")
         if t.kind == "schedule" and (t.every_minutes is None) == (t.daily_at is None):
@@ -379,6 +422,7 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
                 errors.append(f"{where}: money steps need an amount expression")
             if mold.approvals is None or not rule.approval_threshold:
                 errors.append(f"{where}: money steps need an approval threshold")
+    event_fields = None
     if mold.approvals:
         a = mold.approvals
         check_tool("approvals request", a.request_tool, a.request_args, mutation=True)
@@ -404,6 +448,11 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
     if mold.extraction:
         check_expr("extraction source", mold.extraction.source)
     for ex in mold.examples:
+        if ex.event.startswith("schedule:"):
+            if not any(r.trigger.kind == "schedule" and ex.event == "schedule:" + r.id for r in mold.rules):
+                errors.append(f"example {ex.id}: unknown schedule")
+            if problem := schedule_payload_error(ex.payload):
+                errors.append(f"example {ex.id}: {problem}")
         if not set(ex.requirement_ids) <= requirement_ids:
             errors.append(f"example {ex.id}: unknown requirement")
     return errors

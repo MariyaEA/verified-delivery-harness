@@ -14,7 +14,13 @@ from decimal import Decimal, InvalidOperation
 
 from pydantic import BaseModel, ValidationError
 
-from ..productkit.spec import Decision, Evidence, Example, Requirement
+from ..productkit.spec import (
+    Decision,
+    Evidence,
+    Example,
+    Requirement,
+    schedule_payload_error,
+)
 from .discovery import TIME, candidates, conflict, unclear
 
 DEFAULT_RISK_TERMS = [
@@ -314,6 +320,21 @@ def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
             continue
         if any(e.get("tool") not in catalog_names for e in ex.expect_effects):
             notes.append("model example rejected: undocumented tool")
+            continue
+        # A single UTC instant is unambiguous when the oracle independently
+        # names that identical slot. Canonicalize only the transport key, never
+        # the time, expected effects, status, evidence or executable expressions.
+        if ex.event.startswith("schedule:") and "slot" not in ex.payload and len(ex.payload) == 1:
+            instant = next(iter(ex.payload.values()))
+            if not schedule_payload_error({"slot": instant}) and any(
+                isinstance(e.get("args"), dict) and e["args"].get("slot") == instant for e in ex.expect_effects
+            ):
+                ex.payload = {"slot": instant}
+                notes.append(f"example {ex.id}: canonicalized scheduled input to payload.slot")
+        if ex.event.startswith("schedule:") and schedule_payload_error(ex.payload):
+            # One malformed oracle must not invalidate every plan; its
+            # requirement stays an uncovered obligation for the examiner.
+            notes.append(f"model example rejected: {schedule_payload_error(ex.payload)}")
             continue
         base["examples"].append(ex)
     return notes

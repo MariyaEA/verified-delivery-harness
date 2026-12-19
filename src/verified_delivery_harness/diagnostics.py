@@ -76,6 +76,7 @@ MESSAGES = {
     "Unexpected client",
     "Independent cross-check disagrees with the mold",
     "Change active but not reported live",
+    "Automatic repair timed out",
 }
 CODES = {
     "503",

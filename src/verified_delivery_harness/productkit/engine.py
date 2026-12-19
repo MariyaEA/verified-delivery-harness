@@ -331,6 +331,8 @@ class Engine:
     def summarize(self, outcomes):
         if any(o == "awaiting_approval" for o in outcomes):
             return "deferred", "Awaiting approval"
+        if "review_required" in outcomes:
+            return "deferred", "Review required"
         if any(o == "handoff" for o in outcomes):
             return "handled", "Handed to a person"
         return "handled", "Handled" if outcomes else "Nothing to do"
@@ -470,6 +472,8 @@ class Engine:
             key = effect_key(self.mold.product_id, rule.id, subject, plan["group"], step["index"], step["tool"])
             await self.effect(rule, subject, step["tool"], step["args"], key, money=step["money"])
         self.trace.append((rule.id, plan["branch"]))
+        if plan["outcome"] == "handoff" and not plan["steps"]:
+            return "review_required"
         return plan["outcome"]
 
     async def request_approval(self, rule, env, payload, now):

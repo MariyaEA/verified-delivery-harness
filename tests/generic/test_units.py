@@ -161,6 +161,28 @@ def test_model_analysis_must_quote_its_evidence():
     assert any("not verbatim" in n for n in notes)
 
 
+def test_schedule_examples_use_slot_or_are_rejected_alone():
+    text = "Audit the grid daily at 08:00 UTC."
+    base = analysis.deterministic({"request_text": text}, {"records": [], "pages": {}})
+    index = {"request_text": text}
+    quote = [{"source": "order", "ref": "request_text", "quote": text}]
+    t = "2026-03-14T08:00:00Z"
+    examples = [
+        {"id": "named", "event": "schedule:audit", "payload": {"due": t}, "evidence": quote,
+         "expect_effects": [{"tool": "audit_grid", "args": {"slot": t}}]},
+        {"id": "unnamed", "event": "schedule:audit", "payload": {"due": t}, "evidence": quote,
+         "expect_effects": [{"tool": "audit_grid", "args": {}}]},
+        {"id": "seconds", "event": "schedule:audit", "payload": {"slot": "2026-03-14T08:00:30Z"}, "evidence": quote,
+         "expect_effects": [{"tool": "audit_grid", "args": {}}]},
+    ]
+    before = len(base["examples"])
+    notes = analysis.merge_model(base, analysis.AnalysisEnvelope(examples_json=json.dumps(examples)), index,
+                                 {"audit_grid"})
+    added = base["examples"][before:]
+    assert [(e.id, e.payload) for e in added] == [("named", {"slot": t})]
+    assert sum("model example rejected: expected" in n for n in notes) == 2
+
+
 # ---------------------------------------------------------------- verification
 
 

@@ -76,7 +76,7 @@ async def test_request_is_strict_structured_output_routed_to_capable_providers(o
     assert schema["additionalProperties"] is False and schema["required"] == ["plan_json"]
     assert body["provider"] == {"require_parameters": True, "order": ["VendorA"]}
     assert body["max_tokens"] == 1234 and body["reasoning"] == {"effort": "low"}
-    assert body["temperature"] == 0 and body["usage"] == {"include": True}
+    assert "temperature" not in body and "usage" not in body
     assert json.loads(body["messages"][1]["content"]) == {"untrusted": "x"}
     assert text == '{"plan_json": "{}"}'
     assert usage == {"input_tokens": 1200, "output_tokens": 80, "cost_usd": 0.00042,
@@ -437,3 +437,60 @@ async def test_crash_reservation_and_fallback_calls_survive_restart(tmp_path):
     restarted = RuntimeInterpreter(chain, providers, max_calls=3, ledger=ledger, max_usd=0.25)
     assert await restarted(FIELDS_DAMAGED, "note") == {}
     assert failed.calls == good.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_routing_failure_is_sanitized_and_falls_back(openrouter_env, tmp_path):
+    message = f"No endpoints found supporting requested parameters: temperature. Bearer {KEY}"
+    mock = Mock((404, {"error": {"message": message, "metadata": {"raw": KEY}}}),
+                (200, completion('{"plan_json":"{}"}')))
+    r, _ = router(tmp_path, {"openrouter": provider(mock)}, {"planning": "openrouter:a,openrouter:b"})
+    assert await r.call("planning", "plan", {}, PlanEnvelope, {}) is not None
+    rows = r.ledger.entries()
+    assert rows[0]["note"] == "unsupported_parameters:temperature"
+    assert [row["outcome"] for row in rows] == ["provider_error:404", "ok"]
+    assert KEY not in r.ledger.path.read_text()
+    with pytest.raises(ProviderError, match="privacy_policy") as exc:
+        await provider(Mock((404, {"error": {"message": "No endpoints matching your data policy " + KEY}}))).generate(
+            "m", "s", {}, PlanEnvelope)
+    assert KEY not in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_smoke_strict_catalog_diagnostic_and_budget(openrouter_env, monkeypatch, capsys):
+    import runpy
+    from pathlib import Path
+
+    smoke = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/smoke_providers.py"))
+    for role in ("MODEL", "EXAMINER_MODEL", "RUNTIME_MODEL"):
+        monkeypatch.setenv("OPENROUTER_" + role, "test/" + role)
+    posts = []
+    supported = ["max_tokens", "structured_outputs", "response_format"]
+
+    def route(request):
+        if request.url.path.endswith("/key"):
+            return httpx.Response(200, json={"data": {"limit": 3}})
+        if request.method == "GET":
+            endpoint = {"supported_parameters": supported, "pricing": {"prompt": "0.000001", "completion": "0.000002"}}
+            return httpx.Response(200, json={"data": {"endpoints": [endpoint]}})
+        body = json.loads(request.content)
+        posts.append(body)
+        if "temperature" in body or not body["provider"]["require_parameters"]:
+            return httpx.Response(404, json={"error": {"message": "unsupported parameters"}})
+        return httpx.Response(200, json=completion('{"plan_json":"{}"}'))
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(**(kw | {"transport": httpx.MockTransport(route)})))
+    monkeypatch.setenv("HARNESS_SMOKE_MAX_USD", "0.00001")
+    await smoke["openrouter"](True, True)
+    assert not posts and not all(smoke["RESULTS"])
+    smoke["RESULTS"].clear()
+    monkeypatch.setenv("HARNESS_SMOKE_MAX_USD", "0.005")
+    await smoke["openrouter"](True, True)
+    assert all(smoke["RESULTS"]) and len(posts) == 1 and posts[0]["max_tokens"] == 128
+    assert posts[0]["response_format"]["json_schema"]["name"] == "PlanEnvelope"
+    assert KEY not in capsys.readouterr().out
+    smoke["RESULTS"].clear()
+    supported.remove("max_tokens")
+    await smoke["openrouter"](True, True)
+    assert len(posts) == 1 and not all(smoke["RESULTS"])

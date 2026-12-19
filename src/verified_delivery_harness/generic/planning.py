@@ -77,8 +77,10 @@ def deterministic_new(product_id, client, analysis, tools, version):
             ))
         sched = next((d for d in analysis["decisions"] if d.id == "schedule" and not d.default), None)
         if sched:
+            schedule_ids = {e.event.split(":", 1)[1] for e in analysis["examples"] if e.event.startswith("schedule:")}
+            schedule_id = next(iter(schedule_ids)) if len(schedule_ids) == 1 else "S1"
             rules.append(Rule(
-                id="S1", title="Daily reminder", requirement_ids=req_ids,
+                id=schedule_id, title="Daily reminder", requirement_ids=req_ids,
                 trigger=spec.Trigger(kind="schedule", daily_at=sched.value["daily_at"], timezone=sched.value.get("timezone", "UTC")),
                 subject="'schedule:' + event.slot",
                 steps=[spec.Step(tool=notify, args={"channel": channel, "text": "Scheduled work is due."})],
@@ -194,7 +196,7 @@ async def plan(router, context, order, analysis, tools, version, previous: Mold 
             {**r.model_dump(), "id": f"REQ-{n + i}"} for i, r in enumerate(analysis["requirements"], 1)
         ]
     data = {
-        "language": LANGUAGE,
+        "language": LANGUAGE, "execution_contract": spec.EXECUTION_CONTRACT,
         "task": "Return plan_json with rules, approvals and optional extraction. Preserve previous rules unless changed. "
                 "Use schedule IDs matching examples. Examples are immutable. Use d.approval_threshold for payments.",
         "rule_schema": Rule.model_json_schema(), "approvals_schema": spec.Approvals.model_json_schema(),
@@ -226,6 +228,8 @@ async def plan(router, context, order, analysis, tools, version, previous: Mold 
             notes.append(f"planning {step}: invalid mold shape")
             continue
         errors = spec.validate(mold, catalog)
+        if errors:
+            data["invalid_rules"] = [rule.model_dump() for rule in mold.rules]
         if not errors:
             notes.append(f"planning {step}: model plan validated")
             return mold, notes
@@ -239,6 +243,35 @@ async def plan(router, context, order, analysis, tools, version, previous: Mold 
         raise ValueError("Deterministic plan invalid: " + "; ".join(errors[:5]))
     notes.append("planning: deterministic plan")
     return mold, notes
+
+
+async def repair_candidate(router, context, mold, tools, feedback):
+    """One builder call. Only executable fields can change, never the oracles."""
+    data = {
+        "task": "Fix the failed implementation. Return plan_json with complete rules, approvals and extraction. "
+                "Do not change requirements, decisions, examples or expected outcomes. "
+                "Recheck branches, statuses, amounts and tool arguments against the examples.",
+        "execution_contract": spec.EXECUTION_CONTRACT,
+        "language": LANGUAGE, "rule_schema": Rule.model_json_schema(),
+        "approvals_schema": spec.Approvals.model_json_schema(),
+        "tools": planner_view(tools), "candidate": mold.model_dump(), "feedback": feedback,
+    }
+    answer = await router.call("planning", "verification_repair", data, PlanEnvelope, context)
+    if answer is None:
+        return None
+    try:
+        raw = json.loads(answer.plan_json)
+        if not isinstance(raw, dict) or not raw.get("rules"):
+            return None
+        fields = ("rules", "approvals", "extraction")
+        original = mold.model_dump()
+        update = {k: raw[k] for k in fields if k in raw}
+        repaired = Mold.model_validate({**original, **update})
+        if repaired == mold or spec.validate(repaired, app_catalog(tools)):
+            return None
+        return repaired
+    except (ValueError, TypeError):
+        return None
 
 
 async def reconcile_examples(mold: Mold, previous: Mold, change_examples) -> Mold:
@@ -270,7 +303,7 @@ async def reconcile_examples(mold: Mold, previous: Mold, change_examples) -> Mol
                     status, _ = await engine.run_schedule(ex.event.split(":", 1)[1], ex.payload["slot"])
                 else:
                     status, _ = await engine.handle(ex.event, ex.payload, None)
-                if status == "deferred" and ex.approval:
+                if status == "deferred" and ex.approval in ("approved", "rejected"):
                     for a in store.approvals():
                         status, _ = await engine.handle(mold.approvals.decided_event, {"approval_id": a["approval_id"]}, None)
                 effects = world.effects()

@@ -55,7 +55,7 @@ def test_example(example, tmp_path):
     async def go():
         engine = Engine(MOLD, world, store, interpreter)
         status, _ = await handle(engine)
-        if status == "deferred" and example.approval and MOLD.approvals:
+        if status == "deferred" and example.approval in ("approved", "rejected") and MOLD.approvals:
             for aid in [a["approval_id"] for a in store.approvals() if a["status"] == "pending"]:
                 status, _ = await engine.handle(MOLD.approvals.decided_event, {"approval_id": aid}, None)
         return status
