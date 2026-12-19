@@ -21,10 +21,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+
+from ..diagnostics import is_transient, retry_transient
 
 QUESTION_LIMIT = 60
 MAX_CONFIRMATIONS = 24
@@ -428,6 +431,7 @@ class QuestionBudget:
 class GenericDiscovery:
     def __init__(self, client, folder: Path, client_name: str, limit=QUESTION_LIMIT):
         self.client = client
+        self.retry_backoff = float(os.getenv("HARNESS_WORLD_RETRY_BACKOFF_S", "1.0"))
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
         self.client_name = client_name
@@ -439,7 +443,7 @@ class GenericDiscovery:
         return json.loads(self.path.read_text()) if self.path.exists() else []
 
     async def catalog(self):
-        tools = await self.client.list_tools()
+        tools = await retry_transient(self.client.list_tools, backoff=self.retry_backoff)
         (self.folder / "factory_tools.json").write_text(json.dumps(tools, indent=2))
         return tools
 
@@ -447,7 +451,7 @@ class GenericDiscovery:
         pages = {}
         if "policy_list" not in tool_names or "policy_read" not in tool_names:
             return pages
-        listing = await self.client.call_tool("policy_list", {})
+        listing = await retry_transient(lambda: self.client.call_tool("policy_list", {}), backoff=self.retry_backoff)
         items = _payload(listing)
         if isinstance(items, dict):
             items = items.get("pages") or items.get("policies") or list(items.values())
@@ -457,7 +461,8 @@ class GenericDiscovery:
             if isinstance(pid, str) and re.fullmatch(r"[A-Za-z0-9_.\-]{1,80}", pid):
                 ids.append(pid)
         for pid in ids[:20]:
-            page = _payload(await self.client.call_tool("policy_read", {"page_id": pid}))
+            page = _payload(await retry_transient(
+                lambda pid=pid: self.client.call_tool("policy_read", {"page_id": pid}), backoff=self.retry_backoff))
             text = page.get("text") if isinstance(page, dict) else None
             if isinstance(page, dict) and isinstance(page.get("page"), dict):
                 text = page["page"].get("text")
@@ -477,7 +482,7 @@ class GenericDiscovery:
         error = None
         for attempt in range(attempts):
             try:
-                view = await self.client.call_tool("view", {})
+                view = await self.client.call_tool("view", {})  # retried by this loop
             except Exception as exc:  # noqa: BLE001 - recorded and raised below
                 error = type(exc).__name__
                 if attempt < attempts - 1:
@@ -540,7 +545,8 @@ class GenericDiscovery:
                 "ask_person", {"persona_id": persona, "question": question}
             )
         except Exception as exc:  # noqa: BLE001 - recorded by type only
-            return None, type(exc).__name__, 1
+            # Counted as asked: the World may have received it.
+            return None, ("transient:" if is_transient(exc) else "") + type(exc).__name__, 1
         data = _payload(answer)
         reply = data.get("reply") if isinstance(data, dict) else data if isinstance(data, str) else None
         if isinstance(reply, str) and reply.strip():
@@ -564,6 +570,8 @@ class GenericDiscovery:
                 calls += used
                 if reply or error == "budget_exhausted":
                     break
+                if error and error.startswith("transient:"):
+                    await asyncio.sleep(self.retry_backoff)  # same two tries, now spaced
             async with lock:
                 records[:] = [r for r in records if r["key"] != k]
                 records.append(

@@ -72,3 +72,69 @@ async def test_app_tools_retry_is_bounded_and_classified(monkeypatch, errors, ok
         with pytest.raises(BaseExceptionGroup):
             await p._app_tools(order, backoff=0)
     assert client.calls == calls
+
+
+# ---- captured live at 17:16 UTC: ConnectError <- EndOfStream <- SSLEOFError --------
+
+def test_tls_termination_is_transient_but_certificate_failure_is_not():
+    import ssl
+
+    import anyio
+    import httpcore
+
+    eof = ssl.SSLEOFError(8, "EOF occurred in violation of protocol")
+    connect = httpcore.ConnectError("x")
+    connect.__cause__ = anyio.EndOfStream()
+    connect.__cause__.__context__ = eof
+    assert diagnostics.is_transient(group(connect))
+    bad_cert = httpcore.ConnectError("x")
+    bad_cert.__cause__ = ssl.SSLCertVerificationError(1, "certificate verify failed")
+    assert not diagnostics.is_transient(group(bad_cert))
+    assert not diagnostics.is_transient(group(ssl.SSLError(1, "wrong version")))
+
+
+@pytest.mark.asyncio
+async def test_discovery_spaces_its_two_tries_on_transient_errors_and_counts_both(tmp_path, monkeypatch):
+    import httpcore
+
+    from verified_delivery_harness.generic import discovery as disc
+
+    class Client:
+        def __init__(self):
+            self.calls = 0
+
+        async def call_tool(self, name, args):
+            self.calls += 1
+            if self.calls == 1:
+                raise group(httpcore.ConnectError("x"))
+            return {"reply": "Refunds within 7 days."}
+
+    monkeypatch.setenv("HARNESS_WORLD_RETRY_BACKOFF_S", "0")
+    client = Client()
+    d = disc.GenericDiscovery(client, tmp_path, "c")
+    await d.interview([{"persona": "aoife", "question": "q", "topic": "t", "expects": "text"}])
+    rec = d.records()[0]
+    assert rec["reply"] == "Refunds within 7 days." and rec["calls"] == 2 and client.calls == 2
+    assert d.budget.used == 2, "every try still counts against the question limit"
+
+
+@pytest.mark.asyncio
+async def test_setup_reads_retry_transient_but_not_permanent():
+    calls = []
+
+    async def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise group(httpx.ConnectError("x"))
+        return "ok"
+
+    assert await diagnostics.retry_transient(flaky, backoff=0) == "ok" and len(calls) == 3
+    calls.clear()
+
+    async def denied():
+        calls.append(1)
+        raise group(status_error(401))
+
+    with pytest.raises(BaseExceptionGroup):
+        await diagnostics.retry_transient(denied, backoff=0)
+    assert len(calls) == 1
