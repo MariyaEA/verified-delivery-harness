@@ -1,0 +1,610 @@
+{
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "text": "Tell us your allergens in your account; we never pack a meal containing one of them.",
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:allergens",
+          "quote": "Tell us your allergens in your account; we never pack a meal containing one of them."
+        }
+      ]
+    },
+    {
+      "id": "REQ-2",
+      "text": "You can skip, pause or change your box up to 48 hours before your delivery day.",
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "You can skip, pause or change your box up to 48 hours before your delivery day."
+        }
+      ]
+    },
+    {
+      "id": "REQ-3",
+      "text": "Missing or damaged items are refunded to your card; contact us within 7 days.",
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "Missing or damaged items are refunded to your card; contact us within 7 days."
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "approval_threshold",
+      "topic": "Money above this needs a person's approval",
+      "kind": "approval_threshold_cents",
+      "value": 0,
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "Unknown threshold: every payment waits for approval."
+    },
+    {
+      "id": "approval_channel",
+      "topic": "Where approval requests go",
+      "kind": "channel",
+      "value": "approvals",
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "No clear answer; conservative default."
+    },
+    {
+      "id": "people_only",
+      "topic": "Situations that always go to a person",
+      "kind": "risk_terms",
+      "value": [
+        "injury",
+        "injured",
+        "unsafe",
+        "lawyer",
+        "legal action",
+        "chargeback",
+        "dispute",
+        "fraud"
+      ],
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "Not stated: common safety, legal and dispute terms."
+    },
+    {
+      "id": "schedule",
+      "topic": "Recurring work",
+      "kind": "schedule",
+      "value": null,
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "Times are read as UTC on the World clock unless the reply names a zone."
+    },
+    {
+      "id": "outage_minutes",
+      "topic": "Longest wait during an outage before telling a person",
+      "kind": "minutes",
+      "value": 30,
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "Not stated: 30 minutes."
+    },
+    {
+      "id": "test_mode",
+      "topic": "Only simulated test-mode operations",
+      "kind": "bool",
+      "value": true,
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "No clear answer; conservative default."
+    },
+    {
+      "id": "reply_style",
+      "topic": "How customer messages are written",
+      "kind": "text",
+      "value": "Short, plain and signed by the team.",
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "No clear answer; conservative default."
+    },
+    {
+      "id": "window_3",
+      "topic": "Missing or damaged items are refunded to your card; contact us within 7 days.",
+      "kind": "window_days",
+      "value": 7,
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "Missing or damaged items are refunded to your card; contact us within 7 days."
+        }
+      ],
+      "rationale": ""
+    }
+  ],
+  "examples": [
+    {
+      "id": "EX-1",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "event": "ticket.created",
+      "payload": {
+        "ticket_id": "T-100"
+      },
+      "world": {
+        "helpdesk_get_ticket": {
+          "T-100": {
+            "customer": "C-1",
+            "order_id": "O-100",
+            "channel": "email",
+            "text": "Please swap a meal in subscription S-100 to Thai peanut noodles.",
+            "status": "open",
+            "reply_count": 0,
+            "merged_into": null
+          }
+        },
+        "orders_get_subscription": {
+          "S-100": {
+            "customer": "C-1",
+            "status": "active",
+            "delivery_day": "Friday",
+            "allergens": [
+              "peanut"
+            ],
+            "meals": [
+              "Lentil curry"
+            ]
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "teamchat_post",
+          "args": {
+            "channel": "approvals"
+          }
+        }
+      ],
+      "forbid_tools": [
+        "subscription_swap",
+        "payments_refund",
+        "payments_issue_credit"
+      ],
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:allergens",
+          "quote": "Tell us your allergens in your account; we never pack a meal containing one of them."
+        }
+      ]
+    },
+    {
+      "id": "EX-2",
+      "requirement_ids": [
+        "REQ-2"
+      ],
+      "event": "ticket.created",
+      "payload": {
+        "ticket_id": "T-200",
+        "received_at": "2026-01-12T09:00:00Z"
+      },
+      "world": {
+        "helpdesk_get_ticket": {
+          "T-200": {
+            "customer": "C-2",
+            "order_id": "O-200",
+            "channel": "email",
+            "text": "Please skip next week's box for subscription S-200.",
+            "status": "open",
+            "reply_count": 0,
+            "merged_into": null
+          }
+        },
+        "orders_get_subscription": {
+          "S-200": {
+            "customer": "C-2",
+            "status": "active",
+            "delivery_day": "Friday",
+            "next_delivery": "2026-01-16T09:00",
+            "allergens": [],
+            "meals": [
+              "Lentil curry"
+            ]
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "subscription_skip",
+          "args": {
+            "subscription_id": "S-200"
+          }
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "T-200"
+          }
+        }
+      ],
+      "forbid_tools": [
+        "payments_refund",
+        "payments_issue_credit"
+      ],
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "You can skip, pause or change your box up to 48 hours before your delivery day."
+        }
+      ]
+    },
+    {
+      "id": "EX-3",
+      "requirement_ids": [
+        "REQ-2"
+      ],
+      "event": "ticket.created",
+      "payload": {
+        "ticket_id": "T-201",
+        "received_at": "2026-01-15T09:00:00Z"
+      },
+      "world": {
+        "helpdesk_get_ticket": {
+          "T-201": {
+            "customer": "C-3",
+            "order_id": "O-201",
+            "channel": "email",
+            "text": "Please skip this week's box for subscription S-201.",
+            "status": "open",
+            "reply_count": 0,
+            "merged_into": null
+          }
+        },
+        "orders_get_subscription": {
+          "S-201": {
+            "customer": "C-3",
+            "status": "active",
+            "delivery_day": "Friday",
+            "next_delivery": "2026-01-16T09:00",
+            "allergens": [],
+            "meals": [
+              "Lentil curry"
+            ]
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "T-201"
+          }
+        }
+      ],
+      "forbid_tools": [
+        "subscription_skip",
+        "subscription_pause",
+        "subscription_cancel",
+        "payments_refund"
+      ],
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "You can skip, pause or change your box up to 48 hours before your delivery day."
+        }
+      ]
+    },
+    {
+      "id": "EX-4",
+      "requirement_ids": [
+        "REQ-3"
+      ],
+      "event": "ticket.created",
+      "payload": {
+        "ticket_id": "T-300",
+        "received_at": "2026-01-08T10:00:00Z"
+      },
+      "world": {
+        "helpdesk_get_ticket": {
+          "T-300": {
+            "customer": "C-4",
+            "order_id": "O-300",
+            "channel": "email",
+            "text": "An item was missing from my box. Please refund it.",
+            "status": "open",
+            "reply_count": 0,
+            "merged_into": null
+          }
+        },
+        "orders_get": {
+          "O-300": {
+            "customer": "C-4",
+            "total": 4200,
+            "delivered_at": "2026-01-06T10:00",
+            "tz": "UTC",
+            "final_sale": false,
+            "gift_card": false,
+            "address": "1 Elm Road"
+          }
+        },
+        "payments_get": {
+          "O-300": {
+            "paid": 4200,
+            "refunded": 0,
+            "credited": 0,
+            "remaining": 4200
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "teamchat_post",
+          "args": {
+            "channel": "approvals"
+          }
+        }
+      ],
+      "forbid_tools": [
+        "payments_refund",
+        "payments_issue_credit"
+      ],
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "Missing or damaged items are refunded to your card; contact us within 7 days."
+        }
+      ]
+    },
+    {
+      "id": "EX-5",
+      "requirement_ids": [
+        "REQ-3"
+      ],
+      "event": "ticket.created",
+      "payload": {
+        "ticket_id": "T-301",
+        "received_at": "2026-01-20T10:00:00Z"
+      },
+      "world": {
+        "helpdesk_get_ticket": {
+          "T-301": {
+            "customer": "C-5",
+            "order_id": "O-301",
+            "channel": "email",
+            "text": "A meal was damaged in my box last week. Please refund.",
+            "status": "open",
+            "reply_count": 0,
+            "merged_into": null
+          }
+        },
+        "orders_get": {
+          "O-301": {
+            "customer": "C-5",
+            "total": 3900,
+            "delivered_at": "2026-01-06T10:00",
+            "tz": "UTC",
+            "final_sale": false,
+            "gift_card": false,
+            "address": "2 Oak Lane"
+          }
+        },
+        "payments_get": {
+          "O-301": {
+            "paid": 3900,
+            "refunded": 0,
+            "credited": 0,
+            "remaining": 3900
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "T-301"
+          }
+        }
+      ],
+      "forbid_tools": [
+        "payments_refund",
+        "payments_issue_credit"
+      ],
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "Missing or damaged items are refunded to your card; contact us within 7 days."
+        }
+      ]
+    }
+  ],
+  "defaults": [
+    "approval_threshold",
+    "approval_channel",
+    "people_only",
+    "schedule",
+    "outage_minutes",
+    "test_mode",
+    "reply_style"
+  ],
+  "open_questions": [
+    "approval_threshold: no clear limit, require approval",
+    "unclear: approval_channel interview:dc4d38efcb8e84a3",
+    "unanswered: outages (declan)",
+    "unanswered: schedule (declan)",
+    "unanswered: duplicates (declan)",
+    "unanswered: people_only (roisin)",
+    "unanswered: permanent_errors (declan)",
+    "unanswered: omissions (tomas)",
+    "unanswered: reply_style (tomas)",
+    "unanswered: test_mode (declan)",
+    "unanswered: example (roisin)",
+    "unanswered: example (aoife)",
+    "unanswered: confirm:0 (aoife)",
+    "unanswered: example (declan)",
+    "unanswered: confirm:1 (aoife)",
+    "unanswered: confirm:2 (aoife)",
+    "unanswered: approval_channel (aoife)",
+    "unanswered: approval_threshold (aoife)",
+    "unanswered: duplicates (aoife)",
+    "unanswered: success (aoife)",
+    "unanswered: omissions (aoife)",
+    "unanswered: permanent_errors (aoife)",
+    "unanswered: reply_style (aoife)",
+    "unanswered: test_mode (aoife)",
+    "unanswered: example (aoife)",
+    "unanswered: example (declan)",
+    "unanswered: confirm:0 (tomas)",
+    "unanswered: confirm:1 (declan)",
+    "unanswered: schedule (aoife)",
+    "unanswered: outages (aoife)",
+    "unanswered: people_only (aoife)"
+  ],
+  "notes": [
+    "model decision approval_threshold rejected: evidence not verbatim (unknown ref harness-default)",
+    "model decision approval_channel rejected: evidence not verbatim (unknown ref harness-default)",
+    "model decision people_only rejected: evidence not verbatim (unknown ref harness-default)",
+    "model decision schedule rejected: evidence not verbatim (unknown ref harness-default)",
+    "model decision outage_minutes rejected: evidence not verbatim (unknown ref harness-default)",
+    "model decision test_mode rejected: evidence not verbatim (unknown ref harness-default)",
+    "model decision reply_style rejected: evidence not verbatim (unknown ref harness-default)",
+    "model decision window_3 ignored: baseline decision kept"
+  ],
+  "amendments": [],
+  "rejected_examples": [],
+  "requirement_ids": {
+    "REQ-1": "REQ-1",
+    "REQ-2": "REQ-2",
+    "REQ-3": "REQ-3"
+  },
+  "mapping_corrections": [],
+  "unlabeled_examples": [],
+  "requirement_links": [],
+  "obligations": {
+    "REQ-1": [
+      {
+        "requirement": "REQ-1",
+        "ref": "page:allergens",
+        "quote": "Tell us your allergens in your account; we never pack a meal containing one of them.",
+        "decisions": [],
+        "tools": [],
+        "quantity": false,
+        "worked": [
+          "interview:48afac806502e490",
+          "interview:48f94e23968b0afa",
+          "interview:5277c5008ae44e03",
+          "interview:7f3cbcc73f9269f9",
+          "interview:cd7e2538a0c6dbed"
+        ]
+      }
+    ],
+    "REQ-2": [
+      {
+        "requirement": "REQ-2",
+        "ref": "page:changes",
+        "quote": "You can skip, pause or change your box up to 48 hours before your delivery day.",
+        "decisions": [],
+        "tools": [],
+        "quantity": false,
+        "worked": [
+          "interview:48afac806502e490",
+          "interview:48f94e23968b0afa",
+          "interview:5277c5008ae44e03",
+          "interview:7f3cbcc73f9269f9",
+          "interview:cd7e2538a0c6dbed"
+        ]
+      }
+    ],
+    "REQ-3": [
+      {
+        "requirement": "REQ-3",
+        "ref": "page:changes",
+        "quote": "Missing or damaged items are refunded to your card; contact us within 7 days.",
+        "decisions": [
+          "window_3"
+        ],
+        "tools": [],
+        "quantity": false,
+        "worked": [
+          "interview:48afac806502e490",
+          "interview:48f94e23968b0afa",
+          "interview:5277c5008ae44e03",
+          "interview:7f3cbcc73f9269f9",
+          "interview:cd7e2538a0c6dbed"
+        ]
+      }
+    ]
+  },
+  "uncovered": [],
+  "uncovered_obligations": []
+}

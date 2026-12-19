@@ -1,0 +1,51 @@
+{
+  "questions_asked": 60,
+  "question_limit": 60,
+  "answered": 4,
+  "follow_ups": 16,
+  "unanswered": [
+    "f0980d0c1bf1f569",
+    "1740f45996ce93d8",
+    "a30de8b4ed0d811b",
+    "2c92eec8935fba3f",
+    "6182856fe018138d",
+    "0a5e3eec775cbd4e",
+    "fe4d09c324d2fcd2",
+    "f15d650e7050bd46",
+    "5277c5008ae44e03",
+    "48afac806502e490",
+    "03d6f1789148c2c7",
+    "48f94e23968b0afa",
+    "fdc37ddcd4165598",
+    "92b99482c697a457",
+    "8b70e7c57f540b85",
+    "9bcf8d1bfbe14b5e",
+    "bed2942c3afe41fb",
+    "f8fa9de6db166750",
+    "700bccabf4a3b1c6",
+    "f308961fd8ae426e",
+    "62656e3131869d51",
+    "eb84f6216ca531f4",
+    "7f3cbcc73f9269f9",
+    "cd7e2538a0c6dbed",
+    "9700f29115311f90",
+    "2646e2e242f73e14",
+    "1743af0c438238a8",
+    "57a19afb95c0dba0",
+    "317b8eaefac0f20f"
+  ],
+  "area_questions": 0,
+  "stated_areas": {
+    "tomas": [
+      "our office customers"
+    ],
+    "declan": [
+      "the kitchen",
+      "cutoffs",
+      "what goes in a box"
+    ],
+    "roisin": [
+      "Customer care lead"
+    ]
+  }
+}

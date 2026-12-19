@@ -1,0 +1,21 @@
+{
+  "release": {
+    "product_id": "product-4b4673043c7c41d9",
+    "version": "1.0.0",
+    "repo_url": "https://github.com/mariyaea-factory/trp2-product-4b4673043c7c41d9",
+    "commit_sha": "6e4b606d7443d3bee9ffa0e2c416cff6716494c9",
+    "notes": "mold 1.0.0; runtime f7c9551ed6333bb2"
+  },
+  "acceptance_response": {
+    "ok": true,
+    "data": {
+      "order_id": "larkspur-order-1",
+      "product_id": "product-4b4673043c7c41d9",
+      "version": "1.0.0",
+      "seq": 112,
+      "repeat": false
+    },
+    "error": null,
+    "grade": null
+  }
+}

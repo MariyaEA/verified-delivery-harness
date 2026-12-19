@@ -1,6 +1,77 @@
 # Results
 
-All results below are local. Nothing in this file was run against the live World, the live Relay, GitHub or a real model provider. Earlier Halden results are in [docs/halden/RESULTS.md](docs/halden/RESULTS.md).
+Live results (the official Larkspur Pantry run on Sim Hours, 2026-12-19) are marked **live**. Everything else is an offline result: local tests or rehearsals with mocked external services. No final score is recorded here: the acceptance response carried `grade: null`. Earlier Halden results are in [docs/halden/RESULTS.md](docs/halden/RESULTS.md).
+
+## Live external checks (operator-run, 2026-12-19)
+
+| Check | Result | Revision |
+| --- | --- | --- |
+| Official Factory v1 contract checks, triggered from Sim Hours | **9/9 passed** at 16:02 EAT (13:02 UTC); Relay health passed | 186f18a |
+| GitHub App authentication (`smoke_providers.py --github`) | **7/7** | 186f18a |
+| GitHub App publishing (`github_live_check.py`): private org repo, issue, pushed commit, bot author and committer, issue trailer, cleanup | **8/8** (first live run failed and exposed a 404-lookup defect fixed in 186f18a) | 186f18a |
+| Paid OpenRouter smoke (strict structured output) | 5/5 live requests passed; both Gemini models passed structured checks (reported by the operator) | before 3f3944d |
+| Real-model rehearsals (real models, mock World) | solar cooperative: two failed runs at e1cb9b3 and 3f3944d (change blocked correctly), change-focused run passed at 55f435b | see CLAIMS G3 |
+
+## Official Larkspur run (live)
+
+Three attempts were used. Ledgers: [ledger/larkspur/](ledger/larkspur/); discovery conversations: [conversations/larkspur/](conversations/larkspur/); analysis, molds and verification: [verification/larkspur/](verification/larkspur/).
+
+| Attempt | Harness | Outcome | Cause (details in CLAIMS G13 to G18) |
+| --- | --- | --- | --- |
+| larkspur-final-1 | 186f18a | failed at analysis, no release | durations read as money amounts in the example-mapping check; discovery recognised 0 people (`personas` key not parsed) |
+| larkspur-final-2b | b0ebd40, requeued on f3aede5 and 66b71d7 | failed at product tests, no release | b0ebd40: plan truncated at 12K tokens, flash-lite fallback unfit, repaired plan took money from model extraction (refused), an example expected a customer-claimed amount; f3aede5: an off-topic reply became an obligation, and the spend cap refused coverage; 66b71d7: `coalesce` over an absent optional read, and an imprecise people-only mutant |
+| larkspur-final-3 | 7734827, requeued on 66e469d, 999b22d and 229e39a | **release 1.0.0 verified, published, activated and accepted** | 7734827: the World stopped answering (MCP -32001 request timeout); 4 of 60 questions answered, the rest failed and were counted. 999b22d: planner told `handoff_when true`, which the engine checks before `when`. 229e39a: verified release |
+
+### Release 1.0.0 (larkspur-final-3, 229e39a)
+
+- First candidate 7b780af: product tests 6 passed, 3 failed. **Automatic repair** (one bounded Sonnet call, $0.0895) produced a54f62d: product tests **9/9**, examiner **34/34** checks, applicable mutants **3/3** killed (`unstable_key`, `resend_journaled_effect`, `transient_as_permanent`; the money, approval and people-only mutants were not applicable because the plan moves no money), independent cross-check on `openai/gpt-6-luna` (advisory): 1 agree, 0 disagree, 2 unstated. Ledger outcome `repaired_and_reverified`.
+- Release commit **6e4b606** pushed by the GitHub App bot to `mariyaea-factory/trp2-product-4b4673043c7c41d9`; release digest equal to the examined digest; activated 17:41:45 UTC.
+- **World acceptance confirmed**: `mark_build_complete` answered `ok: true`, seq 112, `repeat: false`, `grade: null`. The order is `live / serving` from 17:43:38 UTC.
+
+### Live runtime (larkspur-final-3, release 1.0.0)
+
+Recorded deliveries (export at submission): 85 answers, every one served by 1.0.0. [deliveries/](deliveries/).
+
+| Answer | Count | Cause |
+| --- | --- | --- |
+| deferred, `channel_unknown` | 51 | hand-off steps post to `d.approval_channel` = "approvals", the harness's marked default; the World has no such channel. Discovery never learned the real channel (see below), and the examiner's fake World accepts any channel name |
+| deferred, `missing_data:handoff` | 29 | a `handoff_when` expression reads fields some live tickets do not have (an absent optional order read, or an event field the fixtures always carried) |
+| deferred, queued | 4 | still processing at export |
+| rejected | 1 | an event kind with no rule |
+
+No delivery moved money or posted an unverified amount; every failure ended deferred for review. This is safe but closes almost no work: expect low outcome scores for this shift. No change order arrived, so the change path was not exercised live.
+
+### Incomplete discovery
+
+Attempt three's interviews: 33 questions, **4 answered**; 25 failed during the World outage (each tried twice, both counted) and 4 were refused locally as over budget. The mold therefore used conservative defaults for the approval channel, schedules, people-only terms, outage minutes and reply style.
+
+### Model usage (live, from the ledgers)
+
+| Attempt | Calls | Recorded cost | Tokens in / out |
+| --- | --- | --- | --- |
+| larkspur-final-1 | 2 Sonnet 5.5 | $0.1445 | 20,573 / 10,337 |
+| larkspur-final-2b | 11 Sonnet 5.5, 2 Gemini 3.5 flash-lite | $1.3707 (Sonnet); flash-lite cost **unavailable** (Gemini reports none), not zero; one Sonnet call refused by the spend cap | 169,735 / 108,442 |
+| larkspur-final-3 | 6 Sonnet 5.5, 1 GPT-6 Luna | $0.5630 | 78,545 / 40,909 |
+| **Total** | 22 | **$2.0782** recorded | |
+
+Automatic repair ran four times live: three unsuccessful (`no_valid_replacement` on 2b at b0ebd40, `failed` on 2b at 66b71d7 and on attempt three at 999b22d) and one `repaired_and_reverified` (the released build at 229e39a). No failing check was bypassed.
+
+## Regression tests by revision (offline)
+
+| Revision | Full suite | Notes |
+| --- | --- | --- |
+| 3c45236 | 600 passed | |
+| b0ebd40 | 677 passed | |
+| f3aede5 | 704 passed | plus Fernhollow 30/30 (Gemini mock), 34/34 (OpenRouter mock), solar offline pass |
+| 66b71d7 | 711 passed | |
+| 7734827 | 714 passed | plus Fernhollow 34/34 (OpenRouter mock), solar offline pass |
+| 82403bb | 730 passed | |
+| 999b22d | targeted: 206 passed (generic, World, Relay tests) | full suite not run on this revision |
+| 229e39a | **736 passed** (147 s) | submission code revision; only documentation and evidence change after it |
+
+Lint (`ruff`) and `git diff --check` were clean at each commit.
+
+## History (offline, before the official run)
 
 ## Final revision 3c45236
 

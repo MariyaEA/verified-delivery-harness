@@ -2,26 +2,32 @@
 
 ## Harness
 
-The harness itself has no deployed release from this worktree. Baseline: 55fc876 plus the recovery fixes copied from halden-fifth. Generic harness commits (local, not pushed): b482fc2, 2004f65, 06ccf82, 3c45236 (final code revision). Halden release history is in [docs/halden/RELEASES.md](docs/halden/RELEASES.md).
+Not deployed as a service; it runs as the operator's Relay listener. Submission revision: the local commit that adds this file (code revision **229e39a**). Generic harness commits since the Halden baseline (55fc876 plus the halden-fifth recovery fixes), oldest first: b482fc2, 2004f65, 06ccf82, 3c45236, 151905f, e1cb9b3, 3f3944d, 55f435b, cb17770, 186f18a, 1d2aa52, b0ebd40, f3aede5, 66b71d7, 7734827, 82403bb, 66e469d, 999b22d, 229e39a. Nothing has been pushed. Halden history: [docs/halden/RELEASES.md](docs/halden/RELEASES.md).
 
-## Larkspur Pantry
+## Larkspur Pantry (live, 2026-12-19)
 
-No order received, no product built, no repository created, no release activated.
+| | |
+| --- | --- |
+| Product | `product-4b4673043c7c41d9` |
+| Repository | `mariyaea-factory/trp2-product-4b4673043c7c41d9` (private, organization owned, created and pushed by the harness's GitHub App bot) |
+| Version | **1.0.0** (the only release; no change order was received) |
+| Release commit | **6e4b606d7443d3bee9ffa0e2c416cff6716494c9** |
+| Examined build | a54f62d81b0277f849607bdb17a628d61fdbde89 (release digest checked equal to the examined digest) |
+| Built by | larkspur-final-3, harness 229e39a |
+| Gates | product tests 9/9 (after one automatic repair), examiner 34/34, applicable mutants 3/3, cross-check advisory: 1 agree, 0 disagree, 2 unstated |
+| Activated | 2026-12-19 17:41:45 UTC (ledger) |
+| World acceptance | `mark_build_complete` answered `ok: true` (seq 112, `repeat: false`, `grade: null`); the order moved to `live / serving` at 17:43:38 UTC |
+| Runtime | every delivery served by 1.0.0; see [RESULTS.md](RESULTS.md#live-runtime-larkspur-final-3-release-100) for outcomes and limitations |
+
+Evidence: [verification/larkspur/larkspur-final-3/](verification/larkspur/larkspur-final-3/) (mold, analysis, product tests first and final, verification record, release and acceptance response).
+
+Earlier attempts produced no release: larkspur-final-1 stopped at analysis, larkspur-final-2b at product tests (candidates 84951f6, b11f711, bd50d36 were never released). Attempt three's earlier candidates 930dfd8, e6c71c9 and 7b780af failed product tests and were never released.
 
 ## Rehearsal products (local test remote only)
 
-Fernhollow Tool Library, product created by the rehearsal, published to a temporary local bare repository. Snapshot: [evidence/rehearsal-fernhollow/product-repo.bundle](evidence/rehearsal-fernhollow/product-repo.bundle) (`git clone product-repo.bundle`).
+Fernhollow Tool Library (synthetic, offline). Snapshot: [evidence/rehearsal-fernhollow/product-repo.bundle](evidence/rehearsal-fernhollow/product-repo.bundle).
 
-| Version | Commit | Gates | Activation |
-| --- | --- | --- | --- |
-| 1.0.0 | Build, then Release commit | 7 product tests, examiner 28/28, mutants 7/7 | Staged; acceptance confirmed by the mock World |
-| 1.1.0 (change) | Build, then Release commit | product tests recovered after a killed run, examiner 39/39, mutants 7/7 | Activated during traffic; `report_change_live` sent |
-
-Commit SHAs differ on each rehearsal run; the bundle and `summary.json` record those of the recorded run.
-
-## Before the Friday run
-
-1. Review and commit this work (operator approval required), so the ledger's harness identity names a clean commit; rerun `scripts/rehearse_generic.py` once afterwards.
-2. Choose the GitHub account for `HARNESS_GH_TOKEN` and `HARNESS_GH_OWNER`, and check `gh auth status` with that token in a private shell.
-3. Set `GEMINI_API_KEY` and `GEMINI_MODEL`, and check that the configured model answers a structured request.
-4. Follow the README's Friday steps with a fresh `HARNESS_ATTEMPT`.
+| Version | Gates | Activation |
+| --- | --- | --- |
+| 1.0.0 | product tests, examiner 28/28, mutants 7/7 | Acceptance confirmed by the mock World |
+| 1.1.0 (change) | product tests recovered after a killed run, examiner 39/39, mutants 7/7 | Activated during traffic; `report_change_live` sent to the mock World |

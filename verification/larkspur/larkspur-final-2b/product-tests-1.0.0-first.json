@@ -1,0 +1,31 @@
+{
+  "passed": false,
+  "recovered": false,
+  "attempts": [
+    {
+      "number": 1,
+      "outcome": "failed",
+      "returncode": 1,
+      "passed": 7,
+      "failed": 3,
+      "failures": [
+        {
+          "test": "tests.test_product::test_example[ex-req2-skip-in-time]",
+          "type": "Unknown",
+          "message": "product.engine.PermanentError: Permanent failure: not_found"
+        },
+        {
+          "test": "tests.test_product::test_example[ex-req2-skip-too-late]",
+          "type": "Unknown",
+          "message": "product.engine.PermanentError: Permanent failure: not_found"
+        },
+        {
+          "test": "tests.test_product::test_example[ex-req1-allergen-swap]",
+          "type": "Unknown",
+          "message": "product.engine.PermanentError: Permanent failure: not_found"
+        }
+      ],
+      "reason": "assertion or product error"
+    }
+  ]
+}

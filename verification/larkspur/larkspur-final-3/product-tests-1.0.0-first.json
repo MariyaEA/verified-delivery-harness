@@ -1,0 +1,31 @@
+{
+  "passed": false,
+  "recovered": false,
+  "attempts": [
+    {
+      "number": 1,
+      "outcome": "failed",
+      "returncode": 1,
+      "passed": 6,
+      "failed": 3,
+      "failures": [
+        {
+          "test": "tests.test_product::test_example[EX-1]",
+          "type": "Unknown",
+          "message": "product.engine.PermanentError: Permanent failure: not_found"
+        },
+        {
+          "test": "tests.test_product::test_example[EX-2]",
+          "type": "Unknown",
+          "message": "product.engine.PermanentError: Permanent failure: not_found"
+        },
+        {
+          "test": "tests.test_product::test_example[EX-3]",
+          "type": "Unknown",
+          "message": "product.engine.PermanentError: Permanent failure: not_found"
+        }
+      ],
+      "reason": "assertion or product error"
+    }
+  ]
+}

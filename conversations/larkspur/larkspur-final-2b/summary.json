@@ -1,0 +1,26 @@
+{
+  "questions_asked": 50,
+  "question_limit": 60,
+  "answered": 46,
+  "follow_ups": 20,
+  "unanswered": [],
+  "area_questions": 13,
+  "stated_areas": {
+    "declan": [
+      "the kitchen",
+      "cutoffs",
+      "what goes in a box"
+    ],
+    "tomas": [
+      "our office customers"
+    ],
+    "aoife": [
+      "refunds",
+      "credits",
+      "invoices"
+    ],
+    "roisin": [
+      "Customer care lead"
+    ]
+  }
+}

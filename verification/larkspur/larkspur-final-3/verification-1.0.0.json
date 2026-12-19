@@ -1,0 +1,143 @@
+{
+  "examiner": "34/34 checks passed",
+  "independent_crosscheck": "1 agree, 0 disagree, 0 ungrounded, 2 unstated",
+  "money_repeat_checks": 0,
+  "rule_coverage": {
+    "risk_to_person": {
+      "requirements": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 20
+    },
+    "changes_to_team": {
+      "requirements": [
+        "REQ-1",
+        "REQ-2"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 20
+    },
+    "skip_in_time": {
+      "requirements": [
+        "REQ-2"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 20
+    },
+    "skip_too_late": {
+      "requirements": [
+        "REQ-2"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 20
+    },
+    "skip_to_team": {
+      "requirements": [
+        "REQ-2"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 20
+    },
+    "refund_in_window": {
+      "requirements": [
+        "REQ-3"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 20
+    },
+    "refund_too_late": {
+      "requirements": [
+        "REQ-3"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 20
+    }
+  },
+  "assertions": {
+    "REQ-1": [
+      "EX-1"
+    ],
+    "REQ-2": [
+      "EX-2",
+      "EX-3"
+    ],
+    "REQ-3": [
+      "EX-4",
+      "EX-5"
+    ]
+  },
+  "mutations": "3/3 killed",
+  "mutation_results": {
+    "approval_bypass": "not_applicable",
+    "amount_inflation": "not_applicable",
+    "ignore_people_only": "not_applicable",
+    "unstable_key": "killed",
+    "resend_journaled_effect": "killed",
+    "transient_as_permanent": "killed",
+    "trust_model_output": "not_applicable",
+    "duplicate_schedule": "not_applicable"
+  },
+  "product_tests": {
+    "passed": true,
+    "recovered": false,
+    "attempts": [
+      {
+        "number": 1,
+        "outcome": "passed",
+        "returncode": 0,
+        "passed": 9,
+        "failed": 0,
+        "failures": [],
+        "reason": ""
+      }
+    ]
+  },
+  "failed_checks": [],
+  "build_commit": "a54f62d81b0277f849607bdb17a628d61fdbde89",
+  "runtime_digest": "f7c9551ed6333bb2f224aea2cf203c7168c694a140c8a0c40435717480912fbd"
+}

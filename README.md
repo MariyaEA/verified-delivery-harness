@@ -6,6 +6,16 @@ Python 3.12, uv, MCP over the Sim Hours Relay, SQLite, Git. The retained Halden 
 
 Start with [DESIGN.md](DESIGN.md). Results are in [RESULTS.md](RESULTS.md), claims and their limits in [CLAIMS.md](CLAIMS.md), releases in [RELEASES.md](RELEASES.md).
 
+## Submission evidence (Week 2 Final 3)
+
+The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1.0.0, commit 6e4b606, verified, published, activated and accepted by the World. Its runtime outcomes were weak (hand-offs failed; see RESULTS.md). Sanitized evidence, copied from the private attempt folders without databases, credentials or raw order data:
+
+- [ledger/larkspur/](ledger/larkspur/): every stage, model, harness revision, duration, tokens, cost and outcome, per attempt.
+- [conversations/larkspur/](conversations/larkspur/): discovery questions and replies, people found, interview summaries.
+- [verification/larkspur/](verification/larkspur/): analysis (requirements, decisions with evidence, defaults), molds (first and final candidates), product tests, the examiner's verification record, and the release and acceptance response.
+- [deliveries/](deliveries/): every live answer with the version that served it.
+- [evidence/](evidence/): offline rehearsals (mocked external services).
+
 ## Verify locally
 
 ```sh
@@ -35,7 +45,7 @@ World tokens come only from the received order. The factory token is used for di
 
 ## Friday run (operator steps)
 
-Nothing below has been run against the live World from this worktree.
+These steps ran the official Larkspur attempts on 2026-12-19; see [RESULTS.md](RESULTS.md) for what happened.
 
 1. Stop any other listener for the same Relay registration. Choose a fresh attempt name.
 2. Start the listener in a dedicated terminal:

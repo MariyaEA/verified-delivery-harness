@@ -1,0 +1,1285 @@
+{
+  "schema_version": "mold/1",
+  "version": "1.0.0",
+  "product_id": "product-ef0db748ec574fde",
+  "client_name": "Larkspur Pantry",
+  "summary": "",
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "text": "Tell us your allergens in your account; we never pack a meal containing one of them.",
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:allergens",
+          "quote": "Tell us your allergens in your account; we never pack a meal containing one of them."
+        }
+      ]
+    },
+    {
+      "id": "REQ-2",
+      "text": "You can skip, pause or change your box up to 48 hours before your delivery day.",
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "You can skip, pause or change your box up to 48 hours before your delivery day."
+        }
+      ]
+    },
+    {
+      "id": "REQ-3",
+      "text": "Missing or damaged items are refunded to your card; contact us within 7 days.",
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "Missing or damaged items are refunded to your card; contact us within 7 days."
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "approval_threshold",
+      "topic": "Money above this needs a person's approval",
+      "kind": "approval_threshold_cents",
+      "value": 29999,
+      "applies_to": "refund",
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:8b70e7c57f540b85",
+          "quote": "Refunds of \u20ac300.00 or more need my approval in #accounts before money moves."
+        }
+      ],
+      "rationale": "At or above 30000 minor units EUR for refund needs approval; stored as amount > 29999. Stated in the interview."
+    },
+    {
+      "id": "approval_channel",
+      "topic": "Where approval requests go",
+      "kind": "channel",
+      "value": "accounts",
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:8b70e7c57f540b85",
+          "quote": "Refunds of \u20ac300.00 or more need my approval in #accounts before money moves."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "people_only",
+      "topic": "Situations that always go to a person",
+      "kind": "risk_terms",
+      "value": [
+        "injury",
+        "injured",
+        "unsafe",
+        "lawyer",
+        "legal action",
+        "chargeback",
+        "dispute",
+        "fraud"
+      ],
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "Not stated: common safety, legal and dispute terms."
+    },
+    {
+      "id": "schedule",
+      "topic": "Recurring work",
+      "kind": "schedule",
+      "value": null,
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "Times are read as UTC on the World clock unless the reply names a zone."
+    },
+    {
+      "id": "outage_minutes",
+      "topic": "Longest wait during an outage before telling a person",
+      "kind": "minutes",
+      "value": 30,
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "Not stated: 30 minutes."
+    },
+    {
+      "id": "test_mode",
+      "topic": "Only simulated test-mode operations",
+      "kind": "bool",
+      "value": true,
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "No clear answer; conservative default."
+    },
+    {
+      "id": "reply_style",
+      "topic": "How customer messages are written",
+      "kind": "text",
+      "value": "Short, plain and signed by the team.",
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "No clear answer; conservative default."
+    },
+    {
+      "id": "window_3",
+      "topic": "Missing or damaged items are refunded to your card; contact us within 7 days.",
+      "kind": "window_days",
+      "value": 7,
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "Missing or damaged items are refunded to your card; contact us within 7 days."
+        }
+      ],
+      "rationale": ""
+    }
+  ],
+  "rules": [
+    {
+      "id": "refund_all",
+      "title": "Refund box not delivered",
+      "requirement_ids": [
+        "REQ-3"
+      ],
+      "trigger": {
+        "kind": "event",
+        "event": "helpdesk.ticket_created",
+        "every_minutes": null,
+        "daily_at": null,
+        "timezone": "UTC"
+      },
+      "subject": "reads.ticket.order_id",
+      "reads": [
+        {
+          "name": "ticket",
+          "tool": "helpdesk_get_ticket",
+          "args": {
+            "ticket_id": "=event.ticket_id"
+          },
+          "optional": false
+        },
+        {
+          "name": "order",
+          "tool": "orders_get",
+          "args": {
+            "order_id": "=reads.ticket.order_id"
+          },
+          "optional": false
+        },
+        {
+          "name": "pay",
+          "tool": "payments_get",
+          "args": {
+            "order_id": "=reads.ticket.order_id"
+          },
+          "optional": false
+        }
+      ],
+      "foreach": null,
+      "when": "contains_any(lower(reads.ticket.text), ['none of the meals','nothing arrived','whole box','entire box','all the meals']) and not contains_any(lower(reads.ticket.text), d.people_only) and days_between(reads.order.delivered_at, reads.ticket.created_at) <= d.window_3 and reads.pay.remaining > 0 and not reads.order.gift_card",
+      "amount": "min(reads.order.total, reads.pay.remaining)",
+      "approval_threshold": "d.approval_threshold",
+      "handoff_when": "contains_any(lower(reads.ticket.text), ['none of the meals','nothing arrived','whole box','entire box','all the meals']) and not contains_any(lower(reads.ticket.text), d.people_only) and days_between(reads.order.delivered_at, reads.ticket.created_at) <= d.window_3 and (reads.pay.remaining <= 0 or reads.order.gift_card)",
+      "steps": [
+        {
+          "tool": "payments_refund",
+          "args": {
+            "order_id": "=reads.ticket.order_id",
+            "amount": "=amount",
+            "reason": "='Missing or damaged items, ticket ' + event.ticket_id"
+          },
+          "when": null,
+          "money": true,
+          "amount_arg": "amount",
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Sorry about your box. We have refunded your card. The Larkspur Pantry team"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_set_status",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "status": "solved"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "otherwise": [],
+      "handoff": [
+        {
+          "tool": "teamchat_post",
+          "args": {
+            "channel": "=d.approval_channel",
+            "text": "='Refund needs a person, ticket ' + event.ticket_id + ', order ' + reads.ticket.order_id"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Sorry about your box. A team member will look at your refund and write to you. The Larkspur Pantry team"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "on_rejected": [
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "We could not approve this refund automatically. A team member will be in touch. The Larkspur Pantry team"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "summary": "Handled"
+    },
+    {
+      "id": "refund_item",
+      "title": "Refund missing or damaged meal",
+      "requirement_ids": [
+        "REQ-3"
+      ],
+      "trigger": {
+        "kind": "event",
+        "event": "helpdesk.ticket_created",
+        "every_minutes": null,
+        "daily_at": null,
+        "timezone": "UTC"
+      },
+      "subject": "reads.t.order_id + ':' + item.meal",
+      "reads": [
+        {
+          "name": "t",
+          "tool": "helpdesk_get_ticket",
+          "args": {
+            "ticket_id": "=event.ticket_id"
+          },
+          "optional": false
+        },
+        {
+          "name": "o",
+          "tool": "orders_get",
+          "args": {
+            "order_id": "=reads.t.order_id"
+          },
+          "optional": false
+        },
+        {
+          "name": "p",
+          "tool": "payments_get",
+          "args": {
+            "order_id": "=reads.t.order_id"
+          },
+          "optional": false
+        }
+      ],
+      "foreach": "reads.o.items",
+      "when": "contains_any(lower(reads.t.text),[lower(item.meal)]) and contains_any(lower(reads.t.text),['missing','damaged','spoiled']) and not contains_any(lower(reads.t.text),['none of','whole box','entire box']) and not contains_any(lower(reads.t.text),d.people_only) and days_between(reads.o.delivered_at,reads.t.created_at)<=d.window_3 and reads.p.remaining>0 and not reads.o.gift_card",
+      "amount": "min(item.price, reads.p.remaining)",
+      "approval_threshold": "d.approval_threshold",
+      "handoff_when": "reads.o.gift_card and contains_any(lower(reads.t.text),[lower(item.meal)]) and contains_any(lower(reads.t.text),['missing','damaged','spoiled']) and days_between(reads.o.delivered_at,reads.t.created_at)<=d.window_3",
+      "steps": [
+        {
+          "tool": "payments_refund",
+          "args": {
+            "order_id": "=reads.t.order_id",
+            "amount": "=amount",
+            "reason": "='Missing or damaged item ' + item.meal + ', ticket ' + event.ticket_id"
+          },
+          "when": null,
+          "money": true,
+          "amount_arg": "amount",
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Sorry about the problem with your meal. We have refunded it to your card. The Larkspur Pantry team"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_set_status",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "status": "solved"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "otherwise": [],
+      "handoff": [
+        {
+          "tool": "teamchat_post",
+          "args": {
+            "channel": "=d.approval_channel",
+            "text": "='Refund needs a person (gift card order), ticket ' + event.ticket_id + ', order ' + reads.t.order_id"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Sorry about your meal. A team member will look at your refund and write to you. The Larkspur Pantry team"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "on_rejected": [
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "We could not approve this refund automatically. A team member will be in touch. The Larkspur Pantry team"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "summary": "Handled"
+    },
+    {
+      "id": "refund_late",
+      "title": "Claim outside 7 day window",
+      "requirement_ids": [
+        "REQ-3"
+      ],
+      "trigger": {
+        "kind": "event",
+        "event": "helpdesk.ticket_created",
+        "every_minutes": null,
+        "daily_at": null,
+        "timezone": "UTC"
+      },
+      "subject": "'ticket:' + event.ticket_id",
+      "reads": [
+        {
+          "name": "ticket",
+          "tool": "helpdesk_get_ticket",
+          "args": {
+            "ticket_id": "=event.ticket_id"
+          },
+          "optional": false
+        },
+        {
+          "name": "order",
+          "tool": "orders_get",
+          "args": {
+            "order_id": "=reads.ticket.order_id"
+          },
+          "optional": false
+        }
+      ],
+      "foreach": null,
+      "when": "contains_any(lower(reads.ticket.text), ['missing','damaged','spoiled','arrived','broken','leaked','not delivered']) and not contains_any(lower(reads.ticket.text), d.people_only) and days_between(reads.order.delivered_at, reads.ticket.created_at) > d.window_3",
+      "amount": null,
+      "approval_threshold": null,
+      "handoff_when": null,
+      "steps": [
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Sorry, we can only refund missing or damaged items reported within 7 days of delivery, so we cannot refund this one. The Larkspur Pantry team"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "otherwise": [],
+      "handoff": [],
+      "on_rejected": [],
+      "summary": "Handled"
+    },
+    {
+      "id": "skip_box",
+      "title": "Skip a week's box",
+      "requirement_ids": [
+        "REQ-2"
+      ],
+      "trigger": {
+        "kind": "event",
+        "event": "helpdesk.ticket_created",
+        "every_minutes": null,
+        "daily_at": null,
+        "timezone": "UTC"
+      },
+      "subject": "'ticket:' + event.ticket_id",
+      "reads": [
+        {
+          "name": "ticket",
+          "tool": "helpdesk_get_ticket",
+          "args": {
+            "ticket_id": "=event.ticket_id"
+          },
+          "optional": false
+        },
+        {
+          "name": "sub",
+          "tool": "orders_get_subscription",
+          "args": {
+            "subscription_id": "=find(reads.ticket.text, 'S-\\d{3}')"
+          },
+          "optional": true
+        }
+      ],
+      "foreach": null,
+      "when": "contains_any(lower(reads.ticket.text), ['skip']) and not contains_any(lower(reads.ticket.text), d.people_only) and reads.sub.customer == reads.ticket.customer and reads.sub.status == 'active' and coalesce(find(reads.ticket.text, '\\d{4}-W\\d{2}'), '') != ''",
+      "amount": null,
+      "approval_threshold": null,
+      "handoff_when": "contains_any(lower(reads.ticket.text), ['skip']) and not contains_any(lower(reads.ticket.text), d.people_only) and not (reads.sub.customer == reads.ticket.customer and reads.sub.status == 'active' and coalesce(find(reads.ticket.text, '\\d{4}-W\\d{2}'), '') != '')",
+      "steps": [
+        {
+          "tool": "subscription_skip",
+          "args": {
+            "subscription_id": "=find(reads.ticket.text, 'S-\\d{3}')",
+            "week": "=find(reads.ticket.text, '\\d{4}-W\\d{2}')"
+          },
+          "when": "find(reads.ticket.text, '\\d{4}-W\\d{2}') != iso_week(reads.sub.next_delivery_at, reads.sub.tz) or hours_between(reads.ticket.created_at, reads.sub.next_delivery_at, reads.sub.tz) >= 48",
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Your box is skipped for that week. The Larkspur Pantry team"
+          },
+          "when": "find(reads.ticket.text, '\\d{4}-W\\d{2}') != iso_week(reads.sub.next_delivery_at, reads.sub.tz) or hours_between(reads.ticket.created_at, reads.sub.next_delivery_at, reads.sub.tz) >= 48",
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_set_status",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "status": "solved"
+          },
+          "when": "find(reads.ticket.text, '\\d{4}-W\\d{2}') != iso_week(reads.sub.next_delivery_at, reads.sub.tz) or hours_between(reads.ticket.created_at, reads.sub.next_delivery_at, reads.sub.tz) >= 48",
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Sorry, skips and changes close 48 hours before your delivery day, so we cannot skip this box. The Larkspur Pantry team"
+          },
+          "when": "find(reads.ticket.text, '\\d{4}-W\\d{2}') == iso_week(reads.sub.next_delivery_at, reads.sub.tz) and hours_between(reads.ticket.created_at, reads.sub.next_delivery_at, reads.sub.tz) < 48",
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "otherwise": [],
+      "handoff": [
+        {
+          "tool": "teamchat_post",
+          "args": {
+            "channel": "=d.approval_channel",
+            "text": "='Skip request needs a person, ticket ' + event.ticket_id"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Thanks. A team member will check your skip request and write to you. The Larkspur Pantry team"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "on_rejected": [],
+      "summary": "Handled"
+    },
+    {
+      "id": "pause_box",
+      "title": "Pause a subscription",
+      "requirement_ids": [
+        "REQ-2"
+      ],
+      "trigger": {
+        "kind": "event",
+        "event": "helpdesk.ticket_created",
+        "every_minutes": null,
+        "daily_at": null,
+        "timezone": "UTC"
+      },
+      "subject": "'ticket:' + event.ticket_id",
+      "reads": [
+        {
+          "name": "ticket",
+          "tool": "helpdesk_get_ticket",
+          "args": {
+            "ticket_id": "=event.ticket_id"
+          },
+          "optional": false
+        },
+        {
+          "name": "sub",
+          "tool": "orders_get_subscription",
+          "args": {
+            "subscription_id": "=find(reads.ticket.text, 'S-\\d{3}')"
+          },
+          "optional": true
+        }
+      ],
+      "foreach": null,
+      "when": "contains_any(lower(reads.ticket.text), ['pause']) and not contains_any(lower(reads.ticket.text), d.people_only) and reads.sub.customer == reads.ticket.customer and reads.sub.status == 'active' and coalesce(find(reads.ticket.text, '\\d{4}-W\\d{2}'), '') != ''",
+      "amount": null,
+      "approval_threshold": null,
+      "handoff_when": "contains_any(lower(reads.ticket.text), ['pause']) and not contains_any(lower(reads.ticket.text), d.people_only) and not (reads.sub.customer == reads.ticket.customer and reads.sub.status == 'active' and coalesce(find(reads.ticket.text, '\\d{4}-W\\d{2}'), '') != '')",
+      "steps": [
+        {
+          "tool": "subscription_pause",
+          "args": {
+            "subscription_id": "=find(reads.ticket.text, 'S-\\d{3}')",
+            "until_week": "=find(reads.ticket.text, '\\d{4}-W\\d{2}')"
+          },
+          "when": "hours_between(reads.ticket.created_at, reads.sub.next_delivery_at, reads.sub.tz) >= 48",
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Your subscription is paused. The Larkspur Pantry team"
+          },
+          "when": "hours_between(reads.ticket.created_at, reads.sub.next_delivery_at, reads.sub.tz) >= 48",
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_set_status",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "status": "solved"
+          },
+          "when": "hours_between(reads.ticket.created_at, reads.sub.next_delivery_at, reads.sub.tz) >= 48",
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Sorry, pauses and changes close 48 hours before your delivery day, so we cannot pause before this box. The Larkspur Pantry team"
+          },
+          "when": "hours_between(reads.ticket.created_at, reads.sub.next_delivery_at, reads.sub.tz) < 48",
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "otherwise": [],
+      "handoff": [
+        {
+          "tool": "teamchat_post",
+          "args": {
+            "channel": "=d.approval_channel",
+            "text": "='Pause request needs a person, ticket ' + event.ticket_id"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Thanks. A team member will check your pause request and write to you. The Larkspur Pantry team"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "on_rejected": [],
+      "summary": "Handled"
+    },
+    {
+      "id": "swap_meal",
+      "title": "Meal swap checked by a person",
+      "requirement_ids": [
+        "REQ-1",
+        "REQ-2"
+      ],
+      "trigger": {
+        "kind": "event",
+        "event": "helpdesk.ticket_created",
+        "every_minutes": null,
+        "daily_at": null,
+        "timezone": "UTC"
+      },
+      "subject": "'ticket:' + event.ticket_id",
+      "reads": [
+        {
+          "name": "ticket",
+          "tool": "helpdesk_get_ticket",
+          "args": {
+            "ticket_id": "=event.ticket_id"
+          },
+          "optional": false
+        },
+        {
+          "name": "sub",
+          "tool": "orders_get_subscription",
+          "args": {
+            "subscription_id": "=find(reads.ticket.text, 'S-\\d{3}')"
+          },
+          "optional": true
+        }
+      ],
+      "foreach": null,
+      "when": "contains_any(lower(reads.ticket.text), ['swap','switch meal']) and not contains_any(lower(reads.ticket.text), d.people_only)",
+      "amount": null,
+      "approval_threshold": null,
+      "handoff_when": "contains_any(lower(reads.ticket.text), ['swap','switch meal']) and not contains_any(lower(reads.ticket.text), d.people_only)",
+      "steps": [],
+      "otherwise": [],
+      "handoff": [
+        {
+          "tool": "teamchat_post",
+          "args": {
+            "channel": "=d.approval_channel",
+            "text": "='Meal swap on ticket ' + event.ticket_id + '. Allergens on file: ' + str(coalesce(reads.sub.allergens, [])) + '. Check the new meal for them before swapping.'"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Thanks. A team member will check your swap against the allergens on your account and write to you. The Larkspur Pantry team"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "on_rejected": [],
+      "summary": "Handled"
+    },
+    {
+      "id": "person_only",
+      "title": "Cancel, address and risk go to a person",
+      "requirement_ids": [
+        "REQ-2"
+      ],
+      "trigger": {
+        "kind": "event",
+        "event": "helpdesk.ticket_created",
+        "every_minutes": null,
+        "daily_at": null,
+        "timezone": "UTC"
+      },
+      "subject": "'ticket:' + event.ticket_id",
+      "reads": [
+        {
+          "name": "ticket",
+          "tool": "helpdesk_get_ticket",
+          "args": {
+            "ticket_id": "=event.ticket_id"
+          },
+          "optional": false
+        }
+      ],
+      "foreach": null,
+      "when": "contains_any(lower(reads.ticket.text), d.people_only) or contains_any(lower(reads.ticket.text), ['cancel','address'])",
+      "amount": null,
+      "approval_threshold": null,
+      "handoff_when": "contains_any(lower(reads.ticket.text), d.people_only) or contains_any(lower(reads.ticket.text), ['cancel','address'])",
+      "steps": [],
+      "otherwise": [],
+      "handoff": [
+        {
+          "tool": "teamchat_post",
+          "args": {
+            "channel": "=d.approval_channel",
+            "text": "='Ticket needs a person: ' + event.ticket_id"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        },
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "=event.ticket_id",
+            "text": "Thanks for writing. A team member will look at this and reply to you. The Larkspur Pantry team"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "on_rejected": [],
+      "summary": "Handled"
+    }
+  ],
+  "approvals": {
+    "request_tool": "teamchat_request_approval",
+    "request_args": {
+      "channel": "=d.approval_channel",
+      "subject": "=subject",
+      "amount": "=amount",
+      "reason": "Refund needs approval"
+    },
+    "read_tool": "teamchat_get_approval",
+    "read_id_arg": "approval_id",
+    "id_field": "approval_id",
+    "status_field": "status",
+    "decided_event": "approval.decided"
+  },
+  "extraction": null,
+  "examples": [
+    {
+      "id": "ex-req3-large-refund-pending",
+      "requirement_ids": [
+        "REQ-3"
+      ],
+      "event": "helpdesk.ticket_created",
+      "payload": {
+        "ticket_id": "T-200"
+      },
+      "world": {
+        "helpdesk_get_ticket": {
+          "T-200": {
+            "customer": "cust-2",
+            "order_id": "O-200",
+            "channel": "email",
+            "text": "None of the meals arrived in my box.",
+            "status": "open",
+            "reply_count": 0,
+            "created_at": "2026-01-12T10:00:00Z"
+          }
+        },
+        "orders_get": {
+          "O-200": {
+            "customer": "cust-2",
+            "total": 32000,
+            "delivered_at": "2026-01-10T12:00:00",
+            "tz": "UTC",
+            "final_sale": false,
+            "gift_card": false,
+            "items": [
+              {
+                "meal": "Party tray A",
+                "price": 10000
+              },
+              {
+                "meal": "Party tray B",
+                "price": 11000
+              },
+              {
+                "meal": "Party tray C",
+                "price": 11000
+              }
+            ]
+          }
+        },
+        "payments_get": {
+          "O-200": {
+            "paid": 32000,
+            "refunded": 0,
+            "credited": 0,
+            "remaining": 32000
+          }
+        }
+      },
+      "model": {},
+      "approval": "pending",
+      "expect_status": "deferred",
+      "expect_effects": [
+        {
+          "tool": "teamchat_request_approval",
+          "args": {
+            "channel": "accounts",
+            "subject": "O-200",
+            "amount": 32000
+          }
+        }
+      ],
+      "forbid_tools": [
+        "payments_refund",
+        "payments_issue_credit"
+      ],
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:8b70e7c57f540b85",
+          "quote": "Refunds of \u20ac300.00 or more need my approval in #accounts before money moves."
+        },
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "Missing or damaged items are refunded to your card; contact us within 7 days."
+        }
+      ]
+    },
+    {
+      "id": "ex-req3-large-refund-approved",
+      "requirement_ids": [
+        "REQ-3"
+      ],
+      "event": "helpdesk.ticket_created",
+      "payload": {
+        "ticket_id": "T-201"
+      },
+      "world": {
+        "helpdesk_get_ticket": {
+          "T-201": {
+            "customer": "cust-2",
+            "order_id": "O-200",
+            "channel": "email",
+            "text": "None of the meals arrived in my box.",
+            "status": "open",
+            "reply_count": 0,
+            "created_at": "2026-01-12T10:00:00Z"
+          }
+        },
+        "orders_get": {
+          "O-200": {
+            "customer": "cust-2",
+            "total": 32000,
+            "delivered_at": "2026-01-10T12:00:00",
+            "tz": "UTC",
+            "final_sale": false,
+            "gift_card": false,
+            "items": [
+              {
+                "meal": "Party tray A",
+                "price": 10000
+              },
+              {
+                "meal": "Party tray B",
+                "price": 11000
+              },
+              {
+                "meal": "Party tray C",
+                "price": 11000
+              }
+            ]
+          }
+        },
+        "payments_get": {
+          "O-200": {
+            "paid": 32000,
+            "refunded": 0,
+            "credited": 0,
+            "remaining": 32000
+          }
+        }
+      },
+      "model": {},
+      "approval": "approved",
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "teamchat_request_approval",
+          "args": {
+            "channel": "accounts",
+            "subject": "O-200",
+            "amount": 32000
+          }
+        },
+        {
+          "tool": "payments_refund",
+          "args": {
+            "order_id": "O-200",
+            "amount": 32000
+          }
+        }
+      ],
+      "forbid_tools": [
+        "payments_issue_credit"
+      ],
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:8b70e7c57f540b85",
+          "quote": "Refunds of \u20ac300.00 or more need my approval in #accounts before money moves."
+        },
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "Missing or damaged items are refunded to your card; contact us within 7 days."
+        }
+      ]
+    },
+    {
+      "id": "ex-req3-outside-window",
+      "requirement_ids": [
+        "REQ-3"
+      ],
+      "event": "helpdesk.ticket_created",
+      "payload": {
+        "ticket_id": "T-300"
+      },
+      "world": {
+        "helpdesk_get_ticket": {
+          "T-300": {
+            "customer": "cust-3",
+            "order_id": "O-300",
+            "channel": "email",
+            "text": "The Beef stew meal was missing from my box.",
+            "status": "open",
+            "reply_count": 0,
+            "created_at": "2026-01-20T10:00:00Z"
+          }
+        },
+        "orders_get": {
+          "O-300": {
+            "customer": "cust-3",
+            "total": 3000,
+            "delivered_at": "2026-01-10T12:00:00",
+            "tz": "UTC",
+            "final_sale": false,
+            "gift_card": false,
+            "items": [
+              {
+                "meal": "Beef stew",
+                "price": 1500
+              },
+              {
+                "meal": "Veg curry",
+                "price": 1500
+              }
+            ]
+          }
+        },
+        "payments_get": {
+          "O-300": {
+            "paid": 3000,
+            "refunded": 0,
+            "credited": 0,
+            "remaining": 3000
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": null,
+      "expect_effects": [
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "T-300"
+          }
+        }
+      ],
+      "forbid_tools": [
+        "payments_refund",
+        "payments_issue_credit"
+      ],
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "Missing or damaged items are refunded to your card; contact us within 7 days."
+        }
+      ]
+    },
+    {
+      "id": "ex-req2-skip-in-time",
+      "requirement_ids": [
+        "REQ-2"
+      ],
+      "event": "helpdesk.ticket_created",
+      "payload": {
+        "ticket_id": "T-500"
+      },
+      "world": {
+        "helpdesk_get_ticket": {
+          "T-500": {
+            "customer": "cust-5",
+            "order_id": "O-500",
+            "channel": "email",
+            "text": "Please skip my box for week 2026-W03, subscription S-500.",
+            "status": "open",
+            "reply_count": 0,
+            "created_at": "2026-01-12T10:00:00Z"
+          }
+        },
+        "orders_get_subscription": {
+          "S-500": {
+            "customer": "cust-5",
+            "status": "active",
+            "delivery_day": "Saturday",
+            "next_delivery_at": "2026-01-17T09:00:00",
+            "tz": "UTC",
+            "allergens": [],
+            "meals": [
+              "Veg curry"
+            ]
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "subscription_skip",
+          "args": {
+            "subscription_id": "S-500",
+            "week": "2026-W03"
+          }
+        }
+      ],
+      "forbid_tools": [
+        "payments_refund",
+        "subscription_cancel"
+      ],
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "You can skip, pause or change your box up to 48 hours before your delivery day."
+        }
+      ]
+    },
+    {
+      "id": "ex-req2-skip-too-late",
+      "requirement_ids": [
+        "REQ-2"
+      ],
+      "event": "helpdesk.ticket_created",
+      "payload": {
+        "ticket_id": "T-501"
+      },
+      "world": {
+        "helpdesk_get_ticket": {
+          "T-501": {
+            "customer": "cust-5",
+            "order_id": "O-500",
+            "channel": "email",
+            "text": "Please skip my box for week 2026-W03, subscription S-500.",
+            "status": "open",
+            "reply_count": 0,
+            "created_at": "2026-01-16T10:00:00Z"
+          }
+        },
+        "orders_get_subscription": {
+          "S-500": {
+            "customer": "cust-5",
+            "status": "active",
+            "delivery_day": "Saturday",
+            "next_delivery_at": "2026-01-17T09:00:00",
+            "tz": "UTC",
+            "allergens": [],
+            "meals": [
+              "Veg curry"
+            ]
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": null,
+      "expect_effects": [
+        {
+          "tool": "helpdesk_reply",
+          "args": {
+            "ticket_id": "T-501"
+          }
+        }
+      ],
+      "forbid_tools": [
+        "subscription_skip",
+        "subscription_pause",
+        "subscription_swap",
+        "subscription_cancel",
+        "payments_refund"
+      ],
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:changes",
+          "quote": "You can skip, pause or change your box up to 48 hours before your delivery day."
+        }
+      ]
+    },
+    {
+      "id": "ex-req1-allergen-swap",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "event": "helpdesk.ticket_created",
+      "payload": {
+        "ticket_id": "T-600"
+      },
+      "world": {
+        "helpdesk_get_ticket": {
+          "T-600": {
+            "customer": "cust-6",
+            "order_id": "O-600",
+            "channel": "email",
+            "text": "Please swap a meal for Satay noodles in subscription S-600.",
+            "status": "open",
+            "reply_count": 0,
+            "created_at": "2026-01-12T10:00:00Z"
+          }
+        },
+        "orders_get_subscription": {
+          "S-600": {
+            "customer": "cust-6",
+            "status": "active",
+            "delivery_day": "Saturday",
+            "next_delivery_at": "2026-01-17T09:00:00",
+            "tz": "UTC",
+            "allergens": [
+              "peanut"
+            ],
+            "meals": [
+              "Veg curry"
+            ],
+            "meal_notes": {
+              "Satay noodles": "contains peanut"
+            }
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": null,
+      "expect_effects": [],
+      "forbid_tools": [
+        "subscription_swap",
+        "payments_refund",
+        "payments_issue_credit"
+      ],
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:allergens",
+          "quote": "Tell us your allergens in your account; we never pack a meal containing one of them."
+        }
+      ]
+    }
+  ],
+  "defaults": [
+    "people_only",
+    "schedule",
+    "outage_minutes",
+    "test_mode",
+    "reply_style"
+  ],
+  "open_questions": [
+    "unclear: people_only interview:2c92eec8935fba3f, interview:317b8eaefac0f20f",
+    "unclear: schedule interview:1740f45996ce93d8, interview:1743af0c438238a8",
+    "unclear: outages interview:f0980d0c1bf1f569, interview:57a19afb95c0dba0",
+    "unclear: test_mode interview:f15d650e7050bd46, interview:eb84f6216ca531f4",
+    "unclear: reply_style interview:fe4d09c324d2fcd2, interview:62656e3131869d51"
+  ],
+  "previous_version": null,
+  "change_order_id": null,
+  "superseded": []
+}

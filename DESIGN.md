@@ -116,3 +116,10 @@ While a change for a product is pending, deliveries whose event time is at or af
 ## Known limits
 
 See [CLAIMS.md](CLAIMS.md). The most important: the deterministic planner automates nothing (it hands every event to a person), so a real build depends on a model producing a valid plan; the Larkspur World tools are unknown until the order arrives; schedule times are read as UTC unless a reply names a zone.
+
+## Lessons from the live run (2026-12-19)
+
+- **The World can stop answering.** Read-only World setup calls now retry with bounded backoff on connection failures, TLS end-of-stream, MCP request timeouts and retryable HTTP statuses; certificate, authentication and request errors stop at once (82403bb, 999b22d). Discovery still counts both tries of a failed question against the 60-question limit, because the World's own counting of unanswered requests is unknown; a long outage therefore exhausts discovery (attempt three).
+- **Rule semantics must match the planner's instructions.** The engine decides `handoff_when` before `when` for every event a trigger matches. The planner had been told to write `handoff_when true`; it is now told to repeat the rule's own condition, and the validator refuses a bare `true` (229e39a).
+- **Defaults must be checked against the World, not only the fake.** The released product's default approval channel does not exist in the World (`channel_unknown`). The examiner's fake World accepts any channel; checking defaulted operational values against documented World reads before release is an open gap.
+- **Fixtures that always carry optional fields hide runtime failures.** Live tickets lacked fields the generated examples always had (`missing_data:handoff`). Examples with absent optional data would have exposed this before release.
