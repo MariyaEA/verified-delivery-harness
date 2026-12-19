@@ -2,6 +2,29 @@
 
 All results below are local. Nothing in this file was run against the live World, the live Relay, GitHub or a real model provider. Earlier Halden results are in [docs/halden/RESULTS.md](docs/halden/RESULTS.md).
 
+## Final revision 3c45236
+
+- `uv run pytest -q`: **600 passed**, 0 failed (84.8 s). `ruff check src tests scripts`: clean. `git diff --check`: clean.
+- Rehearsal, mock Gemini: **30/30** checks ([evidence/rehearsal-3c45236-gemini](evidence/rehearsal-3c45236-gemini/)).
+- Rehearsal, mock OpenRouter (builder, examiner and runtime on three different models, priced spend guard, cross-check in gate mode): **34/34** checks ([evidence/rehearsal-3c45236-openrouter](evidence/rehearsal-3c45236-openrouter/)).
+- Every ledger row in both rehearsals names `verified-delivery-harness@3c45236` (clean tree).
+- `scripts/test_factory.py` (local signed server, 8 contract checks) passed at b482fc2; the server and relay modules have not changed since.
+- Smoke script, against a local mock of OpenRouter: free mode sends nothing billable; the cap refuses an over-budget paid run with zero requests; the paid path validates the real envelope schemas strictly. The key never appears in output.
+
+Earlier sections are kept as history; their evidence folders name the revisions they ran on.
+
+## GO / NO-GO
+
+**NO-GO for the official attempt until these pass (they need your credentials or authorization):**
+
+1. The free provider check: `smoke_providers.py --gemini --fallback --openrouter --github`.
+2. The paid OpenRouter smoke check (at most $0.02), proving strict structured output from the selected models.
+3. Recommended: one real-model rehearsal (`--model-provider openrouter-live`, mock World, about $0.10–0.50). It shows that a real model's plan passes validation, the examiner and the mutants. Until then automated closure on an unseen business is unproven (CLAIMS G3).
+4. The independent Codex review.
+5. The official Factory contract checks, triggered from Sim Hours against a listener with order processing off.
+
+**GO** when 1, 2, 4 and 5 pass, and 3 passes or its failure is understood. The harness itself shows no failing local check.
+
 ## Regression suite
 
 `uv run pytest -q` on 2026-12-19: **592 passed** (576 at checkpoint b482fc2, plus the GitHub credential-isolation test and 15 OpenRouter/cross-check tests), 0 failed, about 72 s. Baseline before this work (55fc876 plus the recovery fixes): 536 passed. `uv run ruff check src tests scripts`: no issues. `git diff --check`: clean.

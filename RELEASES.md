@@ -2,7 +2,7 @@
 
 ## Harness
 
-The harness itself has no deployed release from this worktree. Baseline: 55fc876 plus the recovery fixes copied from halden-fifth. The generic harness is uncommitted pending operator approval. Halden release history is in [docs/halden/RELEASES.md](docs/halden/RELEASES.md).
+The harness itself has no deployed release from this worktree. Baseline: 55fc876 plus the recovery fixes copied from halden-fifth. Generic harness commits (local, not pushed): b482fc2, 2004f65, 06ccf82, 3c45236 (final code revision). Halden release history is in [docs/halden/RELEASES.md](docs/halden/RELEASES.md).
 
 ## Larkspur Pantry
 

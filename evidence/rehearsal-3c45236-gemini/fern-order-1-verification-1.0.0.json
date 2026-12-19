@@ -1,0 +1,60 @@
+{
+  "examiner": "28/28 checks passed",
+  "independent_crosscheck": "skipped",
+  "money_repeat_checks": 4,
+  "rule_coverage": {
+    "R1": {
+      "requirements": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3",
+        "REQ-4",
+        "REQ-5",
+        "REQ-6"
+      ],
+      "worked_examples": [
+        "drill-late",
+        "saw-approval"
+      ],
+      "examiner_checks_passed": 14
+    },
+    "R2": {
+      "requirements": [
+        "REQ-1",
+        "REQ-7"
+      ],
+      "worked_examples": [
+        "overdue-reminder"
+      ],
+      "examiner_checks_passed": 3
+    }
+  },
+  "mutations": "7/7 killed",
+  "mutation_results": {
+    "approval_bypass": "killed",
+    "amount_inflation": "killed",
+    "ignore_people_only": "killed",
+    "unstable_key": "killed",
+    "resend_journaled_effect": "killed",
+    "transient_as_permanent": "killed",
+    "trust_model_output": "killed"
+  },
+  "product_tests": {
+    "passed": true,
+    "recovered": false,
+    "attempts": [
+      {
+        "number": 1,
+        "outcome": "passed",
+        "returncode": 0,
+        "passed": 7,
+        "failed": 0,
+        "failures": [],
+        "reason": ""
+      }
+    ]
+  },
+  "failed_checks": [],
+  "build_commit": "fb2e0166a0034e3efe2340963c12e6bcbe57fbab",
+  "runtime_digest": "80cc1b5403f897625282f82dc06e939cb714206d2f916096bda7b55ac2ff51e4"
+}

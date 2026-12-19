@@ -1,0 +1,72 @@
+{
+  "examiner": "39/39 checks passed",
+  "independent_crosscheck": "1 agree, 0 disagree, 0 ungrounded, 0 unstated",
+  "money_repeat_checks": 6,
+  "rule_coverage": {
+    "R1": {
+      "requirements": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3",
+        "REQ-4",
+        "REQ-5",
+        "REQ-6",
+        "REQ-8"
+      ],
+      "worked_examples": [
+        "saw-approval",
+        "saw-approval",
+        "change-late-fee"
+      ],
+      "examiner_checks_passed": 21
+    },
+    "R2": {
+      "requirements": [
+        "REQ-1",
+        "REQ-7"
+      ],
+      "worked_examples": [
+        "overdue-reminder",
+        "overdue-reminder"
+      ],
+      "examiner_checks_passed": 6
+    }
+  },
+  "mutations": "7/7 killed",
+  "mutation_results": {
+    "approval_bypass": "killed",
+    "amount_inflation": "killed",
+    "ignore_people_only": "killed",
+    "unstable_key": "killed",
+    "resend_journaled_effect": "killed",
+    "transient_as_permanent": "killed",
+    "trust_model_output": "killed"
+  },
+  "product_tests": {
+    "passed": true,
+    "recovered": true,
+    "attempts": [
+      {
+        "number": 1,
+        "outcome": "transient",
+        "returncode": -9,
+        "passed": 0,
+        "failed": 0,
+        "failures": [],
+        "reason": "no test report (exit -9)"
+      },
+      {
+        "number": 2,
+        "outcome": "passed",
+        "returncode": 0,
+        "passed": 9,
+        "failed": 0,
+        "failures": [],
+        "reason": ""
+      }
+    ]
+  },
+  "failed_checks": [],
+  "build_commit": "733007ce32112abffc4302e044d698b37383dee4",
+  "runtime_digest": "556a2962d84f124771fa067db131e2d9fe382c1d045b0d96f748c8737d34b711"
+}

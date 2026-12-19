@@ -1,0 +1,134 @@
+[
+  {
+    "key": "d0b7a9e67af2348a",
+    "persona": "dana",
+    "question": "About the change just requested: Above what amount, in dollars, must a person approve a payment, refund or credit before it is sent?",
+    "topic": "approval_threshold",
+    "expects": "money",
+    "ref": null,
+    "reply": "Ask eli, that's finance.",
+    "calls": 1
+  },
+  {
+    "key": "4d8fd93816d61aa8",
+    "persona": "mo",
+    "question": "About the change just requested: Which situations must always go to a person instead of being handled automatically? Please list them.",
+    "topic": "people_only",
+    "expects": "list",
+    "ref": null,
+    "reply": "Any injury, broken tools, or police reports.",
+    "calls": 1
+  },
+  {
+    "key": "999f15ceb95a46ab",
+    "persona": "dana",
+    "question": "About the change just requested: Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)?",
+    "topic": "schedule",
+    "expects": "time",
+    "ref": null,
+    "reply": "Overdue reminders at 9:00 every morning, UTC is fine.",
+    "calls": 1
+  },
+  {
+    "key": "f9da7d97e807bf3d",
+    "persona": "dana",
+    "question": "About the change just requested: Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount.",
+    "topic": "example",
+    "expects": "money",
+    "ref": null,
+    "reply": "From today a $30 deposit returned 2 days late gives back $24.",
+    "calls": 1
+  },
+  {
+    "key": "cff5b484d30b1ba3",
+    "persona": "eli",
+    "question": "About the change just requested: Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount.",
+    "topic": "example",
+    "expects": "money",
+    "ref": null,
+    "reply": "A $60 deposit on a tile saw returned on time needed my approval before we returned the $60.",
+    "calls": 1
+  },
+  {
+    "key": "0ad4d574eea2d9ed",
+    "persona": "kai",
+    "question": "About the change just requested: Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount.",
+    "topic": "example",
+    "expects": "money",
+    "ref": null,
+    "reply": "Every morning at 9:00 a member with an overdue pressure washer got one reminder.",
+    "calls": 1
+  },
+  {
+    "key": "fbd2b598b82d5b8e",
+    "persona": "eli",
+    "question": "About the change just requested: We read this: \"Members pay a refundable deposit when they borrow a tool.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:1",
+    "expects": "text",
+    "ref": "page:lending",
+    "reply": "Yes, from today.",
+    "calls": 1
+  },
+  {
+    "key": "aa78e146a8d84e3c",
+    "persona": "eli",
+    "question": "About the change just requested: We read this: \"Starting today the late fee is $3 per day late, and deposits over $25 need approval.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:0",
+    "expects": "text",
+    "ref": "request_text",
+    "reply": "Yes, from today.",
+    "calls": 1
+  },
+  {
+    "key": "5cf82953790004bf",
+    "persona": "dana",
+    "question": "About the change just requested: We read this: \"When a tool comes back in good condition we return the deposit within 2 days.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:2",
+    "expects": "text",
+    "ref": "page:lending",
+    "reply": "Yes, from today.",
+    "calls": 1
+  },
+  {
+    "key": "b6757629b94d3b79",
+    "persona": "dana",
+    "question": "About the change just requested: We read this: \"Late returns cost $2 per day late, taken from the deposit.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:3",
+    "expects": "text",
+    "ref": "page:lending",
+    "reply": "Yes, from today.",
+    "calls": 1
+  },
+  {
+    "key": "2d712884a846410a",
+    "persona": "kai",
+    "question": "About the change just requested: We read this: \"Overdue members get a reminder every morning.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:5",
+    "expects": "text",
+    "ref": "page:lending",
+    "reply": "Yes, from today.",
+    "calls": 1
+  },
+  {
+    "key": "73bdccf3587003b4",
+    "persona": "eli",
+    "question": "About the change just requested: We read this: \"Deposits over $40 need a coordinator's approval before they are returned.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:4",
+    "expects": "text",
+    "ref": "page:lending",
+    "reply": "Yes, from today.",
+    "calls": 1
+  },
+  {
+    "key": "2a860a92adfb95e6",
+    "persona": "eli",
+    "question": "About the change just requested: Above what amount, in dollars, must a person approve a payment, refund or credit before it is sent? Please answer with the dollar amount.",
+    "topic": "approval_threshold",
+    "expects": "money",
+    "ref": null,
+    "follow_up_of": "d0b7a9e67af2348a",
+    "reason": "hedged",
+    "reply": "From today, anything over $25 needs approval.",
+    "calls": 1
+  }
+]
