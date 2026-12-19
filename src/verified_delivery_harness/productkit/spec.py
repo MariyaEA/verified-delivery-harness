@@ -313,6 +313,9 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
         except expr.ExprError as exc:
             errors.append(f"{where}: {exc}")
             return
+        if money and re.search(r"\bcoalesce\s*\(", text):
+            errors.append(f"{where}: money amount uses coalesce(); a missing amount must hand off to a person, "
+                          "never fall back to another value")
         if money and re.search(r"\bfind\s*\(", text):
             errors.append(f"{where}: money amount parsed from free text with find(); amounts must come "
                           "from trusted tool data (reads.*) or grounded decisions (d.*)")

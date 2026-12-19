@@ -38,6 +38,7 @@ is each element), when, handoff_when, amount (integer cents), approval_threshold
 Expression roots: event, reads, d (decisions), now, item, amount, model, subject.
 Functions: len min max abs int days_between percent_of contains_any coalesce lower clamp str digest
 hours_between(start,end,tz) next_weekday(start,"Saturday",tz) iso_week(date,tz)
+coalesce(a,b,...) is the first argument present and not null (a missing field counts as absent; never in money).
 find(text,pattern) (first match of a short pattern without + or *, e.g. "\\d{4}-W\\d{2}"; never for money).
 Money: amounts come ONLY from trusted tool data (reads.<name>.<numeric field>) and grounded decisions (d.<id>),
 combined with arithmetic. Never from event fields, model extraction, approval data, free text or find().

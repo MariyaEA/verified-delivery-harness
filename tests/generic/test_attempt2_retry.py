@@ -107,3 +107,65 @@ def test_rejected_model_evidence_says_what_failed():
     wrong = [spec.Evidence(source="interview", ref="interview:k", quote="Spoiled items get a refund.")]
     assert an.ungrounded_detail(missing, index) == " (unknown ref interview:zz)"
     assert an.ungrounded_detail(wrong, index).startswith(" (quote not found in interview:k:")
+
+
+# ---- coalesce: an explicit fallback for absent data, never for money ---------------
+# Captured repaired candidate bd50d36: foreach "coalesce(reads.o.items, [])" with the
+# optional order read absent raised "missing field items" (missing_data:foreach).
+
+def test_coalesce_treats_absent_data_as_null_and_nothing_else():
+    from verified_delivery_harness.productkit import expr
+
+    env = {"reads": {"o": None, "p": {"items": ["Veg curry"]}}}
+    assert expr.evaluate("coalesce(reads.o.items, [])", env) == []
+    assert expr.evaluate("coalesce(reads.p.items, [])", env) == ["Veg curry"]
+    assert expr.evaluate("coalesce(reads.p.nope, reads.p.items)", env) == ["Veg curry"]
+    import pytest
+    with pytest.raises(expr.ExprError):
+        expr.evaluate("reads.o.items", env)  # outside coalesce a missing field still stops the rule
+    with pytest.raises(expr.ExprError):
+        expr.evaluate("coalesce(unknown_root.x, 1)", env)  # other errors are not swallowed
+
+
+def test_money_amount_may_not_fall_back_with_coalesce():
+    mold = spec.Mold.model_validate({
+        "version": "1.0.0", "product_id": "p", "client_name": "c", "decisions": [],
+        "requirements": [{"id": "REQ-1", "text": "t", "evidence": [{"source": "order", "ref": "r", "quote": "q"}]}],
+        "approvals": {"request_tool": "teamchat_request_approval", "request_args": {
+            "channel": "accounts", "subject": "=subject", "amount": "=amount", "reason": "r"},
+            "read_tool": "teamchat_get_approval"},
+        "rules": [{"id": "r", "title": "t", "requirement_ids": ["REQ-1"],
+                   "trigger": {"kind": "event", "event": "ticket.created"}, "subject": "event.ticket_id",
+                   "reads": [{"name": "p", "tool": "payments_get", "args": {"order_id": "O"}, "optional": True}],
+                   "amount": "coalesce(reads.p.remaining, 1000)", "approval_threshold": "0",
+                   "steps": [{"tool": "payments_refund", "money": True, "amount_arg": "amount",
+                              "args": {"order_id": "O", "amount": "=amount", "reason": "r"}}]}],
+    })
+    from verified_delivery_harness.generic.catalog import app_catalog
+    catalog = app_catalog(FIRST["tools"])
+    assert any("uses coalesce()" in e for e in spec.validate(mold, catalog))
+
+
+# ---- the people-only planted defect plants exactly that, wherever the plan checks ----
+# Captured candidate bd50d36 guards people-only terms in `when`; its handoff_when is
+# about gift cards. The earlier plant cleared handoff_when and so tested the wrong thing.
+
+def test_people_only_plant_targets_the_decision_wherever_it_is_used(tmp_path):
+    from verified_delivery_harness.generic.mutation import ignore_people_only
+
+    def plant(rule):
+        (tmp_path / "product").mkdir(exist_ok=True)
+        (tmp_path / "product" / "mold.json").write_text(json.dumps({"rules": [rule]}))
+        hit = ignore_people_only(tmp_path)
+        return hit, json.loads((tmp_path / "product" / "mold.json").read_text())["rules"][0]
+
+    money = [{"tool": "payments_refund", "money": True}]
+    hit, rule = plant({"when": "not contains_any(t, d.people_only) and x", "handoff_when": "reads.o.gift_card",
+                       "steps": money})
+    assert hit and "d.people_only" not in rule["when"] and rule["handoff_when"] == "reads.o.gift_card"
+    hit, rule = plant({"when": "x", "handoff_when": "contains_any(t, d.people_only)", "steps": money})
+    assert hit and rule["handoff_when"] == "contains_any(t, [])"
+    hit, rule = plant({"when": "x", "handoff_when": "contains_any(t, ['injury'])", "steps": money})
+    assert hit and rule["handoff_when"] is None, "a hard-coded guard is still removed"
+    hit, _ = plant({"when": "contains_any(t, d.people_only)", "steps": [{"tool": "helpdesk_reply"}]})
+    assert not hit, "only money rules"

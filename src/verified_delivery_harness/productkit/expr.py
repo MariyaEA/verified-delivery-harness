@@ -384,6 +384,20 @@ def evaluate(text: str, env: dict):
             return True
         if isinstance(node, ast.IfExp):
             return ev(node.body) if ev(node.test) else ev(node.orelse)
+        if isinstance(node, ast.Call) and node.func.id == "coalesce":
+            # The explicit fallback form: an argument whose data is absent (a
+            # missing field, or a field of an optional read that returned
+            # nothing) counts as null. Any other error still raises.
+            for a in node.args:
+                try:
+                    value = ev(a)
+                except ExprError as exc:
+                    if not str(exc).startswith(("missing field", "missing item")):
+                        raise
+                    continue
+                if value is not None:
+                    return value
+            return None
         if isinstance(node, ast.Call):
             args = [ev(a) for a in node.args]
             try:

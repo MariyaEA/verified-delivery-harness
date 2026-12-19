@@ -53,12 +53,26 @@ def amount_inflation(root):
 
 
 def ignore_people_only(root):
+    """Money rules stop recognising people-only situations, wherever the plan
+    checks them: the decision's terms are replaced by none in when,
+    handoff_when and step conditions. A plan whose money handoff does not use
+    the decision loses that handoff instead (the earlier plant)."""
     mold = _mold(root)
     hit = False
     for rule in mold["rules"]:
-        if rule.get("handoff_when") and any(s.get("money") for s in rule["steps"]):
+        if not any(s.get("money") for s in rule["steps"]):
+            continue
+        uses = False
+        for holder, key in [(rule, "when"), (rule, "handoff_when"),
+                            *((s, "when") for g in ("steps", "otherwise", "handoff", "on_rejected") for s in rule.get(g, []))]:
+            text = holder.get(key)
+            if isinstance(text, str) and "d.people_only" in text:
+                holder[key] = text.replace("d.people_only", "[]")
+                uses = True
+        if not uses and rule.get("handoff_when"):
             rule["handoff_when"] = None
-            hit = True
+            uses = True
+        hit = hit or uses
     _save(root, mold)
     return hit
 
