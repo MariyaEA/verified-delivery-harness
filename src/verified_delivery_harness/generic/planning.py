@@ -43,7 +43,9 @@ find(text,pattern) (first match of a short pattern without + or *, e.g. "\\d{4}-
 Money: amounts come ONLY from trusted tool data (reads.<name>.<numeric field>) and grounded decisions (d.<id>),
 combined with arithmetic. Never from event fields, model extraction, approval data, free text or find().
 Approval never makes an untrusted amount safe: if no trusted amount exists, the rule moves no money and
-hands off to a person (a notify step in handoff, handoff_when true).
+hands off to a person (a notify step in handoff, handoff_when equal to the rule's own when).
+handoff_when is checked BEFORE when, for every event the trigger matches: it must contain the rule's own
+condition, never a bare true, or every such event is handed off by this rule.
 A money step passes "=amount". Every money rule needs approval_threshold and an approvals block.
 d.approval_threshold applies only to payments within its decision's applies_to scope.
 Compact output: omit every field equal to its default (null, [], "true", "Handled"); short titles."""

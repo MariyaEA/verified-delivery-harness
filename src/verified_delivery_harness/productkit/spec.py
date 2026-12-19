@@ -391,6 +391,12 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
         check_expr(f"{where} when", rule.when, foreach=fe)
         if rule.handoff_when:
             check_expr(f"{where} handoff_when", rule.handoff_when, foreach=fe)
+            # handoff_when is decided before when, for every event the trigger
+            # matches: a bare "true" hands off events the rule is not about.
+            if rule.handoff_when.strip() in ("true", "True", "1") and (rule.when or "true").strip() not in ("true", "True", "1"):
+                errors.append(f"{where} handoff_when: a bare true hands off every {rule.trigger.event or 'scheduled'} "
+                              "event, because it is checked before when; repeat the rule's own condition "
+                              "(handoff_when equal to when) to hand off only the events this rule is about")
         if rule.amount:
             check_expr(f"{where} amount", rule.amount, money=True, foreach=fe)
         if rule.approval_threshold:
