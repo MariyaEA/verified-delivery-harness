@@ -54,9 +54,20 @@ async def main(confirm, webhook_url):
         registered = db.execute("SELECT path, digest FROM gx_releases WHERE product=? AND version=?",
                                 (product, release["version"])).fetchone()
         require(registered, "Release not registered for traffic")
+        require(Path(registered["path"]).is_dir(), "Release checkout missing")
         require(loader.digest(Path(registered["path"])) == registered["digest"], "Release checkout changed")
-        verification = json.loads((directory() / "orders" / oid / f"verification-{release['version']}.json").read_text())
-        require(not verification["failed_checks"] and "survived" not in verification["mutation_results"].values(),
+        record = directory() / "orders" / oid / f"verification-{release['version']}.json"
+        require(record.is_file(), f"Verification record missing for {release['version']}")
+        try:
+            verification = json.loads(record.read_text())
+        except ValueError:
+            raise SystemExit("Preflight blocked. Verification record unreadable") from None
+        require(isinstance(verification.get("failed_checks"), list) and isinstance(verification.get("mutation_results"), dict)
+                and verification.get("runtime_digest"), "Verification record incomplete")
+        tests = verification.get("product_tests") or {}
+        require(tests.get("passed") is True, "Product tests did not pass for this release")
+        require(not verification["failed_checks"] and verification["mutation_results"]
+                and "survived" not in verification["mutation_results"].values(),
                 "Verification gates not passed")
         require(verification["runtime_digest"] == registered["digest"], "Release differs from the examined build")
         forge = forge_from_env(directory() / "forge")

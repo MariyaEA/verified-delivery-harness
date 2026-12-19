@@ -75,6 +75,7 @@ MESSAGES = {
     "Change requirements have no rule",
     "Unexpected client",
     "Independent cross-check disagrees with the mold",
+    "Change active but not reported live",
 }
 CODES = {
     "503",

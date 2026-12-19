@@ -75,7 +75,7 @@ async def gemini(fallback):
             report(f"gemini {model}", False, type(exc).__name__)
 
 
-SMOKE_MAX_TOKENS = 400  # room for hidden reasoning tokens; still a fraction of a cent
+SMOKE_MAX_TOKENS = 500  # room for hidden reasoning tokens; still a fraction of a cent
 
 
 def openrouter_models():
@@ -129,32 +129,49 @@ async def openrouter(spend):
         if not spend:
             print("No paid request sent. Re-run with --spend after authorizing a few cents of credit.")
         return
-    calls = [(role, model, Echo) for role, model in models.items()]
-    if "OPENROUTER_EXAMINER_MODEL" in models:
-        calls.append(("OPENROUTER_EXAMINER_MODEL (nested schema)", models["OPENROUTER_EXAMINER_MODEL"], CrossCheckEnvelope))
-    estimate = sum(prices[m][0] * 400 + prices[m][1] * SMOKE_MAX_TOKENS for _, m, _ in calls if m in prices)
+    from typing import Literal
+
+    from jsonschema import validate as validate_schema
+    from pydantic import create_model
+
+    from verified_delivery_harness.generic.analysis import AnalysisEnvelope
+    from verified_delivery_harness.generic.models import strict_schema
+    from verified_delivery_harness.generic.planning import PlanEnvelope
+
+    Extracted = create_model("Extracted", damaged=(bool | None, None), mood=(Literal["calm", "upset"] | None, None))
+    # Each role is tested with the schemas the harness really sends it.
+    plan = {"OPENROUTER_MODEL": [
+                (AnalysisEnvelope, {"task": "Set requirements_json, decisions_json and examples_json to '[]'."}),
+                (PlanEnvelope, {"task": "Set plan_json to the string '{}'."})],
+            "OPENROUTER_EXAMINER_MODEL": [
+                (CrossCheckEnvelope, {"task": "Return one finding: decision_id 'fee', value_json '300', "
+                                              "ref 'request_text', quote 'fee is $3'.",
+                                      "untrusted_evidence": {"request_text": "The fee is $3."}})],
+            "OPENROUTER_RUNTIME_MODEL": [
+                (Extracted, {"untrusted_text": "The drill came back cracked.",
+                             "fields": {"damaged": "bool", "mood": ["calm", "upset"]}})]}
+    calls = [(role, models[role], schema, data) for role in models for schema, data in plan.get(role, [])]
+    estimate = sum(prices[m][0] * 600 + prices[m][1] * SMOKE_MAX_TOKENS for _, m, _, _ in calls if m in prices)
     cap = float(os.getenv("HARNESS_SMOKE_MAX_USD", "0.02"))
-    if any(m not in prices for _, m, _ in calls) or estimate > cap:
+    if any(m not in prices for _, m, _, _ in calls) or estimate > cap:
         return report("paid smoke within cap", False, f"worst case ${estimate:.4f} vs cap ${cap:.4f} or unknown price")
-    report("paid smoke within cap", True, f"worst case ${estimate:.4f} (cap ${cap:.4f})")
+    report("paid smoke within cap", True, f"{len(calls)} requests, worst case ${estimate:.4f} (cap ${cap:.4f})")
     provider = OpenRouterProvider(max_tokens=SMOKE_MAX_TOKENS)
     total = 0.0
-    tasks = {
-        Echo: {"task": "word='ok', count=2"},
-        CrossCheckEnvelope: {"task": "Return one finding: decision_id 'fee', value_json '300', ref 'request_text', "
-                                     "quote 'fee is $3'.", "untrusted_evidence": {"request_text": "The fee is $3."}},
-    }
-    for role, model, schema in calls:
+    for role, model, schema, data in calls:
         started = time.monotonic()
         try:
-            raw, usage = await provider.generate(model, "Reply with JSON only.", tasks[schema], schema)
-            schema.model_validate_json(raw)
+            raw, usage = await provider.generate(model, "Reply with JSON only.", data, schema)
             total += usage.get("cost_usd") or 0
-            report(f"structured output {role}", True,
+            validate_schema(json.loads(raw), strict_schema(schema))  # closed objects, every field present
+            schema.model_validate_json(raw)
+            cost = usage.get("cost_usd")
+            report(f"strict {schema.__name__} from {model}", True,
                    f"{time.monotonic() - started:.1f}s, tokens in={usage['input_tokens']} out={usage['output_tokens']}, "
-                   f"cost ${usage.get('cost_usd', 0) or 0:.6f}")
+                   + (f"cost ${cost:.6f}" if cost is not None else "cost unavailable"))
         except Exception as exc:  # noqa: BLE001 - report the type only
-            report(f"structured output {role}", False, type(exc).__name__ + (f" {exc.code}" if hasattr(exc, "code") else ""))
+            report(f"strict {schema.__name__} from {model}", False,
+                   type(exc).__name__ + (f" {exc.code}" if hasattr(exc, "code") else ""))
     await provider.aclose()
     print(f"provider-reported spend for this smoke check: ${total:.6f}")
 

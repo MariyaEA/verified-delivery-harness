@@ -274,3 +274,58 @@ async def test_an_unsafe_model_plan_is_rejected_and_nothing_is_released(tmp_path
     notes = [e.get("note") or "" for e in harness.ledger.entries() if e["stage"] == "planning" and e.get("step") == "mold"]
     assert any("money amount depends on untrusted event" in n for n in notes)
     assert await harness.forge.remote_head(repo_name(PRODUCT)) is None
+
+
+@pytest.mark.asyncio
+async def test_builder_never_sees_examiner_material_and_every_rule_is_covered(harness):
+    """Builder isolation: no model prompt and no published file contains the
+    examiner's private check ids, harness, injection text or folder. Every
+    rule and requirement is exercised by passing examiner checks."""
+    release = await harness.build()
+    private = harness.root / "examiner" / "fern-1"
+    assert oct(private.stat().st_mode & 0o777) == "0o700"
+    checks = json.loads(next(private.glob("ex1_0_0-checks.json")).read_text())
+    check_ids = {c["id"] for c in checks["checks"] if not c["id"].startswith(("static:", "coverage:"))}
+    assert check_ids
+    from verified_delivery_harness.generic import examiner as examiner_mod
+
+    secrets_of_examiner = check_ids | {examiner_mod.INJECTION, "ExaminerWorld", str(private)}
+    prompts = " ".join(harness.provider.prompts)
+    assert prompts and not [s for s in secrets_of_examiner if s in prompts]
+    published = await harness.pipeline.builder.export(
+        harness.pipeline.builder.path(PRODUCT), release["commit_sha"], harness.tmp / "published")
+    text = " ".join(p.read_text(errors="ignore") for p in published.rglob("*") if p.is_file())
+    assert not [s for s in secrets_of_examiner if s in text]
+    coverage = checks["coverage"]
+    mold = json.loads((published / "product" / "mold.json").read_text())
+    assert set(coverage) == {r["id"] for r in mold["rules"]}
+    assert all(c["examiner_checks_passed"] > 0 for c in coverage.values())
+    served = {req for c in coverage.values() for req in c["requirements"]}
+    assert {r["id"] for r in mold["requirements"]} <= served
+
+
+@pytest.mark.asyncio
+async def test_change_live_report_retries_a_temporary_outage_and_never_a_refusal(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HARNESS_ATTEMPT", "generic-test")
+    harness = Harness(tmp_path)
+    await harness.build()
+    harness.heartbeat()
+    harness.world.outage(["report_change_live"], 2)  # two 503 envelopes, then success
+    change = harness.change_order()
+    harness.db.create_order(change)
+    release = await harness.pipeline.process(change)
+    assert release["version"] == "1.1.0" and len(harness.world.change_reports) == 1
+    outcomes = [e["outcome"] for e in harness.ledger.entries() if e.get("step") == "report_change_live"]
+    assert outcomes == ["transient:503", "transient:503", "reported"]
+
+    harness2 = Harness(tmp_path / "b")
+    await harness2.build()
+    harness2.heartbeat()
+    harness2.world.outage(["report_change_live"], 1, code="invalid_arguments")  # a refusal
+    change = harness2.change_order()
+    harness2.db.create_order(change)
+    with pytest.raises(GateFailed, match="Change active but not reported live"):
+        await harness2.pipeline.process(change)
+    outcomes = [e["outcome"] for e in harness2.ledger.entries() if e.get("step") == "report_change_live"]
+    assert outcomes == ["refused"]

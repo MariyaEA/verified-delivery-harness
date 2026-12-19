@@ -197,30 +197,158 @@ def test_default_routes_from_environment(monkeypatch):
     assert routes["evaluation"] == "openrouter:other/examiner" and routes["implementation"] == "harness"
 
 
-@pytest.mark.asyncio
-async def test_runtime_interpreter_uses_openrouter_and_is_capped(openrouter_env, monkeypatch, tmp_path):
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    monkeypatch.setenv("OPENROUTER_RUNTIME_MODEL", "vendor/cheap")
+class Answers:
+    """A fake provider answering from a queue (str: JSON text; Exception: raised)."""
+
+    def __init__(self, name, *answers, usage=None, hold=None):
+        self.name = name
+        self.answers = list(answers)
+        self.calls = 0
+        self.usage = usage or {"input_tokens": 300, "output_tokens": 20}
+        self.hold = hold
+
+    def max_output(self, model):
+        return 1000
+
+    async def generate(self, model, system, data, schema):
+        self.calls += 1
+        if self.hold is not None:
+            await self.hold.wait()
+        answer = self.answers.pop(0) if self.answers else self.answers_default()
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer, dict(self.usage)
+
+    def answers_default(self):
+        return '{"damaged": false}'
+
+
+FIELDS_DAMAGED = {"fields": {"damaged": {"type": "bool", "values": []}}}
+
+
+def test_runtime_route_never_uses_the_builder_model(monkeypatch):
+    for name in ("HARNESS_RUNTIME_ROUTE", "GEMINI_RUNTIME_MODEL", "OPENROUTER_RUNTIME_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key-not-secret")
+    monkeypatch.setenv("GEMINI_MODEL", "g-main")
+    monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
     monkeypatch.setenv("OPENROUTER_MODEL", "vendor/expensive-builder")
-    monkeypatch.delenv("OPENROUTER_RUNTIME_MODEL")
-    assert RuntimeInterpreter.from_env() is None  # never the builder model by default
+    assert RuntimeInterpreter.from_env().chain == [("gemini", "g-main")]  # no OpenRouter fallback unless set
     monkeypatch.setenv("OPENROUTER_RUNTIME_MODEL", "vendor/cheap")
+    assert RuntimeInterpreter.from_env().chain == [("gemini", "g-main"), ("openrouter", "vendor/cheap")]
+    monkeypatch.setenv("HARNESS_RUNTIME_ROUTE", "openrouter:vendor/expensive-builder, openrouter:vendor/cheap")
+    assert RuntimeInterpreter.from_env().chain == [("openrouter", "vendor/cheap")]  # builder model dropped
+
+
+@pytest.mark.asyncio
+async def test_runtime_falls_back_when_gemini_fails_with_its_key_present(tmp_path):
     ledger = Ledger(tmp_path, harness="h")
-    interpreter = RuntimeInterpreter.from_env(ledger=ledger)
-    assert interpreter.model == "vendor/cheap"
-    mock = Mock((200, completion('{"damaged": true}')))
-    interpreter.provider = provider(mock)
+    gemini = Answers("gemini", ProviderError(503))
+    cheap = Answers("openrouter", '{"damaged": true}', usage={"input_tokens": 300, "output_tokens": 20,
+                                                             "cost_usd": 0.00004, "cost_source": "provider_reported"})
+    interpreter = RuntimeInterpreter([("gemini", "g-main"), ("openrouter", "vendor/cheap")],
+                                     providers={"gemini": gemini, "openrouter": cheap}, ledger=ledger, max_usd=1.0)
+    assert await interpreter(FIELDS_DAMAGED, "The drill came back broken") == {"damaged": True}
+    rows = ledger.entries()
+    assert [(e["provider"], e["outcome"]) for e in rows] == [("gemini", "provider_error:503"), ("openrouter", "ok")]
+    assert rows[1]["cost_usd"] == 0.00004 and rows[1]["budget_usd"] == 0.00004
+    assert rows[0]["budget_usd"] is None  # Gemini is not under the OpenRouter cap
     interpreter.max_calls = 1
-    fields = {"fields": {"damaged": {"type": "bool", "values": []}}}
-    assert await interpreter(fields, "The drill came back broken") == {"damaged": True}
-    assert await interpreter(fields, "again") == {}  # over the cap: unknown, no request
-    assert len(mock.requests) == 1
-    [row] = ledger.entries()
-    assert (row["stage"], row["provider"], row["model"], row["cost_source"]) == (
-        "runtime", "openrouter", "vendor/cheap", "provider_reported")
-    # The shared dollar cap also stops runtime extraction.
-    interpreter.max_calls, interpreter.max_usd = 10, 0.0001
-    assert await interpreter(fields, "third") == {} and len(mock.requests) == 1
+    assert await interpreter(FIELDS_DAMAGED, "again") == {} and cheap.calls == 1  # call cap: unknown, no request
+
+
+@pytest.mark.asyncio
+async def test_concurrent_calls_cannot_overshoot_the_dollar_cap(tmp_path, monkeypatch):
+    import asyncio
+
+    monkeypatch.setenv("HARNESS_MODEL_RESERVE_USD", "0.10")
+    ledger = Ledger(tmp_path, harness="h")
+    hold = asyncio.Event()
+    cheap = Answers("openrouter", hold=hold)  # no cost reported: the reservation is charged
+    interpreter = RuntimeInterpreter([("openrouter", "vendor/unpriced")], providers={"openrouter": cheap},
+                                     ledger=ledger, max_usd=0.25)
+    calls = [asyncio.create_task(interpreter(FIELDS_DAMAGED, f"note {i}")) for i in range(5)]
+    await asyncio.sleep(0.05)
+    assert cheap.calls == 2  # two reservations fit under $0.25 while in flight; three refused
+    hold.set()
+    results = await asyncio.gather(*calls)
+    assert sum(r == {"damaged": False} for r in results) == 2
+    rows = [e for e in ledger.entries() if e["outcome"] == "ok"]
+    assert all(e["cost_usd"] is None and e["cost_source"] == "unavailable" and e["budget_usd"] == 0.10 for e in rows)
+    assert interpreter.guard.spent() == pytest.approx(0.20)
+    assert sum(e["outcome"] == "budget_exceeded:usd" for e in ledger.entries()) == 3
+
+
+@pytest.mark.asyncio
+async def test_retries_reserve_each_time_and_restart_keeps_committed_spend(tmp_path, monkeypatch):
+    from verified_delivery_harness.generic.models import SpendGuard
+
+    monkeypatch.setenv("HARNESS_MODEL_RESERVE_USD", "0.10")
+    ledger_dir = tmp_path / "ledger"
+    timeout_then_ok = Answers("openrouter", TimeoutError(), '{"plan_json": "{}"}')
+    r = StageRouter(Ledger(ledger_dir, harness="h"), providers={"openrouter": timeout_then_ok},
+                    routes={"planning": "openrouter:vendor/unpriced"}, budget=Budget(min_interval=0, max_usd=0.15))
+    # The timeout is charged its reservation (it may be billed), so the next
+    # call no longer fits: the cap is never exceeded silently.
+    assert await r.call("planning", "plan", {}, PlanEnvelope, {}) is None
+    assert [e["outcome"] for e in r.ledger.entries()] == ["timeout"]
+    assert r.ledger.entries()[0]["budget_usd"] == 0.10
+    assert await r.call("planning", "plan", {}, PlanEnvelope, {}) is None
+    assert r.ledger.entries()[-1]["outcome"] == "budget_exceeded:usd" and timeout_then_ok.calls == 1
+    SpendGuard._registry.clear()  # a restarted process
+    again = StageRouter(Ledger(ledger_dir, harness="h"), providers={"openrouter": Answers("openrouter")},
+                        routes={"planning": "openrouter:vendor/unpriced"}, budget=Budget(min_interval=0, max_usd=0.15))
+    assert again.spent_usd() == pytest.approx(0.10)
+    assert await again.call("planning", "plan", {}, PlanEnvelope, {}) is None
+
+
+@pytest.mark.asyncio
+async def test_zero_cost_is_recorded_as_zero_not_unavailable(tmp_path):
+    free = Answers("openrouter", '{"plan_json": "{}"}', usage={"input_tokens": 10, "output_tokens": 5,
+                                                              "cost_usd": 0.0, "cost_source": "provider_reported"})
+    r = StageRouter(Ledger(tmp_path, harness="h"), providers={"openrouter": free},
+                    routes={"planning": "openrouter:vendor/free"}, budget=Budget(min_interval=0, max_usd=1.0))
+    assert await r.call("planning", "plan", {}, PlanEnvelope, {}) is not None
+    row = r.ledger.entries()[-1]
+    assert (row["cost_usd"], row["cost_source"], row["budget_usd"]) == (0.0, "provider_reported", 0.0)
+
+
+@pytest.mark.asyncio
+async def test_provider_switch_after_crash_cannot_change_a_pinned_decision(harness, monkeypatch):
+    """First process: Gemini fails, OpenRouter says 'not damaged', the refund
+    is pinned and sent, then the process dies before journaling. After the
+    restart a different provider says 'damaged' (which would hand off).
+    The pinned plan wins: one refund, the same key, no hand-off."""
+    import asyncio
+
+    await harness.build()
+    world = harness.world
+    world.loans["L1"]["condition_note"] = "Returned the drill, there is a small scratch."
+    product = harness.traffic.product("product-fern0001", "1.0.0")
+    original, crashed = product.engine.SqliteStore.result, []
+
+    def killed(self, key, value):
+        if not crashed:
+            crashed.append(key)
+            raise asyncio.CancelledError
+        return original(self, key, value)
+
+    monkeypatch.setattr(product.engine.SqliteStore, "result", killed)
+    harness.traffic.interpreter = RuntimeInterpreter(
+        [("gemini", "g"), ("openrouter", "vendor/cheap")],
+        providers={"gemini": Answers("gemini", ProviderError(503)), "openrouter": Answers("openrouter", '{"damaged": false}')})
+    task = harness.traffic.enqueue("product-fern0001", "k1", "loan.returned", "2026-03-13T10:00:00Z", {"loan_id": "L1"})
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    restarted = harness.make_traffic()
+    restarted.interpreter = RuntimeInterpreter(
+        [("openrouter", "vendor/other")], providers={"openrouter": Answers("openrouter", '{"damaged": true}')})
+    restarted.recover()
+    await harness.settle(restarted)
+    sends = [a for _, n, a in world.log if n == "deposits_return"]
+    assert crashed and len(world.effects("deposits_return")) == 1
+    assert len(sends) == 2 and sends[0]["idempotency_key"] == sends[1]["idempotency_key"]
+    assert world.effects("staff_post") == []
 
 
 # ---- independent cross-check through the real pipeline ------------------------

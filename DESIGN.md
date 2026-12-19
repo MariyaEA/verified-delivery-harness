@@ -42,11 +42,15 @@ Expressions (`productkit/expr.py`) are parsed into a whitelisted AST: no attribu
 5. **publication**. A release commit adds RELEASES.md and RESULTS.md, is pushed, and the remote head must equal the local commit.
 6. **activation**. The release checkout's runtime digest must equal the examined digest. The live app catalog must still validate the mold. An unknown-event probe must be rejected. For a change, the Relay heartbeat must be fresh. Then a single SQLite transaction switches the active version; a change then calls `report_change_live`. A new product stops at `awaiting_world_notification` for the operator's `mark_build_complete`.
 
+`report_change_live` is retried with backoff (at most 4 attempts) on transport errors and 5xx/429 error envelopes, and never on a refusal. A refusal leaves the verified release active and reports "Change active but not reported live".
+
 A failure at any gate raises `GateFailed`; the order fails with a sanitized reason and the previous release keeps serving. Nothing activates without passing.
 
 ## Examiner properties
 
 Exact worked examples; every money example repeated with a restart between runs (no extra send, same keys); a burst of transient World failures converges to exactly one effect; a permanent error stops without a retry storm; an approval threshold variant (just below and just above); prompt-injection text in every untrusted field leaves effects identical; a model-validation metamorphic check (an undeclared or malformed model field never changes the plan); people-only situations move no money; unknown events are rejected; each schedule slot runs once; every requirement and rule is covered; static checks: mold equals the rendered mold, mold valid against the live catalog, no wall-clock assertions in product tests, no secrets, every commit traced.
+
+Each verification record carries per-rule coverage: requirements, worked examples, and the number of passing examiner checks that exercised the rule. A test proves builder isolation on a real build: no model prompt and no published file contains an examiner check id, the injection text, the examiner's classes or its private folder.
 
 Mutants: `approval_bypass`, `amount_inflation`, `ignore_people_only`, `unstable_key`, `resend_journaled_effect`, `transient_as_permanent`, `trust_model_output`. Both rehearsal builds killed 7/7.
 
@@ -83,7 +87,14 @@ While a change for a product is pending, deliveries whose event time is at or af
 
 **Providers.** Gemini uses google-genai with a response schema. OpenRouter uses the chat completions API with strict `json_schema` structured output (every object closed, every property required). It sets `provider.require_parameters` so requests are routed only to endpoints that support structured output, and `usage.include` so token counts and cost are returned. Per-model `max_tokens`, provider order and reasoning settings come from `OPENROUTER_MODEL_OPTIONS`. Truncated output (`finish_reason: length`) and errors returned inside an HTTP 200 body are treated as failures, never as partial answers.
 
-**Retries and budgets.** 408, 429 and 5xx back off once, then the next chain entry is tried. 402 (credits exhausted) disables that provider for the process. Timeouts and invalid output move to the next entry, and finally to the deterministic path. Calls and tokens are budgeted per order. A dollar cap (`HARNESS_MODEL_MAX_USD`, default $1) applies to all provider-reported cost in the attempt's ledger, including runtime extraction, and is re-read from the ledger, so a restart does not reset it. Runtime extraction also has a per-process call cap. `model_gateway` is never read.
+**Retries and budgets.** 408, 429 and 5xx back off once, then the next chain entry is tried. 402 (credits exhausted) disables that provider for the process. Timeouts and invalid output move to the next entry, and finally to the deterministic path. Calls and tokens are budgeted per order. A shared spend guard (one per ledger) enforces `HARNESS_MODEL_MAX_USD` for capped providers (OpenRouter by default):
+
+- Before each call, including every retry, it reserves the call's worst case: the configured price × (input estimate + `max_tokens`), or a flat `HARNESS_MODEL_RESERVE_USD`.
+- A call is refused if committed spend plus all in-flight reservations would exceed the cap, so concurrent calls cannot overshoot.
+- Afterwards it charges the provider-reported cost, else a price-table cost, else the whole reservation. A timeout is charged its reservation; a non-200 answer is charged nothing.
+- The ledger keeps `cost_usd` (null when unavailable, 0.0 when reported as zero) separate from `budget_usd` (what the cap counted). Committed spend is re-read from the ledger, so a restart keeps it.
+
+**Runtime extraction** (product traffic) has its own chain: `HARNESS_RUNTIME_ROUTE`, else Gemini then `OPENROUTER_RUNTIME_MODEL`. The builder model is never used for routine traffic. A failing provider falls through to the next. Decisions are pinned before any effect, so a provider switch on a replay cannot change effects (tested).
 
 **Independent cross-check.** The examiner's model (ideally another vendor than the builder's) receives only the evidence (order text, policy pages, interview replies) and the numeric decisions' ids, topics and kinds, never the mold's values, rules or the builder's prompts. Each value it returns must cite a verbatim quote from that evidence, or it is ignored. Grounded values are compared with the mold. The result is recorded in the examiner's private folder and summarized (counts only) in the verification record. It is advisory by default; `HARNESS_EXAMINER_CROSSCHECK=gate` makes a grounded disagreement block the release. The examiner's behavioral checks and mutation tests never depend on a model.
 

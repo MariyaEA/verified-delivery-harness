@@ -22,6 +22,7 @@ Worker). Diagnostics are sanitized; the first failure is preserved.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
@@ -89,6 +90,32 @@ class GenericPipeline:
         if not active:
             return None
         return Mold.model_validate_json((self.molds(product_id) / f"{active['version']}.json").read_text())
+
+    report_attempts = 4
+
+    async def report_live(self, factory, args, ctx):
+        """report_change_live with bounded retries for transport failures
+        only. A refusal (ok false) is returned at once, never retried."""
+        for attempt in range(1, self.report_attempts + 1):
+            with self.ledger.stage("release", step="report_change_live", version=args["version"],
+                                   commit_sha=args["commit_sha"], **ctx) as entry:
+                try:
+                    result = await factory.call_tool("report_change_live", args)
+                except Exception as exc:  # noqa: BLE001 - transport failure: retry, bounded
+                    entry["outcome"] = f"transient:{type(exc).__name__}"
+                    if attempt == self.report_attempts:
+                        return None
+                    await asyncio.sleep(min(8.0, 0.5 * 2 ** (attempt - 1)))
+                    continue
+                error = result.get("error") if isinstance(result, dict) and result.get("ok") is False else None
+                code = str((error or {}).get("code", "")) if isinstance(error, dict) else ""
+                if code in ("408", "429", "500", "502", "503", "504", "unavailable") and attempt < self.report_attempts:
+                    entry["outcome"] = f"transient:{code}"
+                    await asyncio.sleep(min(8.0, 0.5 * 2 ** (attempt - 1)))
+                    continue
+                entry["outcome"] = "reported" if error is None and isinstance(result, dict) else "refused"
+                return result
+        return None
 
     async def process(self, order):
         oid, pid = order["order_id"], order["product_id"]
@@ -209,6 +236,7 @@ class GenericPipeline:
             "examiner": f"{sum(c['passed'] for c in report['checks'])}/{len(report['checks'])} checks passed",
             "independent_crosscheck": crosscheck.summary(independent),
             "money_repeat_checks": report["money_repeat_checks"],
+            "rule_coverage": report["coverage"],
             "mutations": f"{mutations['killed']}/{mutations['applicable']} killed",
             "mutation_results": mutations["results"],
             "product_tests": tests.record(),
@@ -260,11 +288,10 @@ class GenericPipeline:
             entry["outcome"] = "activated"
         if change:
             self.status(oid, "deploying", "report_change_live", release=release)
-            result = await factory.call_tool(
-                "report_change_live", {"order_id": oid, "version": version, "commit_sha": sha}
-            )
+            result = await self.report_live(factory, {"order_id": oid, "version": version, "commit_sha": sha}, ctx)
             if not isinstance(result, dict) or result.get("ok") is False:
-                raise GateFailed("Change notification failed")
+                # The verified release is already active; only the report failed.
+                raise GateFailed("Change active but not reported live")
             self.status(oid, "live", "serving", "Verified change live", release=release)
         else:
             self.status(oid, "deploying", "awaiting_world_notification", "Verified release published", release)

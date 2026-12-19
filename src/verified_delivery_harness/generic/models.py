@@ -36,12 +36,14 @@ import asyncio
 import contextlib
 import json
 import os
+import threading
 import time
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 from pydantic import BaseModel, ValidationError
 
-from .ledger import Ledger
+from .ledger import Ledger, prices
 
 STAGES = ("analysis", "planning", "implementation", "evaluation")
 SYSTEM = (
@@ -55,6 +57,142 @@ SYSTEM = (
 
 class BudgetExceeded(Exception):
     pass
+
+
+def capped_providers():
+    return {p.strip() for p in os.getenv("HARNESS_MODEL_CAPPED_PROVIDERS", "openrouter").split(",") if p.strip()}
+
+
+class SpendGuard:
+    """Dollar cap shared by every model caller that writes to one ledger.
+
+    Before a capped call, its worst-case cost is reserved; the call is
+    refused if committed spend plus all in-flight reservations plus this one
+    would exceed the cap, so concurrent calls and retries cannot overshoot.
+    After the call the reservation is released and the charge committed:
+    the provider-reported cost if there is one, else a cost from the
+    configured price table, else the whole reservation (cost_usd stays
+    null and "unavailable"; only budget_usd carries the charge). A
+    non-200 answer is charged nothing; a timeout is charged the reservation.
+    Committed spend is read back from the ledger (budget_usd), so a restart
+    keeps it. One guard per ledger path per process; the Relay holds an
+    exclusive lock, so one process serves an attempt.
+    """
+
+    _registry: ClassVar[dict[str, SpendGuard]] = {}
+    _registry_lock = threading.Lock()
+
+    def __init__(self, ledger: Ledger, max_usd):
+        self.ledger = ledger
+        self.max_usd = max_usd
+        self.lock = threading.Lock()
+        self.reserved = 0.0
+        self.committed = sum(self.charge_of(e) for e in ledger.entries())
+
+    @staticmethod
+    def charge_of(entry):
+        if entry.get("budget_usd") is not None:
+            return float(entry["budget_usd"])
+        if entry.get("cost_source") == "provider_reported":  # ledgers written before budget_usd
+            return float(entry.get("cost_usd") or 0)
+        return 0.0
+
+    @classmethod
+    def for_ledger(cls, ledger: Ledger, max_usd):
+        key = str(ledger.path.resolve())
+        with cls._registry_lock:
+            guard = cls._registry.get(key)
+            if guard is None:
+                guard = cls._registry[key] = cls(ledger, max_usd)
+            guard.max_usd = max_usd
+            return guard
+
+    def reserve(self, amount) -> bool:
+        with self.lock:
+            if self.max_usd is not None and self.committed + self.reserved + amount > self.max_usd + 1e-12:
+                return False
+            self.reserved += amount
+            return True
+
+    def settle(self, reserved, charged):
+        with self.lock:
+            self.reserved = max(0.0, self.reserved - reserved)
+            self.committed += charged
+
+    def spent(self):
+        with self.lock:
+            return round(self.committed, 6)
+
+
+def estimate_usd(model, data, max_output):
+    """Worst-case cost of one call: configured price, or a flat reserve."""
+    price = prices().get(model or "")
+    if isinstance(price, dict):
+        try:
+            tokens_in = len(json.dumps(data, ensure_ascii=False)) // 3 + 1000  # conservative
+            return (tokens_in * float(price["input_per_mtok"]) + max_output * float(price["output_per_mtok"])) / 1e6
+        except (KeyError, TypeError, ValueError):
+            pass
+    try:
+        return float(os.getenv("HARNESS_MODEL_RESERVE_USD", "0.10"))
+    except ValueError:
+        return 0.10
+
+
+def charge_for(model, usage, reserved):
+    """(cost_usd, cost_source, budget_usd) after a successful answer."""
+    if usage.get("cost_source") == "provider_reported" and usage.get("cost_usd") is not None:
+        return usage["cost_usd"], "provider_reported", float(usage["cost_usd"])
+    from .ledger import cost
+
+    value, source = cost(model, usage.get("input_tokens"), usage.get("output_tokens"))
+    if value is not None:
+        return value, source, value
+    return None, "unavailable", reserved
+
+
+async def attempt(provider_name, provider, model, data, schema, *, timeout, guard, entry):
+    """One provider call under the spend guard. Fills the ledger entry.
+    Returns the parsed schema instance, or raises ProviderError/TimeoutError,
+    or returns None for invalid output."""
+    reserved = 0.0
+    if provider_name in capped_providers():
+        reserved = estimate_usd(model, data, getattr(provider, "max_output", lambda m: 8000)(model))
+        if not guard.reserve(reserved):
+            entry["outcome"] = "budget_exceeded:usd"
+            raise BudgetExceeded("usd")
+    charged = 0.0
+    try:
+        text, usage = await asyncio.wait_for(provider.generate(model, SYSTEM, data, schema), timeout)
+        entry.update({k: v for k, v in usage.items() if k in ("input_tokens", "output_tokens")})
+        entry["cost_usd"], entry["cost_source"], charged = charge_for(model, usage, reserved)
+        if provider_name not in capped_providers():
+            charged = 0.0
+        entry["budget_usd"] = charged if provider_name in capped_providers() else None
+        try:
+            parsed = schema.model_validate_json(text)
+        except (ValidationError, ValueError):
+            entry["outcome"] = "invalid_output"
+            return None
+        entry["outcome"] = "ok"
+        return parsed
+    except TimeoutError:
+        charged = reserved  # the request may still be billed
+        entry.update(outcome="timeout", cost_usd=None, cost_source="unavailable",
+                     budget_usd=charged if reserved else None)
+        raise
+    except ProviderError as exc:
+        entry.update(outcome=f"provider_error:{exc.code}", cost_usd=None, cost_source="unavailable",
+                     budget_usd=0.0 if reserved else None)
+        raise
+    except Exception as exc:
+        charged = reserved
+        entry.update(outcome=f"provider_failure:{type(exc).__name__}", cost_usd=None,
+                     cost_source="unavailable", budget_usd=charged if reserved else None)
+        raise
+    finally:
+        if reserved:
+            guard.settle(reserved, charged)
 
 
 @dataclass
@@ -96,6 +234,9 @@ class GeminiProvider:
 
     name = "gemini"
 
+    def max_output(self, model):
+        return 8192
+
     def __init__(self):
         from google import genai
         from google.genai import types
@@ -120,6 +261,7 @@ class GeminiProvider:
                     "response_mime_type": "application/json",
                     "response_schema": schema,
                     "temperature": 0,
+                    "max_output_tokens": self.max_output(model),
                 },
             )
         except errors.APIError as exc:
@@ -187,6 +329,9 @@ class OpenRouterProvider:
             headers={"Authorization": f"Bearer {key}", "X-Title": "Verified Delivery Harness"},
         )
 
+    def max_output(self, model):
+        return int(self.max_tokens or model_options(model).get("max_tokens", 8000))
+
     def body(self, model, system, data, schema):
         options = model_options(model)
         body = {
@@ -200,7 +345,7 @@ class OpenRouterProvider:
                 "json_schema": {"name": schema.__name__, "strict": True, "schema": strict_schema(schema)},
             },
             "temperature": 0,
-            "max_tokens": int(self.max_tokens or options.get("max_tokens", 8000)),
+            "max_tokens": self.max_output(model),
             "provider": {"require_parameters": True},
             "usage": {"include": True},
         }
@@ -278,6 +423,27 @@ def default_routes():
 TRANSIENT_CODES = (408, 429, 500, 502, 503, 504)
 
 
+def make_provider(name):
+    factory = {"gemini": ("GEMINI_API_KEY", GeminiProvider),
+               "openrouter": ("OPENROUTER_API_KEY", OpenRouterProvider)}.get(name)
+    if factory and os.getenv(factory[0]):
+        try:
+            return factory[1]()
+        except Exception:  # noqa: BLE001 - unavailable provider means fallback
+            return None
+    return None
+
+
+def parse_chain(text):
+    entries = []
+    for part in (text or "").split(","):
+        part = part.strip()
+        if ":" in part:
+            provider, model = part.split(":", 1)
+            entries.append((provider.strip(), model.strip()))
+    return list(dict.fromkeys(entries))
+
+
 class StageRouter:
     def __init__(self, ledger: Ledger, providers=None, routes=None, budget=None, sleep=None):
         self.ledger = ledger
@@ -287,6 +453,7 @@ class StageRouter:
         self.sleep = sleep or asyncio.sleep
         self.fallback_model = os.getenv("GEMINI_FALLBACK_MODEL") or None
         self.exhausted: set[str] = set()
+        self.guard = SpendGuard.for_ledger(ledger, self.budget.max_usd)
 
     def start_order(self):
         """Calls and tokens are budgeted per order; the dollar cap is not."""
@@ -315,19 +482,12 @@ class StageRouter:
 
     def provider(self, name):
         if name not in self.providers:
-            factory = {"gemini": ("GEMINI_API_KEY", GeminiProvider),
-                       "openrouter": ("OPENROUTER_API_KEY", OpenRouterProvider)}.get(name)
-            if factory and os.getenv(factory[0]):
-                try:
-                    self.providers[name] = factory[1]()
-                except Exception:  # noqa: BLE001 - unavailable provider means fallback
-                    self.providers[name] = None
+            self.providers[name] = make_provider(name)
         return self.providers.get(name)
 
     def spent_usd(self):
-        """Provider-reported cost recorded in the ledger (durable)."""
-        return round(sum(e.get("cost_usd") or 0 for e in self.ledger.entries()
-                         if e.get("cost_source") == "provider_reported"), 6)
+        """Committed spend against the dollar cap (durable via the ledger)."""
+        return self.guard.spent()
 
     async def call(self, stage, step, data, schema: type[BaseModel], context):
         """Returns a validated schema instance, or None to use the
@@ -358,12 +518,11 @@ class StageRouter:
                     stage, step=step, provider=provider_name, model=current, **context
                 ) as entry:
                     try:
-                        text, usage = await asyncio.wait_for(
-                            provider.generate(current, SYSTEM, data, schema),
-                            self.budget.timeout,
-                        )
+                        parsed = await attempt(provider_name, provider, current, data, schema,
+                                               timeout=self.budget.timeout, guard=self.guard, entry=entry)
+                    except BudgetExceeded:
+                        break  # this provider is over the dollar cap: try the next entry
                     except ProviderError as exc:
-                        entry["outcome"] = f"provider_error:{exc.code}"
                         if exc.code == 402:
                             self.exhausted.add(provider_name)  # out of credits: stop using it
                             break
@@ -371,20 +530,12 @@ class StageRouter:
                             await self.sleep(2.0 if exc.code == 429 else 1.0)
                             continue
                         break
-                    except TimeoutError:
-                        entry["outcome"] = "timeout"
+                    except Exception:  # noqa: BLE001 - timeouts and provider failures fall back
                         break
-                    except Exception as exc:  # noqa: BLE001 - provider failure is a fallback
-                        entry["outcome"] = f"provider_failure:{type(exc).__name__}"
+                    finally:
+                        self.budget.tokens += (entry.get("input_tokens") or 0) + (entry.get("output_tokens") or 0)
+                    if parsed is None:
                         break
-                    entry.update(usage)
-                    self.budget.tokens += (usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0)
-                    try:
-                        parsed = schema.model_validate_json(text)
-                    except (ValidationError, ValueError):
-                        entry["outcome"] = "invalid_output"
-                        break
-                    entry["outcome"] = "ok"
                     return parsed
         return None
 
@@ -393,41 +544,60 @@ class StageRouter:
             raise BudgetExceeded("calls")
         if self.budget.tokens >= self.budget.max_tokens:
             raise BudgetExceeded("tokens")
-        if self.budget.max_usd is not None and self.spent_usd() >= self.budget.max_usd:
-            raise BudgetExceeded("usd")
+
+
+def runtime_route():
+    """Runtime extraction chain. HARNESS_RUNTIME_ROUTE overrides. Default:
+    Gemini (GEMINI_RUNTIME_MODEL or GEMINI_MODEL) when its key is set, then
+    OPENROUTER_RUNTIME_MODEL when set. The builder model (OPENROUTER_MODEL)
+    is never used for routine traffic: entries naming it are dropped."""
+    if os.getenv("HARNESS_RUNTIME_ROUTE"):
+        chain = parse_chain(os.environ["HARNESS_RUNTIME_ROUTE"])
+    else:
+        chain = []
+        if os.getenv("GEMINI_API_KEY"):
+            chain.append(("gemini", os.getenv("GEMINI_RUNTIME_MODEL") or os.getenv("GEMINI_MODEL", "gemini-3.5-flash")))
+        if os.getenv("OPENROUTER_API_KEY") and os.getenv("OPENROUTER_RUNTIME_MODEL"):
+            chain.append(("openrouter", os.environ["OPENROUTER_RUNTIME_MODEL"]))
+    builder = os.getenv("OPENROUTER_MODEL")
+    return [(p, m) for p, m in chain if not (p == "openrouter" and builder and m == builder)]
 
 
 class RuntimeInterpreter:
-    """Product-time extraction of declared fields through the configured
-    provider. Output is advisory: the product engine keeps only declared
-    booleans and enum values. Failures return {} (all unknown).
+    """Product-time extraction of declared fields through a provider chain.
 
-    Every call is recorded in the ledger (stage "runtime") with its usage
-    and provider-reported cost, and counts toward the same dollar cap as
-    the build stages. A per-process call cap bounds delivery-driven spend.
+    Output is advisory: the product engine keeps only declared booleans and
+    enum values, and unknown never authorizes money. A failing provider
+    (error, timeout, invalid output) falls through to the next one; when all
+    fail the fields are unknown. Decisions are pinned before any effect, so
+    a provider switch on a replay cannot change effects. Every call is
+    ledgered (stage "runtime") and capped by calls and by the shared dollar
+    guard.
     """
 
-    def __init__(self, provider=None, model=None, timeout=15.0, max_calls=None, ledger=None, max_usd=None):
-        self.provider = provider or GeminiProvider()
-        self.model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+    def __init__(self, chain, providers=None, timeout=15.0, max_calls=None, ledger=None, max_usd=None):
+        self.chain = list(chain)
+        self.providers = dict(providers or {})
         self.timeout = timeout
         self.max_calls = max_calls if max_calls is not None else int(os.getenv("HARNESS_RUNTIME_MAX_CALLS", "300"))
         self.calls = 0
         self.ledger = ledger
-        self.max_usd = max_usd if max_usd is not None else Budget.from_env().max_usd
+        self.guard = SpendGuard.for_ledger(ledger, max_usd if max_usd is not None else Budget.from_env().max_usd) \
+            if ledger is not None else SpendGuard(_NullLedger(), max_usd)
+
+    @property
+    def model(self):
+        return self.chain[0][1] if self.chain else None
 
     @classmethod
     def from_env(cls, ledger=None):
-        """Gemini if configured; else OpenRouter only when
-        OPENROUTER_RUNTIME_MODEL is set explicitly (deliveries can be
-        numerous, so the builder's model is never used by default);
-        else None (extraction stays unknown)."""
-        if os.getenv("GEMINI_API_KEY"):
-            return cls(ledger=ledger)
-        model = os.getenv("OPENROUTER_RUNTIME_MODEL")
-        if os.getenv("OPENROUTER_API_KEY") and model:
-            return cls(provider=OpenRouterProvider(), model=model, ledger=ledger)
-        return None
+        chain = runtime_route()
+        return cls(chain, ledger=ledger) if chain else None
+
+    def provider(self, name):
+        if name not in self.providers:
+            self.providers[name] = make_provider(name)
+        return self.providers[name]
 
     def schema(self, fields):
         from typing import Literal
@@ -442,38 +612,36 @@ class RuntimeInterpreter:
                 spec[name] = (Literal[tuple(item["values"])] | None, None)
         return create_model("Extracted", **spec)
 
-    def over_budget(self):
-        if self.calls >= self.max_calls:
-            return True
-        if self.ledger is None or self.max_usd is None:
-            return False
-        spent = sum(e.get("cost_usd") or 0 for e in self.ledger.entries()
-                    if e.get("cost_source") == "provider_reported")
-        return spent >= self.max_usd
-
     async def __call__(self, fields, text):
-        if self.over_budget():
-            return {}  # over a cap: unknown, never a decision
+        if self.calls >= self.max_calls:
+            return {}  # over the runtime call cap: unknown, never a decision
         self.calls += 1
         schema = self.schema(fields)
-        entry = {"outcome": "ok"}
-        started = time.perf_counter()
-        try:
-            raw, usage = await asyncio.wait_for(
-                self.provider.generate(self.model, SYSTEM, {"untrusted_text": text, "fields": fields}, schema),
-                self.timeout,
-            )
-            entry.update(usage)
-            return schema.model_validate_json(raw).model_dump()
-        except ProviderError as exc:
-            entry["outcome"] = f"provider_error:{exc.code}"
-            return {}
-        except Exception as exc:  # noqa: BLE001 - unknown, never a decision
-            entry["outcome"] = f"failed:{type(exc).__name__}"
-            return {}
-        finally:
-            if self.ledger is not None:
-                with contextlib.suppress(Exception):  # evidence never blocks a delivery
-                    self.ledger.record(stage="runtime", step="extraction",
-                                       provider=getattr(self.provider, "name", None), model=self.model,
-                                       duration_ms=round((time.perf_counter() - started) * 1000, 2), **entry)
+        data = {"untrusted_text": text, "fields": fields}
+        for provider_name, model in self.chain:
+            provider = self.provider(provider_name)
+            entry = {"stage": "runtime", "step": "extraction", "provider": provider_name, "model": model}
+            started = time.perf_counter()
+            try:
+                if provider is None:
+                    entry["outcome"] = "provider_unavailable"
+                    continue
+                parsed = await attempt(provider_name, provider, model, data, schema,
+                                       timeout=self.timeout, guard=self.guard, entry=entry)
+                if parsed is not None:
+                    return parsed.model_dump()
+            except Exception:  # noqa: BLE001,S112 - next provider; unknown if none answers
+                continue
+            finally:
+                entry["duration_ms"] = round((time.perf_counter() - started) * 1000, 2)
+                if self.ledger is not None:
+                    with contextlib.suppress(Exception):  # evidence never blocks a delivery
+                        self.ledger.record(**entry)
+        return {}
+
+
+class _NullLedger:
+    path = None
+
+    def entries(self):
+        return []

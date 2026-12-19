@@ -218,8 +218,20 @@ class Examiner:
         served = {i for r in mold.rules if r.id in fired for i in r.requirement_ids}
         reqs = {r.id for r in mold.requirements}
         add("coverage:requirements", "coverage", reqs <= served, f"not served: {sorted(reqs - served)}")
+        examples_by_event = {}
+        for example in data.get("examples", []):
+            examples_by_event.setdefault(example["event"], []).append(example["id"])
+        coverage = {
+            r.id: {
+                "requirements": list(r.requirement_ids),
+                "worked_examples": examples_by_event.get(r.trigger.event or f"schedule:{r.id}", []),
+                "examiner_checks_passed": sum(1 for c in checks if c.passed and r.id in c.rules),
+            }
+            for r in mold.rules
+        }
         report = {
             "digest": product.digest,
+            "coverage": coverage,
             "checks": [asdict(c) for c in checks],
             "passed": all(c.passed for c in checks if c.applicable),
             "money_repeat_checks": sum(1 for c in checks if c.family == "money_repeat"),

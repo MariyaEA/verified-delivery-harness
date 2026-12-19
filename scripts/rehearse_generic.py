@@ -124,7 +124,11 @@ BUILDER_MODEL, EXAMINER_MODEL = "vendor-a/builder-model", "vendor-b/examiner-mod
 RUNTIME_MODEL = "vendor-c/runtime-model"
 
 
-async def main(out: Path, model_provider="gemini"):
+LIVE_KEYS = ("OPENROUTER_API_KEY", "OPENROUTER_BASE_URL", "OPENROUTER_MODEL", "OPENROUTER_EXAMINER_MODEL",
+             "OPENROUTER_RUNTIME_MODEL", "OPENROUTER_MODEL_OPTIONS")
+
+
+async def main(out: Path, model_provider="gemini", max_usd=0.5):
     work = Path(tempfile.mkdtemp(prefix="vdh-rehearsal-"))
     (work / "data").mkdir()
     world, provider = FernhollowWorld(), RecordedProvider()
@@ -143,6 +147,17 @@ async def main(out: Path, model_provider="gemini"):
         HARNESS_ALLOW_LOOPBACK_WORLD="1", ENABLE_ORDER_PROCESSING="true", HARNESS_MODEL_MIN_INTERVAL="0.2",
         PYTHONPATH=str(ROOT / "src"),
     )
+    if model_provider == "openrouter-live":
+        # Real OpenRouter models (billable, capped); World, Relay and personas stay mocked.
+        from dotenv import load_dotenv
+
+        load_dotenv(ROOT / ".env")
+        missing = [k for k in ("OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENROUTER_EXAMINER_MODEL") if not os.getenv(k)]
+        if missing:
+            raise SystemExit("Set in the private .env: " + ", ".join(missing))
+        del env["GEMINI_API_KEY"], env["GEMINI_BASE_URL"], env["GEMINI_MODEL"]
+        env.update({k: os.environ[k] for k in LIVE_KEYS if os.getenv(k)})
+        env.update(HARNESS_EXAMINER_CROSSCHECK="advisory", HARNESS_MODEL_MAX_USD=str(max_usd))
     if model_provider == "openrouter":
         # OpenRouter only: builder and examiner on different models.
         del env["GEMINI_API_KEY"], env["GEMINI_BASE_URL"], env["GEMINI_MODEL"]
@@ -192,6 +207,13 @@ async def main(out: Path, model_provider="gemini"):
             return process.returncode, out.decode()
 
         await asyncio.sleep(1)  # one Relay poll, so the heartbeat names the release
+        record = work / "data" / "attempts" / "rehearsal" / "orders" / "fern-order-1" / "verification-1.0.0.json"
+        hidden = record.with_suffix(".hidden")
+        record.rename(hidden)
+        code, text = await operator()
+        record.parent.joinpath(hidden.name).rename(record)
+        check("acceptance preflight refuses clearly when verification evidence is missing",
+              code != 0 and "Verification record missing" in text and not world.build_complete, text[-200:])
         code, text = await operator()
         check("acceptance preflight passes as a dry run and sends nothing",
               code == 0 and "Dry run" in text and not world.build_complete, text[-300:])
@@ -359,7 +381,19 @@ async def main(out: Path, model_provider="gemini"):
         ledger = [json.loads(x) for x in (harness / "ledger" / "stages.jsonl").read_text().splitlines()]
         recovered = [e for e in ledger if e.get("step") == "product_tests" and e["outcome"] == "recovered"]
         check("ledger shows the recovered product-test stage", bool(recovered), [e["outcome"] for e in ledger if e.get("step") == "product_tests"])
-        if model_provider == "openrouter":
+        if model_provider == "openrouter-live":
+            calls = [e for e in ledger if e["provider"] == "openrouter"]
+            spent = sum(e.get("budget_usd") or 0 for e in calls)
+            planned = [e for e in ledger if e["stage"] == "planning" and e.get("step") == "plan"]
+            check("real builder model produced a plan that passed mold validation (no deterministic fallback)",
+                  any(e["outcome"] == "ok" for e in planned if e["order_id"] == "fern-order-1"),
+                  [(e["model"], e["outcome"]) for e in planned])
+            check(f"real-model spend within ${max_usd:.2f}, every call ledgered with its cost status",
+                  calls and spent <= max_usd and all(e["cost_source"] in ("provider_reported", "unavailable") for e in calls),
+                  f"{len(calls)} calls, ${spent:.4f}")
+            verifications = [json.loads(p.read_text()) for p in (harness / "orders").glob("*/verification-*.json")]
+            print("independent cross-check:", [v.get("independent_crosscheck") for v in verifications])
+        elif model_provider == "openrouter":
             used = {(e["stage"], e["model"]) for e in ledger if e["provider"] == "openrouter" and e["outcome"] == "ok"}
             check("builder stages used the builder model and the examiner cross-check used a different model",
                   {("analysis", BUILDER_MODEL), ("planning", BUILDER_MODEL), ("evaluation", EXAMINER_MODEL)} <= used
@@ -382,9 +416,10 @@ async def main(out: Path, model_provider="gemini"):
                   all(e["input_tokens"] is None for e in ledger if e["provider"] == "gemini")
                   and {"analysis", "planning"} <= set(gemini.requests), gemini.requests)
             prompts = " ".join(gemini.bodies)
-        check("no credential reached the model requests",
-              prompts and FACTORY_TOKEN not in prompts and APP_TOKEN not in prompts
-              and OPENROUTER_KEY not in prompts, len(prompts))
+        if model_provider != "openrouter-live":  # real requests are not intercepted
+            check("no credential reached the model requests",
+                  prompts and FACTORY_TOKEN not in prompts and APP_TOKEN not in prompts
+                  and OPENROUTER_KEY not in prompts, len(prompts))
     finally:
         relay.stop()
         for server, task in servers:
@@ -402,7 +437,8 @@ async def main(out: Path, model_provider="gemini"):
         "world_effects": [[t, b] for t, b in world.effects()],
         "model_provider": model_provider,
         "mocked": ["World and personas", "Relay",
-                   "OpenRouter endpoint" if model_provider == "openrouter" else "Gemini REST endpoint"],
+                   {"openrouter": "OpenRouter endpoint", "openrouter-live": "nothing model-side (real OpenRouter)"}
+                   .get(model_provider, "Gemini REST endpoint")],
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     for name in ("ledger/stages.jsonl", "deliveries/events.jsonl"):
@@ -430,6 +466,10 @@ async def main(out: Path, model_provider="gemini"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=ROOT / "rehearsal")
-    parser.add_argument("--model-provider", choices=("gemini", "openrouter"), default="gemini")
+    parser.add_argument("--model-provider", choices=("gemini", "openrouter", "openrouter-live"), default="gemini")
+    parser.add_argument("--max-usd", type=float, default=0.5, help="cap for openrouter-live")
+    parser.add_argument("--i-authorize-spend", action="store_true", help="required for openrouter-live")
     options = parser.parse_args()
-    sys.exit(asyncio.run(main(options.out.resolve(), options.model_provider)))
+    if options.model_provider == "openrouter-live" and not options.i_authorize_spend:
+        sys.exit("openrouter-live calls real, billable models: add --i-authorize-spend (cap --max-usd).")
+    sys.exit(asyncio.run(main(options.out.resolve(), options.model_provider, options.max_usd)))

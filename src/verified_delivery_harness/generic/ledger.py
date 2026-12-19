@@ -35,6 +35,7 @@ FIELDS = (
     "output_tokens",
     "cost_usd",
     "cost_source",
+    "budget_usd",
     "outcome",
     "commit_sha",
     "version",

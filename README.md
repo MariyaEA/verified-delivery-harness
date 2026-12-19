@@ -20,7 +20,7 @@ uv run python scripts/rehearse_generic.py --model-provider openrouter --out /tmp
 
 ## Configuration
 
-Copy `.env.example` to an ignored `.env`. Keys:
+Copy `.env.example` to an ignored `.env` and follow [docs/PRIVATE_CONFIG.md](docs/PRIVATE_CONFIG.md). Keys:
 
 - Relay: `SIMHOURS_REGISTRATION_SECRET`, `SIMHOURS_RELAY_URL`, `SIMHOURS_RELAY_KEY`.
 - Models (`order.model_gateway` is never read; without any key every stage uses its deterministic path):
