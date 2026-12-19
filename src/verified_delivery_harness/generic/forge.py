@@ -2,8 +2,11 @@
 
 LocalForge: a bare Git repository per product plus an issue list, for
 rehearsals and tests (the "local test remote").
-GitHubForge: ``gh`` and ``git`` with HARNESS_GH_TOKEN passed as GH_TOKEN to
-those subprocesses only. World and Relay tokens are never given to Git.
+GitHubForge: ``gh api`` (REST) and ``git``, authenticated either by a GitHub
+App installation token (minted and renewed by ``github_app.AppTokens``;
+commits must carry the App's bot identity, which is verified) or by a
+personal access token in HARNESS_GH_TOKEN. The token is passed to those
+subprocesses only. World and Relay tokens are never given to Git.
 
 Every commit carries trailers that tie it to its issues and run:
 ``Refs``, ``Order``, ``Run``, ``Mold-Version`` and ``Harness``.
@@ -48,7 +51,7 @@ async def run(*args, cwd=None, env=None, check=True):
     return out.decode().strip()
 
 
-def token_git_env(token_var="HARNESS_GH_TOKEN"):
+def token_git_env(token_var="HARNESS_GH_TOKEN", token=None):
     """Git environment that authenticates with the harness token only.
 
     The user's global and system git configuration (and so any credential
@@ -63,7 +66,7 @@ def token_git_env(token_var="HARNESS_GH_TOKEN"):
         "GIT_CONFIG_VALUE_0": "",  # reset any inherited helper
         "GIT_CONFIG_KEY_1": "credential.helper",
         "GIT_CONFIG_VALUE_1": f'!f() {{ echo username=x-access-token; echo "password=${token_var}"; }}; f',
-        token_var: os.environ.get(token_var, ""),
+        token_var: token if token is not None else os.environ.get(token_var, ""),
     }
     return env
 
@@ -115,51 +118,114 @@ class LocalForge:
 class GitHubForge:
     kind = "github"
 
-    def __init__(self, owner, visibility="public"):
+    def __init__(self, owner, visibility="public", tokens=None):
         self.owner = owner
         self.visibility = visibility
-        token = os.getenv("HARNESS_GH_TOKEN")
-        if not token:
-            raise ForgeError("HARNESS_GH_TOKEN is required for the GitHub forge")
-        self.env = token_git_env() | {"GH_TOKEN": token}
+        self.app = tokens  # github_app.AppTokens, or None for a personal access token
+        self._static = None
+        self._verified = False
+        self._org = None
+        if tokens is None:
+            self._static = os.getenv("HARNESS_GH_TOKEN")
+            if not self._static:
+                raise ForgeError("HARNESS_GH_TOKEN (or a GitHub App configuration) is required for the GitHub forge")
+            self._verified = True
+
+    def _env_for(self, token):
+        return token_git_env(token=token) | {"GH_TOKEN": token}
 
     def git_env(self):
-        return self.env
+        return self._env_for(self.app.token() if self.app else self._static)
+
+    async def env(self):
+        """Like git_env, but mints or renews an App token off the event loop."""
+        if self.app is None:
+            return self._env_for(self._static)
+        from .github_app import AppAuthError
+        try:
+            return self._env_for(await asyncio.to_thread(self.app.token))
+        except AppAuthError as exc:
+            raise ForgeError(str(exc)) from exc
 
     def url(self, name):
         return f"https://github.com/{self.owner}/{name}"
 
+    async def verify(self):
+        """App mode: the installation belongs to the owner organization, covers
+        repositories created later, and commits carry the App's bot identity."""
+        if self._verified:
+            return
+        from .github_app import AppAuthError
+        try:
+            installation = await asyncio.to_thread(self.app.installation)
+            name, email, _app = await asyncio.to_thread(self.app.bot_identity)
+        except AppAuthError as exc:
+            raise ForgeError(str(exc)) from exc
+        account = installation.get("account") or {}
+        if str(account.get("login", "")).casefold() != self.owner.casefold():
+            raise ForgeError("GitHub App installation does not belong to HARNESS_GH_OWNER")
+        if account.get("type") != "Organization":
+            raise ForgeError("GitHub App publishing requires HARNESS_GH_OWNER to be an organization")
+        if installation.get("repository_selection") != "all":
+            raise ForgeError("GitHub App installation must cover all repositories (new products are created)")
+        ident = identity_env()
+        if (ident["GIT_AUTHOR_NAME"], ident["GIT_AUTHOR_EMAIL"]) != (name, email):
+            raise ForgeError(f"Commit identity must be the App's bot: HARNESS_GIT_NAME={name} HARNESS_GIT_EMAIL={email}")
+        self._org = True
+        self._verified = True
+
+    async def _is_org(self, env):
+        if self._org is None:
+            kind = await run("gh", "api", f"users/{self.owner}", "--jq", ".type", env=env)
+            self._org = kind == "Organization"
+        return self._org
+
     async def ensure_repo(self, name):
         if not NAME.match(name):
             raise ForgeError("invalid repository name")
+        await self.verify()
+        env = await self.env()
         repo = f"{self.owner}/{name}"
-        if await run("gh", "repo", "view", repo, "--json", "name", env=self.env, check=False) == "":
-            await run("gh", "repo", "create", repo, f"--{self.visibility}", env=self.env)
+        if await run("gh", "api", f"repos/{repo}", "--jq", ".full_name", env=env, check=False) == "":
+            path = f"orgs/{self.owner}/repos" if await self._is_org(env) else "user/repos"
+            await run("gh", "api", "-X", "POST", path, "-f", f"name={name}",
+                      "-F", f"private={'true' if self.visibility == 'private' else 'false'}",
+                      "--jq", ".full_name", env=env)
+            if self.app is not None:
+                self.app.invalidate()  # the next token certainly covers the new repository
         return self.url(name) + ".git"
 
     async def ensure_issue(self, name, title, body):
         repo = f"{self.owner}/{name}"
-        listed = json.loads(
-            await run("gh", "issue", "list", "-R", repo, "--state", "all", "--json", "number,title",
-                      "--limit", "200", env=self.env) or "[]"
-        )
-        for issue in listed:
+        env = await self.env()
+        listed = await run("gh", "api", "--paginate", f"repos/{repo}/issues?state=all&per_page=100",
+                           "--jq", ".[] | select(.pull_request | not) | {number, title}", env=env)
+        for line in listed.splitlines():
+            issue = json.loads(line)
             if issue["title"] == title:
                 return issue["number"]
-        out = await run("gh", "issue", "create", "-R", repo, "--title", title, "--body", body, env=self.env)
-        return int(out.rstrip("/").rsplit("/", 1)[-1])
+        out = await run("gh", "api", "-X", "POST", f"repos/{repo}/issues", "-f", f"title={title}",
+                        "-f", f"body={body}", "--jq", ".number", env=env)
+        return int(out)
 
     def issues(self, name):
         return []
 
     async def remote_head(self, name):
-        out = await run("git", "ls-remote", self.url(name), "refs/heads/main", env=self.env)
+        out = await run("git", "ls-remote", self.url(name), "refs/heads/main", env=await self.env())
         return out.split()[0] if out else None
 
 
 def forge_from_env(root: Path):
     if os.getenv("HARNESS_FORGE", "local") == "github":
-        return GitHubForge(os.environ["HARNESS_GH_OWNER"], os.getenv("HARNESS_REPO_VISIBILITY", "public"))
+        tokens = None
+        if os.getenv("HARNESS_GH_APP_ID"):
+            from .github_app import AppAuthError, AppTokens
+            try:
+                tokens = AppTokens.from_env()
+            except AppAuthError as exc:
+                raise ForgeError(str(exc)) from exc
+        return GitHubForge(os.environ["HARNESS_GH_OWNER"], os.getenv("HARNESS_REPO_VISIBILITY", "public"), tokens)
     return LocalForge(Path(os.getenv("HARNESS_LOCAL_FORGE", root)))
 
 

@@ -14,9 +14,13 @@ commit, and never prints a credential (only whether it is set).
              nothing). With --spend, also one tiny strict-JSON request per
              model (plus a nested schema for the examiner), refused if the
              worst-case estimate exceeds HARNESS_SMOKE_MAX_USD (default 0.02).
-  --github   with HARNESS_GH_TOKEN only: the login the token belongs to,
-             whether HARNESS_GH_OWNER is that login or an org it can see,
-             and the commit identity the harness will use.
+  --github   GitHub App mode (HARNESS_GH_APP_ID set): mints one installation
+             token (read-only use), checks the installation belongs to the
+             HARNESS_GH_OWNER organization, covers all repositories and grants
+             the four publishing permissions, and that HARNESS_GIT_NAME and
+             HARNESS_GIT_EMAIL are the App's bot identity. PAT mode: the login
+             HARNESS_GH_TOKEN belongs to and whether the owner is that login
+             or an org it can see. Never creates anything.
 
 Usage: uv run python scripts/smoke_providers.py [--gemini [--fallback]] [--openrouter [--spend]] [--github]
 Exit code 0 only if every selected check passed.
@@ -208,7 +212,37 @@ def gh(*args):
     return out.returncode, out.stdout.strip()
 
 
+def github_app_check():
+    from verified_delivery_harness.generic import github_app
+
+    owner = os.getenv("HARNESS_GH_OWNER", "")
+    report("HARNESS_GH_OWNER set", bool(owner), owner or "not set")
+    try:
+        tokens = github_app.AppTokens.from_env()
+        app = tokens.app()
+        report("App JWT accepted", True, f"app {app['slug']}")
+        inst = tokens.installation()
+        account = inst.get("account") or {}
+        report("installation owner is HARNESS_GH_OWNER", str(account.get("login", "")).casefold() == owner.casefold(),
+               str(account.get("login")))
+        report("installation owner is an organization", account.get("type") == "Organization", str(account.get("type")))
+        report("installation covers all repositories", inst.get("repository_selection") == "all",
+               str(inst.get("repository_selection")))
+        tokens.token()  # refuses unless the four publishing permissions are granted
+        report("installation token minted with publishing permissions", True, ", ".join(
+            f"{k}:{v}" for k, v in github_app.PERMISSIONS.items()))
+        name, email, _ = tokens.bot_identity()
+        ident = identity_env()
+        report("commit identity is the App's bot", (ident["GIT_AUTHOR_NAME"], ident["GIT_AUTHOR_EMAIL"]) == (name, email),
+               f"expected HARNESS_GIT_NAME={name} HARNESS_GIT_EMAIL={email}")
+    except github_app.AppAuthError as exc:
+        report("GitHub App check", False, str(exc))
+    print(f"repository visibility: {os.getenv('HARNESS_REPO_VISIBILITY', 'public')}")
+
+
 def github():
+    if os.getenv("HARNESS_GH_APP_ID"):
+        return github_app_check()
     if not os.getenv("HARNESS_GH_TOKEN"):
         return report("HARNESS_GH_TOKEN set", False, "not set")
     report("HARNESS_GH_TOKEN set", True)

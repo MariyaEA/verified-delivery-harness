@@ -55,6 +55,32 @@ HARNESS_EXAMINER_CROSSCHECK=advisory
 
 ## 4. Harness-owned GitHub publishing
 
+### Preferred: a GitHub App on a dedicated organization
+
+One-time setup, with your existing account and no second user:
+1. Create a free organization (Your organizations → New organization), for example `mariyaea-factory`.
+2. Settings → Developer settings → GitHub Apps → New GitHub App. Name it (the slug becomes the bot `<slug>[bot]`). Uncheck Webhook → Active. Repository permissions: Administration read/write, Contents read/write, Issues read/write, Metadata read-only; nothing else. Installable: only on this account.
+3. Note the App ID. Generate a private key; move the `.pem` outside every repository (for example `~/.config/vdh/harness-app.pem`) and `chmod 600` it.
+4. Install App → the organization → **All repositories** (the harness creates new ones). The installation ID is the number at the end of the installation's settings URL.
+
+```
+HARNESS_FORGE=github
+HARNESS_GH_OWNER=mariyaea-factory
+HARNESS_GH_APP_ID=
+HARNESS_GH_APP_INSTALLATION_ID=
+HARNESS_GH_APP_PRIVATE_KEY_PATH=/Users/<you>/.config/vdh/harness-app.pem
+HARNESS_REPO_VISIBILITY=public
+HARNESS_GIT_NAME=<slug>[bot]
+HARNESS_GIT_EMAIL=<bot id>+<slug>[bot]@users.noreply.github.com
+```
+
+- The harness mints installation tokens limited to those four permissions and renews them 10 minutes before their one-hour expiry; tokens live in memory only and are added to the pre-commit secret scan.
+- Before creating anything it verifies that the installation belongs to the owner organization and covers all repositories, and that `HARNESS_GIT_NAME`/`HARNESS_GIT_EMAIL` are the App's bot identity (it refuses otherwise and prints the expected values). `smoke_providers.py --github` prints them too.
+- Repositories are created in the organization (`POST /orgs/{org}/repos`); a personal account is refused in App mode.
+- Live check (creates one private `vdh-publish-check-*` repository, an issue and a commit, and confirms all three are attributed to the bot): `uv run python scripts/github_live_check.py --i-authorize-github-writes [--delete]`.
+
+### Alternative: a personal access token
+
 ```
 HARNESS_FORGE=github
 HARNESS_GH_OWNER=<the harness account or an org it can create repositories in>
@@ -64,7 +90,7 @@ HARNESS_GIT_NAME=Verified Delivery Harness
 HARNESS_GIT_EMAIL=<an address for that account, or harness@verified-delivery.invalid>
 ```
 
-- Use a token for a dedicated harness account (or bot), not your personal login. Fine-grained permissions on the owner: Administration read/write (create repositories), Contents read/write, Issues read/write, Metadata read. Classic: `public_repo` (or `repo` for private repositories).
+- Leave `HARNESS_GH_APP_ID` empty. Use a token for a dedicated harness account (or bot), not your personal login. Fine-grained permissions on the owner: Administration read/write (create repositories), Contents read/write, Issues read/write, Metadata read. Classic: `public_repo` (or `repo` for private repositories).
 - `git clone` and `git push` use only `HARNESS_GH_TOKEN`. Your personal git configuration and credential helpers are ignored (tested). `gh` receives it as `GH_TOKEN`.
 - `HARNESS_REQUIRE_HEARTBEAT=1` (the default) must stay on.
 

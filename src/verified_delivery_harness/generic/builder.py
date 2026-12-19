@@ -20,12 +20,14 @@ from pathlib import Path
 from ..productkit.spec import Mold
 from .catalog import app_catalog
 from .forge import parse_trailers, run, trailers
+from .github_app import issued_tokens
 
 KIT = Path(__file__).resolve().parents[1] / "productkit"
 RUNTIME_FILES = ("__init__.py", "expr.py", "spec.py", "engine.py", "fakeworld.py")
 SECRET_PATTERNS = [
     re.compile(r"AIza[0-9A-Za-z_\-]{30,}"),
     re.compile(r"gh[pousr]_[0-9A-Za-z]{30,}"),
+    re.compile(r"ghs_[0-9A-Za-z_.\-]{30,}"),  # stateless installation tokens
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"(?i)(api[_-]?key|secret|token)\s*[=:]\s*['\"][^'\"]{16,}['\"]"),
 ]
@@ -42,6 +44,7 @@ def secret_values(order=None):
         values += [world.get("factory_token"), world.get("app_token")]
     for name in ("GEMINI_API_KEY", "SIMHOURS_RELAY_KEY", "SIMHOURS_REGISTRATION_SECRET", "HARNESS_GH_TOKEN"):
         values.append(os.getenv(name))
+    values += issued_tokens()
     return [v for v in values if isinstance(v, str) and len(v) >= 8]
 
 
