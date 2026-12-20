@@ -8,7 +8,7 @@ Start with [DESIGN.md](DESIGN.md). Results are in [RESULTS.md](RESULTS.md), clai
 
 ## Submission evidence (Week 2 Final 3)
 
-[Release records](RELEASES.md) distinguish the graded harness `c7c1f67`, live builder `229e39a` and corrected implementation `4f957a0`. The [targeted verification](RESULTS.md#resubmission-verification) covers the grader’s questions about decision evidence, independent checks, money handling and delivery attribution.
+[Release records](RELEASES.md) distinguish the graded harness `c7c1f67`, live builder `229e39a` and corrected implementation `03e2653`. The [targeted verification](RESULTS.md#resubmission-verification) covers the grader’s questions about decision evidence, independent checks, money handling and delivery attribution.
 
 **Attempt four ended without a release.** The [complete ledger](ledger/larkspur/larkspur-final-4-stages.jsonl) records five tries on one order with four operator-assisted recoveries. The final candidate passed [4 of 9 product tests](verification/larkspur/larkspur-final-4/product-tests-1.0.0.json). Two repairs were refused by the token budget. No later Larkspur grade or accepted change is recorded.
 
@@ -20,7 +20,7 @@ The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1
 - [conversations/larkspur/](conversations/larkspur/): discovery questions and replies, people found, interview summaries.
 - [verification/larkspur/](verification/larkspur/): analysis (requirements, decisions with evidence, defaults), molds (first and final candidates), product tests, the examiner's verification record, and the release and acceptance response.
 - [deliveries/](deliveries/): every live answer with the version that served it.
-- [evidence/](evidence/): offline rehearsals. The World is always mocked; `rehearsal-78ba415-claude-code` used a real model (Claude Code Sonnet), the others recorded or stub models.
+- [evidence/](evidence/): offline rehearsals. The World is always mocked; `rehearsal-78ba415-claude-code` and `rehearsal-2d001d1-claude-code` used a real model (Claude Code Sonnet), the others recorded or stub models.
 
 ### Evidence by review topic
 - [docs/DECISION_TRACE.md](docs/DECISION_TRACE.md): every decision of every run, with its questions, replies, policy pages, mold values and defaults.
@@ -33,7 +33,7 @@ The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1
 
 ```sh
 uv sync --locked
-uv run pytest -q                      # about 185 s, 811 tests at 4f957a0
+uv run pytest -q                      # 815 tests at 03e2653
 uv run ruff check src tests scripts
 uv run python scripts/rehearse_generic.py --out /tmp/rehearsal   # about 35 s, mock Gemini
 uv run python scripts/rehearse_generic.py --model-provider openrouter --out /tmp/rehearsal-or

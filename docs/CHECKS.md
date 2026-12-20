@@ -63,5 +63,9 @@ New planted failures for the new checks are in `tests/generic/test_final3_checks
 | Larkspur re-exam (this branch) | 42 of 46 passed. **Failed**: `behavior:EX-1`, `behavior:EX-4` and their assertions. The strict examiner World refuses the hand-off post to the defaulted `approvals` channel (`channel_unknown`). That is the same failure that deferred 51 live deliveries. Today's gate would have blocked this release. | `money_absent` 5/5: no money tool was called in any delivery pattern | 3/3 killed |
 | Rehearsal re-exam 1.0.0 (`78ba415` product) | 72/72 | `money_repeat` 2, `redelivery` 2, `concurrent` 2, `money_approval` 3, after approval 1, all passed | 7/7 killed |
 | Rehearsal re-exam 1.1.0 (change) | 71/71 | the same kinds, all passed | 8/8 killed |
+| Rehearsal `2d001d1` 1.0.0, gate at run time | 60/60 | 8 repeated money checks | 7/7 killed |
+| Rehearsal `2d001d1` 1.0.0, re-exam at `03e2653` | 79/79 | `money_repeat` 3, `redelivery` 3, `concurrent` 3, `money_approval` 4, after approval 1, all passed | 7/7 killed |
+| Rehearsal `2d001d1` change 1.1.0, gate at run time | 37/37 | 4 repeated money checks | 8/8 killed |
+| Rehearsal `2d001d1` 1.1.0, re-exam at `03e2653` | 57/57 | `money_repeat` 1, `redelivery` 1, `concurrent` 1, `money_approval` 2, after approval 1, all passed | 8/8 killed |
 
 The rehearsal's own independent outcome check (`evidence/rehearsal-78ba415-claude-code/observed.json`) compared the World's actual writes with separately written expectations: settlement amounts, duplicates, approvals, clarification, audits and the change.

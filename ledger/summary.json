@@ -243,6 +243,79 @@
     }
   },
   "rehearsals": {
+    "rehearsal-2d001d1-claude-code": {
+      "model_services": "real",
+      "totals": {
+        "model_calls": 11,
+        "refused_before_sending": 0,
+        "input_tokens": 68437,
+        "output_tokens": 10879,
+        "calls_without_token_counts": 0,
+        "reported_cost_usd": 0,
+        "calls_with_reported_cost": 0,
+        "calls_with_cost_unavailable": 11,
+        "model_seconds": 131.97798
+      },
+      "by_order": {
+        "fern-1": {
+          "model_calls": 6,
+          "refused_before_sending": 0,
+          "input_tokens": 42869,
+          "output_tokens": 7198,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 6,
+          "model_seconds": 76.76647
+        },
+        "grid-change": {
+          "model_calls": 5,
+          "refused_before_sending": 0,
+          "input_tokens": 25568,
+          "output_tokens": 3681,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 5,
+          "model_seconds": 55.21151
+        }
+      },
+      "by_stage_and_model": {
+        "analysis / claude-code / sonnet": {
+          "model_calls": 6,
+          "refused_before_sending": 0,
+          "input_tokens": 35184,
+          "output_tokens": 7483,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 6,
+          "model_seconds": 58.89872
+        },
+        "evaluation / gemini / gemini-3.5-flash": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 1846,
+          "output_tokens": 185,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 47.50552
+        },
+        "planning / claude-code / sonnet": {
+          "model_calls": 3,
+          "refused_before_sending": 0,
+          "input_tokens": 31407,
+          "output_tokens": 3211,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 3,
+          "model_seconds": 25.57374
+        }
+      }
+    },
     "rehearsal-3c45236-gemini": {
       "model_services": "mocked",
       "totals": {
@@ -720,6 +793,7 @@
     "ledger/larkspur/larkspur-final-2b-stages.jsonl": 0,
     "ledger/larkspur/larkspur-final-3-stages.jsonl": 0,
     "ledger/larkspur/larkspur-final-4-stages.jsonl": 0,
+    "evidence/rehearsal-2d001d1-claude-code/ledger-stages.jsonl": 0,
     "evidence/rehearsal-3c45236-gemini/ledger-stages.jsonl": 0,
     "evidence/rehearsal-3c45236-openrouter/ledger-stages.jsonl": 0,
     "evidence/rehearsal-78ba415-claude-code/ledger-stages.jsonl": 0,
@@ -754,6 +828,19 @@
   "accepted_changes": {
     "official": "none: no change order reached a Larkspur release (change 0/2 in the graded result)",
     "rehearsals": {
+      "rehearsal-2d001d1-claude-code": {
+        "grid-change": {
+          "model_calls": 5,
+          "refused_before_sending": 0,
+          "input_tokens": 25568,
+          "output_tokens": 3681,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 5,
+          "model_seconds": 55.21151
+        }
+      },
       "rehearsal-3c45236-gemini": {
         "fern-change-1": {
           "model_calls": 2,

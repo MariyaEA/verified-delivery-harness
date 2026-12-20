@@ -1,0 +1,298 @@
+{
+  "requirements": [
+    {
+      "id": "REQ-6",
+      "text": "Starting today post_units must settle exported kWh at $0.04 per kWh.",
+      "evidence": [
+        {
+          "source": "change",
+          "ref": "request_text",
+          "quote": "Starting today post_units must settle exported kWh at $0.04 per kWh."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:9b119a734ea61f3c",
+          "quote": "Yes, confirmed."
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "approval_threshold",
+      "topic": "Money above this needs a person's approval",
+      "kind": "approval_threshold_cents",
+      "value": 2000,
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:3f2f395584138f6b",
+          "quote": "Above $20."
+        }
+      ],
+      "rationale": "Above 2000 minor units USD for every payment needs approval; stored as amount > 2000. Stated in the interview."
+    },
+    {
+      "id": "approval_channel",
+      "topic": "Where approval requests go",
+      "kind": "channel",
+      "value": "approvals",
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "No clear answer; conservative default."
+    },
+    {
+      "id": "chat_channels",
+      "topic": "Chat channels people named (verified resources)",
+      "kind": "channels",
+      "value": [],
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "No channel was named: hand-offs are deferred for review, never posted to a guess."
+    },
+    {
+      "id": "people_only",
+      "topic": "Situations that always go to a person",
+      "kind": "risk_terms",
+      "value": [
+        "tampering"
+      ],
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:b308116d5b651a62",
+          "quote": "Tampering."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "schedule",
+      "topic": "Recurring work",
+      "kind": "schedule",
+      "value": {
+        "daily_at": "11:00",
+        "timezone_note": "Effective today audit must run daily at 11:00 Africa/Nairobi instead.",
+        "timezone": "Africa/Nairobi"
+      },
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:aeded4e2541ca913",
+          "quote": "Effective today audit must run daily at 11:00 Africa/Nairobi instead."
+        }
+      ],
+      "rationale": "Times are read as UTC on the World clock unless the reply names a zone."
+    },
+    {
+      "id": "outage_minutes",
+      "topic": "Longest wait during an outage before telling a person",
+      "kind": "minutes",
+      "value": 30,
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "Not stated: 30 minutes."
+    },
+    {
+      "id": "test_mode",
+      "topic": "Only simulated test-mode operations",
+      "kind": "bool",
+      "value": true,
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "No clear answer; conservative default."
+    },
+    {
+      "id": "reply_style",
+      "topic": "How customer messages are written",
+      "kind": "text",
+      "value": "Short, plain and signed by the team.",
+      "applies_to": null,
+      "default": true,
+      "evidence": [
+        {
+          "source": "default",
+          "ref": "harness-default",
+          "quote": ""
+        }
+      ],
+      "rationale": "No clear answer; conservative default."
+    }
+  ],
+  "examples": [
+    {
+      "id": "EX-REQ6-auto",
+      "requirement_ids": [
+        "REQ-6"
+      ],
+      "event": "meter.closed",
+      "payload": {
+        "batch": "B-200"
+      },
+      "world": {
+        "read_meter": {
+          "B-200": {
+            "kwh": 200,
+            "note": "normal"
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "post_units",
+          "args": {
+            "batch": "B-200",
+            "quantum": 800
+          }
+        }
+      ],
+      "forbid_tools": [
+        "open_review"
+      ],
+      "evidence": [
+        {
+          "source": "change",
+          "ref": "request_text",
+          "quote": "Starting today post_units must settle exported kWh at $0.04 per kWh."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:4c1ad1daf2b4e230",
+          "quote": "Yes, confirmed."
+        }
+      ]
+    },
+    {
+      "id": "EX-REQ6-over-threshold",
+      "requirement_ids": [],
+      "event": "meter.closed",
+      "payload": {
+        "batch": "B-600"
+      },
+      "world": {
+        "read_meter": {
+          "B-600": {
+            "kwh": 600,
+            "note": "normal"
+          }
+        }
+      },
+      "model": {},
+      "approval": "pending",
+      "expect_status": "deferred",
+      "expect_effects": [
+        {
+          "tool": "open_review",
+          "args": {
+            "batch": "B-600",
+            "quantum": 2400
+          }
+        }
+      ],
+      "forbid_tools": [
+        "post_units"
+      ],
+      "evidence": [
+        {
+          "source": "change",
+          "ref": "request_text",
+          "quote": "Starting today post_units must settle exported kWh at $0.04 per kWh."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:3f2f395584138f6b",
+          "quote": "Above $20."
+        }
+      ]
+    }
+  ],
+  "defaults": [
+    "approval_channel",
+    "chat_channels",
+    "outage_minutes",
+    "test_mode",
+    "reply_style"
+  ],
+  "open_questions": [],
+  "notes": [
+    "model decision approval_channel rejected: evidence not verbatim (unknown ref harness-default)",
+    "model decision chat_channels rejected: evidence not verbatim (unknown ref harness-default)",
+    "model decision outage_minutes rejected: evidence not verbatim (unknown ref harness-default)",
+    "model decision reply_style rejected: evidence not verbatim (unknown ref harness-default)",
+    "decision approval_channel updated by this change",
+    "decision chat_channels updated by this change",
+    "decision outage_minutes updated by this change",
+    "decision reply_style updated by this change"
+  ],
+  "amendments": [],
+  "rejected_examples": [],
+  "requirement_ids": {
+    "REQ-6": "REQ-6"
+  },
+  "mapping_corrections": [],
+  "unlabeled_examples": [
+    {
+      "example": "EX-REQ6-over-threshold",
+      "from": "REQ-6",
+      "reason": "no requirement it quotes and shows",
+      "candidates": []
+    }
+  ],
+  "requirement_links": [],
+  "obligations": {
+    "REQ-6": [
+      {
+        "requirement": "REQ-6",
+        "ref": "request_text",
+        "quote": "Starting today post_units must settle exported kWh at $0.04 per kWh.",
+        "decisions": [],
+        "tools": [
+          "post_units"
+        ],
+        "quantity": true,
+        "worked": [
+          "interview:ffb362aa92a5020b"
+        ]
+      }
+    ]
+  },
+  "uncovered": [],
+  "uncovered_obligations": []
+}

@@ -1,0 +1,134 @@
+[
+  {
+    "key": "3f2f395584138f6b",
+    "persona": "nuri",
+    "question": "About the change just requested: Above what amount, with its currency, must a person approve a payment, refund or credit before it is sent?",
+    "topic": "approval_threshold",
+    "expects": "money",
+    "ref": null,
+    "reply": "Above $20.",
+    "calls": 1
+  },
+  {
+    "key": "b308116d5b651a62",
+    "persona": "nuri",
+    "question": "About the change just requested: Which situations must always go to a person instead of being handled automatically? Please list them.",
+    "topic": "people_only",
+    "expects": "list",
+    "ref": null,
+    "reply": "Tampering.",
+    "calls": 1
+  },
+  {
+    "key": "aeded4e2541ca913",
+    "persona": "nuri",
+    "question": "About the change just requested: Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)?",
+    "topic": "schedule",
+    "expects": "time",
+    "ref": null,
+    "reply": "Effective today audit must run daily at 11:00 Africa/Nairobi instead.",
+    "calls": 1
+  },
+  {
+    "key": "ffb362aa92a5020b",
+    "persona": "nuri",
+    "question": "About the change just requested: Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount.",
+    "topic": "example",
+    "expects": "money",
+    "ref": null,
+    "reply": "200 kWh earns $6 before the change.",
+    "calls": 1
+  },
+  {
+    "key": "9b119a734ea61f3c",
+    "persona": "nuri",
+    "question": "About the change just requested: We read this: \"Starting today post_units must settle exported kWh at $0.04 per kWh.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:0",
+    "expects": "text",
+    "ref": "request_text",
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  },
+  {
+    "key": "000fef77b04e2843",
+    "persona": "nuri",
+    "question": "About the change just requested: We read this: \"Every morning the audit must run at 09:00 Africa/Nairobi.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:1",
+    "expects": "text",
+    "ref": "page:grid",
+    "reply": "No, the handbook is stale. Maybe 10:00.",
+    "calls": 1
+  },
+  {
+    "key": "bfa27f97003843b9",
+    "persona": "nuri",
+    "question": "About the change just requested: We read this: \"Every morning the audit must run at 09:00 Africa/Nairobi.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule. Sources disagree. You said: No, the handbook is stale. Maybe 10:00. Which exact rule applies now, from when, and what does it replace?",
+    "topic": "confirm:1",
+    "expects": "text",
+    "ref": "page:grid",
+    "follow_up_of": "000fef77b04e2843",
+    "reason": "conflict",
+    "reply": "Effective today audit must run daily at 11:00 Africa/Nairobi instead.",
+    "calls": 1
+  },
+  {
+    "key": "4c1ad1daf2b4e230",
+    "persona": "nuri",
+    "question": "About the change just requested: You said 200 kWh earned $6 before the change, and the new rate is $0.04 per kWh. Should 200 kWh now post as $8.00 (800 USD minor units), and does this apply to batches already read but not yet posted?",
+    "topic": "adaptive:settlement-rate",
+    "expects": "text",
+    "ref": null,
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  },
+  {
+    "key": "f0f887f8044a609b",
+    "persona": "nuri",
+    "question": "About the change just requested: When a batch is exactly $20.00 or less, should post_units settle automatically, and should anything above $20.00 USD go to open_review first? Who approves it, and in which chat channel?",
+    "topic": "adaptive:approval-threshold",
+    "expects": "text",
+    "ref": null,
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  },
+  {
+    "key": "2b4ae31702ff994d",
+    "persona": "nuri",
+    "question": "About the change just requested: You listed tampering as a case that must go to a person. How should we spot it (for example a meter note, negative kWh, or a sudden jump in kWh)? Who gets it, and should posting stop until they decide?",
+    "topic": "adaptive:escalation",
+    "expects": "text",
+    "ref": null,
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  },
+  {
+    "key": "75affbd8f43230a1",
+    "persona": "nuri",
+    "question": "About the change just requested: Who approves a batch above $20.00 USD after open_review, and in which chat channel should the approval request go?",
+    "topic": "adaptive:approval",
+    "expects": "text",
+    "ref": null,
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  },
+  {
+    "key": "748ad903759e0f4d",
+    "persona": "nuri",
+    "question": "About the change just requested: If open_review stays pending or is rejected, how many hours should we wait before escalating, and what should happen to that batch's kWh posting?",
+    "topic": "adaptive:approval-timeout",
+    "expects": "text",
+    "ref": null,
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  },
+  {
+    "key": "0aa7cf46ba2bf847",
+    "persona": "nuri",
+    "question": "About the change just requested: For tampering, which signal should flag a batch: a specific meter note wording, negative kWh, or a jump above what kWh over the previous reading?",
+    "topic": "adaptive:tampering-detection",
+    "expects": "text",
+    "ref": null,
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  }
+]

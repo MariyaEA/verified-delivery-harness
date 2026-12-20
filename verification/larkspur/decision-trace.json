@@ -406,7 +406,12 @@
                   "reply": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
                   "reading": "unclear",
                   "why": {
-                    "reason": "hedged"
+                    "related": [
+                      "Missing items are refunded to the card at the meal's price.",
+                      "Spoiled items get store credit for the meal, and only with a photo;"
+                    ],
+                    "changed": {},
+                    "reason": "not_confirmed"
                   }
                 }
               ]
@@ -1024,7 +1029,12 @@
                   "reply": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
                   "reading": "unclear",
                   "why": {
-                    "reason": "hedged"
+                    "related": [
+                      "Missing items are refunded to the card at the meal's price.",
+                      "Spoiled items get store credit for the meal, and only with a photo;"
+                    ],
+                    "changed": {},
+                    "reason": "not_confirmed"
                   }
                 },
                 {

@@ -57,6 +57,7 @@ Official Larkspur changes: none: no change order reached a Larkspur release (cha
 
 Only rehearsal orders with a release row marked `live` are included below. Model seconds sum sent requests for that order, excluding runtime. They exclude non-model work and cannot measure end-to-end change latency.
 
+- Rehearsal `rehearsal-2d001d1-claude-code`: order grid-change: 5 calls, 55.21151 model seconds, unavailable
 - Rehearsal `rehearsal-3c45236-gemini`: order fern-change-1: 2 calls, 0.00418 model seconds, unavailable
 - Rehearsal `rehearsal-3c45236-openrouter`: order fern-change-1: 3 calls, 0.01097 model seconds, $0.0015
 - Rehearsal `rehearsal-78ba415-claude-code`: order grid-change: 6 calls, 45.9035 model seconds, unavailable
@@ -68,6 +69,7 @@ Only rehearsal orders with a release row marked `live` are included below. Model
 
 | Rehearsal | Model services | Model calls | Tokens in / out | Reported cost |
 | --- | --- | --- | --- | --- |
+| rehearsal-2d001d1-claude-code | real | 11 | 68,437 / 10,879 | unavailable |
 | rehearsal-3c45236-gemini | mocked | 32 | 0 / 0 | unavailable |
 | rehearsal-3c45236-openrouter | mocked | 34 | 14,968 / 6,800 | $0.0170 |
 | rehearsal-78ba415-claude-code | real | 12 | 57,638 / 9,732 | unavailable |
@@ -83,6 +85,7 @@ Mocked rehearsals use recorded or stub model answers; their token and cost figur
 - `ledger/larkspur/larkspur-final-2b-stages.jsonl`: 0
 - `ledger/larkspur/larkspur-final-3-stages.jsonl`: 0
 - `ledger/larkspur/larkspur-final-4-stages.jsonl`: 0
+- `evidence/rehearsal-2d001d1-claude-code/ledger-stages.jsonl`: 0
 - `evidence/rehearsal-3c45236-gemini/ledger-stages.jsonl`: 0
 - `evidence/rehearsal-3c45236-openrouter/ledger-stages.jsonl`: 0
 - `evidence/rehearsal-78ba415-claude-code/ledger-stages.jsonl`: 0

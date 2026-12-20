@@ -54,6 +54,8 @@ Generic fixes for each failure class, with regression tests (CLAIMS G19, G20): c
 | Real Helium rehearsal 1 (`gemini-helium` builder) | initial build: product tests 14/14, mutants 7/7, examiner 59/60. The one failure was an examiner defect (a correct negative schedule example marked untraced), fixed in 0b7ecc5 | b4d3b9a |
 | Real Helium rehearsal 2 (hard cap 10 Helium requests) | **initial release 1.0.0 verified and activated** (product tests 16/16, examiner 78/78, mutants 7/7; settlement, duplicates and approval continuation matched the independent expectations). **Change not activated**: the 11th Helium request (change planning) was refused by the cap; the deterministic fallback could not express the change, so 1.0.0 kept serving | 0b7ecc5 |
 
+**Latest real-model rehearsal (`2d001d1`, after attempt four, mocked World).** Claude Code Sonnet built the solar business through the normal pipeline ([evidence](evidence/rehearsal-2d001d1-claude-code/)). Run-time gate records: 1.0.0 product tests 14/14, examiner 60/60 with 8 repeated money checks, planted defects 7/7; change 1.1.0 product tests 11/11, examiner 37/37 with 4 repeated money checks, planted defects 8/8; 1.1.0 activated during traffic and reported live to the mock World. The interview-rule step found 1 stated rule per order and both were already carried. The independent outcome check ([observed.json](evidence/rehearsal-2d001d1-claude-code/observed.json)) shows the expected writes before approval, after approval and after the change, and audits at 08:00 on two days. The ledger records 9 Claude Code and 2 Gemini calls with cost unavailable; its rows are labelled `@test` instead of a commit SHA, so the revision rests on the operator's check that `2d001d1` was clean before the run. Offline re-examination with `03e2653`'s stronger checks: 1.0.0 79/79 with 14 repeated money checks (repeat 3, redelivery 3, simultaneous 3, approval 4, after approval 1), 1.1.0 57/57 with 6, all planted defects killed ([1.0.0](evidence/rehearsal-2d001d1-claude-code/reexamination-1.0.0.json), [1.1.0](evidence/rehearsal-2d001d1-claude-code/reexamination-1.1.0.json)).
+
 **Scope of evidence.** The [later Claude Code rehearsal](evidence/rehearsal-78ba415-claude-code/) activated 1.0.0 and 1.1.0 on a mocked World. [Re-examination](docs/CHECKS.md#observed-results) passed 72/72 and 71/71 respectively. The live Larkspur release passed 34/34 original checks but only 42/46 on offline re-examination. No new live release validates the fixes.
 
 ## Live external checks (operator-run, 2026-12-19)
@@ -159,7 +161,8 @@ The 112 stage rows include 45 provider rows. Of 42 calls sent, 19 report $2.0781
 | [d640dac](evidence/final3-review/d640dac.txt) | 781 passed in 154.37 s | after the fallback and expression changes, Ruff passed for src, tests and scripts |
 | c7c1f67 | not recorded at this revision | **graded Final 3 submission** (main head); code of d640dac plus documents |
 | 78ba415 | 805 passed | pre-attempt-five fixes (approval authority, no-money approvals, business-zone day windows) |
-| 4f957a0 | **811 passed** (183 s) | Final 3 resubmission code: repeated financial checks, recorded isolation, per-delivery attribution, trace and cost reports |
+| 03e2653 | **815 passed** | merge of the interview-rule fix `2d001d1` (809 passed at `2d001d1`) |
+| 4f957a0 | 811 passed (183 s) | Final 3 resubmission code: repeated financial checks, recorded isolation, per-delivery attribution, trace and cost reports |
 
 The review runs used the existing project interpreter in a separate worktree with a clean environment, local `src` on `PYTHONPATH` and `python -m pytest -q -p no:cacheprovider`. No paid provider or live service was required.
 

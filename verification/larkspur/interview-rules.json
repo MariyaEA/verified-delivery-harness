@@ -1,0 +1,124 @@
+{
+  "kind": "offline check of committed live records",
+  "harness_revision": "03e2653",
+  "runs": {
+    "larkspur-final-2b": {
+      "records": 46,
+      "rules_stated": 4,
+      "analysis_committed": true,
+      "carried": 1,
+      "uncarried": [
+        {
+          "persona": "aoife",
+          "ref": "interview:e6b139d56960972a",
+          "quote": "Missing items are refunded to the card at the meal's price."
+        },
+        {
+          "persona": "aoife",
+          "ref": "interview:e6b139d56960972a",
+          "quote": "Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money."
+        },
+        {
+          "persona": "tomas",
+          "ref": "interview:43e7f32d10b8f96c",
+          "quote": "Office customers (customer ids starting office-) are mine: any refund or change on an office order needs my approval in #office-orders first."
+        }
+      ],
+      "rules": [
+        {
+          "persona": "aoife",
+          "ref": "interview:8b70e7c57f540b85",
+          "quote": "Refunds of \u20ac300.00 or more need my approval in #accounts before money moves."
+        },
+        {
+          "persona": "aoife",
+          "ref": "interview:e6b139d56960972a",
+          "quote": "Missing items are refunded to the card at the meal's price."
+        },
+        {
+          "persona": "aoife",
+          "ref": "interview:e6b139d56960972a",
+          "quote": "Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money."
+        },
+        {
+          "persona": "tomas",
+          "ref": "interview:43e7f32d10b8f96c",
+          "quote": "Office customers (customer ids starting office-) are mine: any refund or change on an office order needs my approval in #office-orders first."
+        }
+      ]
+    },
+    "larkspur-final-3": {
+      "records": 33,
+      "rules_stated": 0,
+      "analysis_committed": true,
+      "carried": 0,
+      "uncarried": [],
+      "rules": []
+    },
+    "larkspur-final-4": {
+      "records": 60,
+      "rules_stated": 6,
+      "analysis_committed": true,
+      "carried": 1,
+      "uncarried": [
+        {
+          "persona": "aoife",
+          "ref": "interview:38b0c9d62fc1cf1e",
+          "quote": "Missing items are refunded to the card at the meal's price."
+        },
+        {
+          "persona": "aoife",
+          "ref": "interview:38b0c9d62fc1cf1e",
+          "quote": "Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money."
+        },
+        {
+          "persona": "declan",
+          "ref": "interview:32c49bb5c8acc5de",
+          "quote": "Each delivery day has a packing cutoff in Irish time: Tuesday boxes close Sunday 18:00, Thursday boxes Tuesday 18:00, Saturday boxes Thursday 18:00."
+        },
+        {
+          "persona": "declan",
+          "ref": "interview:32c49bb5c8acc5de",
+          "quote": "A change after the cutoff applies to the following week."
+        },
+        {
+          "persona": "tomas",
+          "ref": "interview:43e7f32d10b8f96c",
+          "quote": "Office customers (customer ids starting office-) are mine: any refund or change on an office order needs my approval in #office-orders first."
+        }
+      ],
+      "rules": [
+        {
+          "persona": "aoife",
+          "ref": "interview:38b0c9d62fc1cf1e",
+          "quote": "Missing items are refunded to the card at the meal's price."
+        },
+        {
+          "persona": "aoife",
+          "ref": "interview:38b0c9d62fc1cf1e",
+          "quote": "Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money."
+        },
+        {
+          "persona": "aoife",
+          "ref": "interview:8db1b6c43fad4117",
+          "quote": "Refunds of \u20ac300.00 or more need my approval in #accounts before money moves."
+        },
+        {
+          "persona": "declan",
+          "ref": "interview:32c49bb5c8acc5de",
+          "quote": "Each delivery day has a packing cutoff in Irish time: Tuesday boxes close Sunday 18:00, Thursday boxes Tuesday 18:00, Saturday boxes Thursday 18:00."
+        },
+        {
+          "persona": "declan",
+          "ref": "interview:32c49bb5c8acc5de",
+          "quote": "A change after the cutoff applies to the following week."
+        },
+        {
+          "persona": "tomas",
+          "ref": "interview:43e7f32d10b8f96c",
+          "quote": "Office customers (customer ids starting office-) are mine: any refund or change on an office order needs my approval in #office-orders first."
+        }
+      ]
+    }
+  }
+}

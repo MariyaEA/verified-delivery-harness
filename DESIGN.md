@@ -18,6 +18,8 @@ The [Relay](src/verified_delivery_harness/relay.py) exposes Factory tools for de
 
 [Routing configuration](docs/IMPLEMENTATION.md#stage-routing-and-the-ledger) selects Gemini or OpenRouter by default when configured. Attempt four used NVIDIA then Claude Code for analysis and Gemini Helium for planning. [Results](RESULTS.md#stage-accounting) record the price gaps and observed outcomes.
 
+Before coverage, every clear rule a person stated in an interview must be the evidence of some requirement (`interview_rules`, `uncarried_rules` in [analysis](src/verified_delivery_harness/generic/analysis.py)). A sentence counts as a rule when it has a rule signal (a modal, a limit, a cutoff or a present-tense passive) and a business anchor (money, a `#channel` or something a tool acts on). Worked examples, goals, document commentary and remarks don't count. Missing rules go back to analysis for at most two bounded rounds, under the same grounding, money and realism checks; any still missing stop the build before generation. This answers attempt four, whose analysis carried 1 of 6 stated rules. The fix is proven offline only.
+
 ## Who can see checks
 
 The [pipeline](src/verified_delivery_harness/generic/pipeline.py) runs product tests before the [examiner](src/verified_delivery_harness/generic/examiner.py) exercises a committed checkout against a separate in-memory World. Examiner files stay in a private directory outside the product. Builder prompts exclude private checks. Repair receives restricted feedback and must pass verification again. Claude Code runs without tools or MCP servers. This boundary assumes trusted operators with source access. The [isolation test](tests/generic/test_e2e.py) checks prompts and artifacts.

@@ -8,9 +8,9 @@ The harness isn't deployed as a service; it runs as the operator's Relay listene
 | --- | --- | --- |
 | Graded Final 3 submission (`main` head, read by the portal from the root URL) | `c7c1f67` | committed 2026-12-20 04:34:56 |
 | Built and released Larkspur 1.0.0 (attempt three) | `229e39a` | 2026-12-19 17:41 |
-| Corrected harness implementation | `4f957a0` | 2026-12-20 |
+| Corrected harness implementation | `4f957a0`, then `03e2653` (adds the interview-rule fix `2d001d1`) | 2026-12-20 |
 
-The earlier remediation revision `0b7ecc5` and release builder `229e39a` precede the graded commit. The graded and corrected branches were joined at `69100be`. To verify the implementation in this submission, run `git diff 4f957a0 HEAD -- src tests`. Product commit trailers identify the builder used at release time.
+The earlier remediation revision `0b7ecc5` and release builder `229e39a` precede the graded commit. The graded and corrected branches were joined at `69100be`. To verify the implementation in this submission, run `git diff 03e2653 HEAD -- src tests`. Product commit trailers identify the builder used at release time.
 
 The listener runs from the harness. The final attempt-four candidate was built at `d640dac`. Its [fourth recovery](verification/larkspur/larkspur-final-4/recovery-4.json) and [test failure](verification/larkspur/larkspur-final-4/product-tests-1.0.0.json) are recorded.
 

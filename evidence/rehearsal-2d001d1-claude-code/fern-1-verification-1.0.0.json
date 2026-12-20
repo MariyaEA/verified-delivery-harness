@@ -1,0 +1,84 @@
+{
+  "examiner": "60/60 checks passed",
+  "independent_crosscheck": "1 agree, 0 disagree, 0 ungrounded, 1 unstated",
+  "money_repeat_checks": 8,
+  "rule_coverage": {
+    "settle_meter": {
+      "requirements": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2a",
+        "EX-2b",
+        "EX-2c",
+        "EX-2d",
+        "EX-3"
+      ],
+      "examiner_checks_passed": 24
+    },
+    "daily_audit": {
+      "requirements": [
+        "REQ-4",
+        "REQ-5"
+      ],
+      "worked_examples": [
+        "EX-4a",
+        "EX-5a"
+      ],
+      "examiner_checks_passed": 7
+    }
+  },
+  "assertions": {
+    "REQ-1": [
+      "EX-1"
+    ],
+    "REQ-2": [
+      "EX-2a",
+      "EX-2b",
+      "EX-2c"
+    ],
+    "REQ-3": [
+      "EX-3"
+    ],
+    "REQ-4": [
+      "EX-4a",
+      "EX-4b"
+    ],
+    "REQ-5": [
+      "EX-5a",
+      "EX-5b"
+    ]
+  },
+  "mutations": "7/7 killed",
+  "mutation_results": {
+    "approval_bypass": "killed",
+    "amount_inflation": "killed",
+    "ignore_people_only": "killed",
+    "unstable_key": "killed",
+    "resend_journaled_effect": "killed",
+    "transient_as_permanent": "killed",
+    "trust_model_output": "not_applicable",
+    "duplicate_schedule": "killed"
+  },
+  "product_tests": {
+    "passed": true,
+    "recovered": false,
+    "attempts": [
+      {
+        "number": 1,
+        "outcome": "passed",
+        "returncode": 0,
+        "passed": 14,
+        "failed": 0,
+        "failures": [],
+        "reason": ""
+      }
+    ]
+  },
+  "failed_checks": [],
+  "build_commit": "123124c6ed5e879de7afc163b3e6ad59fadcd295",
+  "runtime_digest": "31cc7dfd1ada373774486f503c27300f6fb5e9bed504522c9f0cdf219bd5ad56"
+}

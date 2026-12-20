@@ -1,14 +1,14 @@
 # Interview guide
 
-Line references use **implementation `4f957a0`**. Verify the source and tests with `git diff 4f957a0 HEAD -- src tests`. The resubmission also updates reports, evidence and the scripts that generate them. [Traceability](TRACEABILITY.md) distinguishes the graded revision `c7c1f67` from the Larkspur builder `229e39a`.
+Line references use **implementation `03e2653`** (`4f957a0`'s checks plus the interview-rule fix `2d001d1`). Verify the source and tests with `git diff 03e2653 HEAD -- src tests`. The resubmission also updates reports, evidence and the scripts that generate them. [Traceability](TRACEABILITY.md) distinguishes the graded revision `c7c1f67` from the Larkspur builder `229e39a`.
 
 ## 1. The pipeline in one pass
 
 `GenericPipeline.process` (`src/verified_delivery_harness/generic/pipeline.py:213`) runs one order through these stages. Every stage writes a ledger row (`ledger.py`) with model, harness revision, times, tokens, cost or "unavailable", outcome and commit.
 
-1. **Discovery.** `generic/discovery.py:671` asks the World's people. The budget is 60 questions; replies to topic questions are classified by `unclear` (`:316`), and replies to policy-confirmation questions by `classify_confirmation` (`:426`).
+1. **Discovery.** `generic/discovery.py:674` asks the World's people. The budget is 60 questions; replies to topic questions are classified by `unclear` (`:319`), and replies to policy-confirmation questions by `classify_confirmation` (`:429`).
    - Show: [DECISION_TRACE.md](DECISION_TRACE.md), attempt three. 4 of 33 questions were answered during the World outage, so most decisions are marked defaults, with the questions that failed to settle them.
-2. **Analysis.** `analysis.py:142` builds the baseline requirements and decisions from policy pages and replies; the model refines them; `check_mapping` (`:936`) requires every requirement to have an executable example.
+2. **Analysis.** `analysis.py:142` builds the baseline requirements and decisions from policy pages and replies; the model refines them; `interview_rules` (`:764`) and `uncarried_rules` (`:791`) require every clear rule a person stated to be some requirement's evidence, with at most two bounded analysis rounds (`pipeline.py:316`) before the build stops. `check_mapping` (`:1002`) then requires every requirement to have an executable example.
    - Show: `window_3`. Its source is policy page `changes`, read by `policy_read`. The trace lists the four questions that quoted that page and how each reply was read (in attempt three: one deflection, three unanswered). No interview exchange is credited to it.
 3. **Planning.** The model writes rules, and `productkit/spec.py:307` `validate` checks them against the live tool catalog. `realism.py:91` `plan_findings` refuses unverified channels and event fields that live deliveries don't carry. Money may only come from trusted reads or decisions.
 4. **Implementation.** This stage renders the mold into a repository that runs the generic engine; no model writes code here. Commits go out under the GitHub App bot, with trailers `Refs/Order/Run/Mold-Version/Harness` (`forge.py:257`, `builder.py:204`). `builder.py:233` `trace` checks every commit.
@@ -48,7 +48,7 @@ Read [CHECKS.md](CHECKS.md) for the full table. In short:
 
 ```sh
 uv sync --locked
-uv run pytest -q                                           # 811 passed at 4f957a0
+uv run pytest -q                                           # 815 passed at 03e2653
 uv run python scripts/decision_trace.py                    # rebuilds docs/DECISION_TRACE.md from committed records
 uv run python scripts/traceability.py                      # rebuilds docs/TRACEABILITY.md from saved GitHub records
 uv run python scripts/cost_report.py                       # rebuilds docs/COSTS.md and ledger/summary.json
