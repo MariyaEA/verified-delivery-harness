@@ -652,8 +652,12 @@ def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
     for raw in examples if isinstance(examples, list) else []:
         try:
             ex = Example.model_validate(raw)
-        except ValidationError:
-            notes.append("model example rejected: invalid shape")
+        except ValidationError as exc:
+            # Field paths and messages only (no input values), so the next
+            # coverage round can correct the shape.
+            where = "; ".join(f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}" for e in exc.errors()[:4])
+            label = raw.get("id") if isinstance(raw, dict) else None
+            notes.append(f"model example rejected: invalid shape ({label}: {where})"[:400])
             continue
         if not grounded(ex.evidence, index) or any(unclear(index.get(e.ref), "text") for e in ex.evidence):
             notes.append("model example rejected: evidence not verbatim")

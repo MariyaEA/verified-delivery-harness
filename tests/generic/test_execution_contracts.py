@@ -322,7 +322,7 @@ async def test_missing_oracle_goes_back_to_analysis_and_stops_before_generation(
     h = solar(tmp_path / "uncovered", provider)
     with pytest.raises(GateFailed, match="Requirement without an executable example"):
         await h.build(h.order(request_text=ORDER, client_name="Solar"))
-    assert len(provider.cover_requests) == 1 and len(provider.cover_requests[0]) == 1
+    assert len(provider.cover_requests) == 2 and all(len(r) == 1 for r in provider.cover_requests)
     steps = [(e["stage"], e.get("step"), e["outcome"]) for e in h.ledger.entries()]
     assert ("analysis", "coverage", "uncovered") in steps
     assert not any(stage in ("planning", "implementation", "evaluation") for stage, _, _ in steps)

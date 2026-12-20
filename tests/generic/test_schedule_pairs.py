@@ -144,6 +144,37 @@ async def test_missing_negative_goes_back_to_analysis_and_stops_before_generatio
     h = solar(tmp_path / "pair", provider)
     with pytest.raises(GateFailed, match="Requirement without an executable example"):
         await h.build(h.order(request_text=ORDER, client_name="Solar"))
-    assert len(provider.cover_requests) == 1 and all(m.get("need") for m in provider.cover_requests[0])
+    assert len(provider.cover_requests) == 2 and all(m.get("need") for r in provider.cover_requests for m in r)
     steps = [(e["stage"], e.get("step")) for e in h.ledger.entries()]
     assert not any(stage in ("planning", "implementation", "evaluation") for stage, _ in steps)
+
+
+class Incremental(Offline):
+    """Analysis returns only part of the examples; each follow-up round
+    supplies one missing requirement's examples, so coverage needs rounds."""
+    def __init__(self):
+        self.full = []
+        self.rounds = []
+
+    async def generate(self, model, system, data, schema):
+        if "requirements_to_cover" in data:
+            want = min(m["requirement"] for m in data["obligations_to_cover"])
+            self.rounds.append(want)
+            return json.dumps({"examples_json": json.dumps(
+                [e for e in self.full if e["requirement_ids"] == [want]])}), {}
+        raw, usage = await super().generate(model, system, data, schema)
+        if "baseline_requirements" in data:
+            self.full = json.loads(json.loads(raw)["examples_json"])
+            ids = sorted({e["requirement_ids"][0] for e in self.full})
+            kept = [e for e in self.full if e["requirement_ids"][0] not in ids[:2]]
+            return json.dumps({"examples_json": json.dumps(kept)}), usage
+        return raw, usage
+
+
+@pytest.mark.asyncio
+async def test_coverage_is_completed_incrementally_in_bounded_rounds(harness, tmp_path):
+    provider = Incremental()
+    h = solar(tmp_path / "incremental", provider)
+    release = await h.build(h.order(request_text=ORDER, client_name="Solar"))
+    assert release["version"] == "1.0.0"
+    assert len(provider.rounds) == 2 and len(set(provider.rounds)) == 2  # one new requirement per round

@@ -284,9 +284,18 @@ class GenericPipeline:
             found = self.coverage(result, previous, set(catalog), worked)
             corrections, unlabeled = list(found["corrections"]), list(found["unlabeled"])
             asked = False
-            if found["missing"] and self.router.uses_model("analysis"):
+            # Incremental: valid examples are kept; each bounded round asks only
+            # for what is still uncovered (with the previous round's rejection
+            # reasons) and merges under the same grounding, money, realism and
+            # coverage checks. A round that adds nothing stops the loop.
+            rounds = max(1, int(os.getenv("HARNESS_COVER_ROUNDS", "3")))
+            feedback, empty = [], 0
+            for _round in range(rounds):
+                if not (found["missing"] and self.router.uses_model("analysis")):
+                    break
                 asked = True
                 missing = {m["requirement"] for m in found["missing"]}
+                before = len(result["examples"])
                 cover = await self.router.call("analysis", "cover", {
                     **refine,
                     "task": "Produce grounded executable examples ONLY for requirements_to_cover, with requirement_ids "
@@ -298,7 +307,9 @@ class GenericPipeline:
                     "obligations_to_cover": found["missing"],
                     "schedule_rule": "A missing item with 'need' asks for " + analysis_mod.SCHEDULE_PAIR_NEED + ".",
                     "existing_examples": [e.model_dump() for e in result["examples"]],
+                    "previous_round_rejections": feedback[-20:],
                 }, analysis_mod.AnalysisEnvelope, ctx)
+                round_notes = []
                 if cover is not None:
                     try:
                         offered = json.loads(cover.examples_json or "[]")
@@ -307,13 +318,20 @@ class GenericPipeline:
                     # Examples only, and only for the requirements asked about.
                     offered = [x for x in offered if isinstance(x, dict)
                                and set(x.get("requirement_ids") or []) <= missing and x.get("requirement_ids")]
-                    notes += analysis_mod.merge_model(
+                    round_notes += analysis_mod.merge_model(
                         result, analysis_mod.AnalysisEnvelope(examples_json=json.dumps(offered)), index, set(catalog))
-                    notes += analysis_mod.drop_untrusted_money(result, catalog)
-                    notes += analysis_mod.drop_unrealistic(result, result["observed_fields"])
+                    round_notes += analysis_mod.drop_untrusted_money(result, catalog)
+                    round_notes += analysis_mod.drop_unrealistic(result, result["observed_fields"])
+                notes += round_notes
+                feedback = [n for n in round_notes if "rejected" in n or "dropped" in n or "removed" in n]
                 found = self.coverage(result, previous, set(catalog), worked)
                 corrections += found["corrections"]
                 unlabeled += found["unlabeled"]
+                feedback += [f"example {u['example']} not counted for {u['from']}: {u['reason']}"
+                             for u in found["unlabeled"] if u["from"] in missing]
+                empty = empty + 1 if len(result["examples"]) == before and not feedback else 0
+                if empty >= 2:
+                    break  # two rounds with nothing new or to correct: stop asking
             links, link_oracles = found["links"], found["oracles"]
             uncovered = sorted({m["requirement"] for m in found["missing"]})
             entry["note"] = (f"{len(ids)} new requirement(s); {len(corrections)} label(s) corrected, "
