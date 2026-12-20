@@ -41,6 +41,7 @@ import math
 import os
 import re
 import sqlite3
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -676,6 +677,60 @@ def default_routes():
 TRANSIENT_CODES = (408, 429, 500, 502, 503, 504)
 
 
+class ClaudeCodeProvider:
+    """The locally authenticated Claude Code CLI in its supported headless mode
+    (claude -p --json-schema), for build stages only. The harness never reads
+    or forwards its login: the CLI authenticates itself. No tools, MCP servers,
+    slash commands or session files; the answer is the CLI's schema-validated
+    structured output, then the harness's own validation as for any provider.
+    Refuses to run when ANTHROPIC_API_KEY is set, since that would bill the API
+    instead of the subscription. Cost is subscription-included, so it is
+    recorded as unavailable, never as a measured charge."""
+
+    name = "claude-code"
+
+    def __init__(self):
+        import shutil
+
+        self.binary = os.getenv("CLAUDE_CODE_BIN") or shutil.which("claude")
+        if not self.binary:
+            raise RuntimeError("claude CLI not found")
+
+    def max_output(self, model):
+        return 32000
+
+    async def generate(self, model, system, data, schema):
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("ANTHROPIC_", "OPENROUTER_", "NVIDIA_", "GEMINI_", "HARNESS_GH_", "SIMHOURS_"))}
+        if os.getenv("ANTHROPIC_API_KEY"):
+            raise ProviderError(403, "api_key_would_bill")
+        args = [self.binary, "-p", "--output-format", "json", "--model", model,
+                "--json-schema", json.dumps(schema.model_json_schema()),
+                "--system-prompt", system, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+                "--disable-slash-commands", "--no-session-persistence", "--max-turns", "3"]
+        proc = await asyncio.create_subprocess_exec(
+            *args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL, env=env, cwd=tempfile.gettempdir())
+        try:
+            out, _ = await proc.communicate(json.dumps(data, ensure_ascii=False).encode())
+        except asyncio.CancelledError:
+            proc.kill()
+            raise
+        try:
+            payload = json.loads(out.decode() or "{}")
+        except ValueError:
+            raise ProviderError(502, "invalid_response") from None
+        if not isinstance(payload, dict) or payload.get("is_error") or payload.get("subtype") not in (None, "success"):
+            reason = str(payload.get("subtype") or payload.get("api_error_status") or "error")[:60] if isinstance(payload, dict) else "error"
+            raise ProviderError(429 if "limit" in reason or "rate" in reason else 502, reason)
+        structured = payload.get("structured_output")
+        text = json.dumps(structured) if structured is not None else (payload.get("result") or "")
+        usage = payload.get("usage") or {}
+        return text, {"input_tokens": (usage.get("input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0)
+                      + (usage.get("cache_creation_input_tokens") or 0) or None,
+                      "output_tokens": usage.get("output_tokens")}
+
+
 def make_provider(name, max_tokens=None):
     factory = {"gemini": ("GEMINI_API_KEY", GeminiProvider),
                "openrouter": ("OPENROUTER_API_KEY", OpenRouterProvider),
@@ -683,6 +738,13 @@ def make_provider(name, max_tokens=None):
     allowed = allowed_providers()
     if allowed is not None and name not in allowed:
         return None
+    if name == "claude-code":  # opt-in only: must be listed in HARNESS_MODEL_PROVIDERS
+        if allowed is None:
+            return None
+        try:
+            return ClaudeCodeProvider()
+        except Exception:  # noqa: BLE001
+            return None
     if factory and os.getenv(factory[0]):
         try:
             if name in ("openrouter", "nvidia") and max_tokens:
