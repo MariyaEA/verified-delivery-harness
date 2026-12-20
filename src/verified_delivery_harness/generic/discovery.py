@@ -41,7 +41,10 @@ SIGNAL = re.compile(
     re.IGNORECASE,
 )
 HEDGE = re.compile(
-    r"\b(not sure|don'?t know|no idea|depends|it varies|maybe|ask (?:\w+)|"
+    r"\b(not sure|don'?t know|no idea|depends|it varies|maybe|"
+    # "ask Declan" defers to someone; "ask for a photo" or "ask the customer"
+    # is an instruction inside a rule, not a hedge.
+    r"ask (?!for\b|the customer|customers?\b|them\b|him\b|her\b|again\b|politely\b)\w+|"
     r"check with|not my (?:area|call)|can'?t say|unsure)\b",
     re.IGNORECASE,
 )

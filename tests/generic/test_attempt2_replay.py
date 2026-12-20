@@ -192,10 +192,14 @@ async def test_attempt_two_capture_stops_before_generation_on_unrealistic_exampl
     from verified_delivery_harness.generic.pipeline import GateFailed
 
     h = replay
-    with pytest.raises(GateFailed, match="Requirement without an executable example"):
+    # Since the interview-rule gate, the capture stops even earlier: its
+    # analysis never carried Aoife's meal-price and photo rules.
+    with pytest.raises(GateFailed, match="Interview rules not carried|Requirement without an executable example"):
         await h.build(order(h))
     folder = h.root / "orders" / "larkspur-order-1"
     analysis = json.loads((folder / "analysis.json").read_text())
+    uncarried = " ".join(r["quote"] for r in analysis["uncarried_interview_rules"])
+    assert "meal's price" in uncarried and "only with a photo" in uncarried
 
     # The customer's "320.00 EUR" never becomes an expected approval amount.
     rejected = {r["example"]: r["reasons"] for r in analysis["rejected_examples"]}

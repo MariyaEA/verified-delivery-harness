@@ -735,6 +735,72 @@ def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
     return notes
 
 
+# ---- interview rules carried by requirements -------------------------------
+# A clear interview sentence that states a rule (a modal, a limit, a cutoff or
+# a present-tense passive) about something the business's tools act on must be
+# the evidence of some requirement; otherwise no example, plan or check ever
+# sees it. Reports of what happened and remarks about a person's role are not
+# rules: they need both a rule signal and a business anchor.
+RULE_SIGNAL = re.compile(
+    r"(?i)\b(must|needs?|never|always|only|cannot|can't|should|shall|require[sd]?|approv\w*|unless|if|"
+    r"within|no later than|at least|or more|or less|up to|allowed|gets?|cutoffs?|deadlines?|appl(?:y|ies)|"
+    r"(?:is|are) \w+ed)\b")
+# Remarks about what a document says or omits describe the text, not a rule.
+COMMENTARY = re.compile(r"(?i)\b(?:it|the (?:page|policy|text|document))\s+(?:does not|doesn't|did not|didn't)\s+"
+                        r"(?:say|mention|cover|state)\b")
+GENERIC_TOOL_WORDS = {"get", "set", "list", "read", "post", "file", "update", "status", "create", "send",
+                      "request", "report", "find", "lookup", "search", "view", "add", "remove", "delete"}
+
+
+def _tool_words(tools):
+    words = set()
+    for name in tools:
+        for w in re.split(r"[_\W]+", str(name).casefold()):
+            if len(w) >= 4 and w not in GENERIC_TOOL_WORDS:
+                words.add(w.rstrip("s"))
+    return words
+
+
+def interview_rules(records, tools):
+    """Clear interview sentences that state a business rule, each with its
+    source ref, deduplicated by statement."""
+    anchors = _tool_words(tools)
+    out, seen = [], set()
+    for r in records:
+        reply = r.get("reply")
+        if not isinstance(reply, str) or unclear(reply, "text"):
+            continue  # unanswered, deflected and hedged replies state no rule
+        if r.get("topic") in ("example", "success"):
+            continue  # worked cases are oracles and goals are measures, not rules
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", reply):
+            sentence = sentence.strip()
+            if len(sentence.split()) < 4 or not RULE_SIGNAL.search(sentence) or COMMENTARY.search(sentence):
+                continue
+            words = {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", sentence.casefold())}
+            if not (money_mentions(sentence) or "#" in sentence
+                    or any(w.startswith(a) for w in words for a in anchors)):  # "refunded" names refund
+                continue
+            key = _statement(sentence)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"ref": f"interview:{r['key']}", "quote": sentence, "persona": r.get("persona")})
+    return out
+
+
+def uncarried_rules(rules, requirements, decisions=()):
+    """The interview rules no requirement's evidence states. A grounded
+    (non-default) decision the engine enforces directly, such as an approval
+    threshold or channel, also carries the sentence it quotes; a bare list of
+    channels does not, because nothing routes by it."""
+    quoted = [_statement(e.quote) for req in requirements for e in req.evidence]
+    quoted += [_statement(e.quote) for d in decisions if not d.default and d.id != "chat_channels"
+               for e in d.evidence]
+    return [rule for rule in rules
+            if not any(_statement(rule["quote"]) in q or (q and q in _statement(rule["quote"])
+                       and len(q.split()) >= 4) for q in quoted)]
+
+
 # ---- requirement coverage before generation --------------------------------
 
 def executable(example) -> bool:
