@@ -161,7 +161,8 @@ The 112 stage rows include 45 provider rows. Of 42 calls sent, 19 report $2.0781
 | [d640dac](evidence/final3-review/d640dac.txt) | 781 passed in 154.37 s | after the fallback and expression changes, Ruff passed for src, tests and scripts |
 | c7c1f67 | not recorded at this revision | **graded Final 3 submission** (main head); code of d640dac plus documents |
 | 78ba415 | 805 passed | pre-attempt-five fixes (approval authority, no-money approvals, business-zone day windows) |
-| 03e2653 | **815 passed** | merge of the interview-rule fix `2d001d1` (809 passed at `2d001d1`) |
+| 03e2653 | 815 passed | merge of the interview-rule fix `2d001d1` (809 passed at `2d001d1`) |
+| b75996e | **847 passed** (191 s) | lead-time conflicts, photo-gated money, revision and configuration attribution, per-delivery and per-order accounting, repository receipts (`tests/generic/test_limitations.py`, 32 tests) |
 | 4f957a0 | 811 passed (183 s) | Final 3 resubmission code: repeated financial checks, recorded isolation, per-delivery attribution, trace and cost reports |
 
 The review runs used the existing project interpreter in a separate worktree with a clean environment, local `src` on `PYTHONPATH` and `python -m pytest -q -p no:cacheprovider`. No paid provider or live service was required.

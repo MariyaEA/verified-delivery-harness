@@ -83,8 +83,10 @@ All paths are under `src/verified_delivery_harness/`, with line numbers at `03e2
 ### I. Limitations to state plainly
 - No live Larkspur change.
 - No live run of any fix made after attempt three.
-- The conflict between the 48-hour window and the cutoff table isn't detected.
-- Photo evidence depends on ticket fields the tool doesn't document.
+- The 48-hour window against the cutoff table is now detected (`generic/conflicts.py`, `b75996e`): discovery asks once, and without a clear choice the build stops. It fires on attempt four's real evidence. Not run live, and only lead-time and weekday-table shapes are recognized.
+- Photo-gated money: a paying rule must require the photo from data and never assume it (`realism.evidence_gate_findings`); an absent field means no money. The live ticket tool documents no response fields, so the field name is still unconfirmed live.
+- Rehearsal rows now carry the real revision and a configuration fingerprint; the `2d001d1` rehearsal rows keep `@test` (history isn't rewritten).
+- Repository receipts exist from `b75996e`. Earlier repositories are traced through GitHub's metadata, which doesn't name the creating account.
 - The examiner's source code is readable in this repository. Isolation covers what the builder model is given and what it produces.
 
 See CLAIMS.md "Open limitations".
@@ -122,7 +124,7 @@ Read [CHECKS.md](CHECKS.md) for the full table. In short:
 
 ```sh
 uv sync --locked
-uv run pytest -q                                           # 815 passed at 03e2653
+uv run pytest -q                                           # 847 passed at b75996e
 uv run python scripts/decision_trace.py                    # rebuilds docs/DECISION_TRACE.md from committed records
 uv run python scripts/traceability.py                      # rebuilds docs/TRACEABILITY.md from saved GitHub records
 uv run python scripts/cost_report.py                       # rebuilds docs/COSTS.md and ledger/summary.json

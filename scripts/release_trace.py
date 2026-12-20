@@ -92,7 +92,10 @@ def larkspur(out):
             (f"Repository `{gh['repo']}` ({gh['visibility']}). Every commit and issue in the saved GitHub record is "
             f"authored by `{gh['commits'][0]['author']}`, the harness's GitHub App identity; the repository is "
             "created through the same App installation token (`src/verified_delivery_harness/generic/forge.py`). "
-            "No committed record captures the repository-creation call itself."), "",
+            "No receipt of the creation call exists for this run (receipts were added in `b75996e`). GitHub's "
+            "own metadata places the creation inside this run's render-and-commit stage, under the harness "
+            "organization, with the first issue opened by the App bot "
+            "([repository-provenance.json](../verification/larkspur/repository-provenance.json))."), "",
             "### Statement to requirement to rule to check", ""]
     chain(out, analysis, mold, ver, records, pages, gh["issues"])
     out += ["", "### Build, routing and release (ledger rows for the released build)", "",

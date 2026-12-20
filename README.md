@@ -34,12 +34,13 @@ The official Larkspur Pantry run (2026-12-19 to 20, four attempts; the third rel
 
 ```sh
 uv sync --locked
-uv run pytest -q                      # 815 tests at 03e2653
+uv run pytest -q                      # 847 tests at b75996e
 uv run ruff check src tests scripts
 uv run python scripts/rehearse_generic.py --out /tmp/rehearsal   # about 35 s, mock Gemini
 uv run python scripts/rehearse_generic.py --model-provider openrouter --out /tmp/rehearsal-or
 uv run python scripts/reconcile_results.py    # RESULTS stage table against the ledgers
 uv run python scripts/release_trace.py         # rebuilds docs/RELEASE_TRACE.md
+uv run python scripts/repository_provenance.py # product repositories against the ledgers (offline)
 ```
 
 `tests/generic/` exercises the generic path end to end in process. `scripts/rehearse_generic.py` runs the real relay process against mock external services over real HTTP (see [RESULTS.md](RESULTS.md) for exactly what is real and what is mocked). Neither contacts the live World, the live Relay, GitHub or a model provider.
