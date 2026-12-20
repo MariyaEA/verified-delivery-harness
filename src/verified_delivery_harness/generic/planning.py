@@ -81,7 +81,12 @@ def _notify_tool(tools):
 
 def deterministic_new(product_id, client, analysis, tools, version):
     notify = _notify_tool(tools)
-    events = [e for e in webhooks(tools) if e != "approval.decided"]
+    # Documented webhooks plus the event types the verified examples deliver
+    # (attempt four: tickets arrive as ticket.created, which no tool
+    # description calls a webhook, so the fallback handled none of them).
+    events = sorted({e for e in webhooks(tools) if e != "approval.decided"}
+                    | {e.event for e in analysis["examples"]
+                       if not e.event.startswith("schedule:") and e.event != "approval.decided"})
     chan = next((d for d in analysis["decisions"] if d.id == "approval_channel"), None)
     verified = realism.verified_channels({"decisions": analysis["decisions"],
                                           "requirements": analysis["requirements"], "examples": []})

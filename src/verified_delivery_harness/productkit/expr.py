@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
-MAX_LENGTH = 400
+MAX_LENGTH = 1000  # attempts three and four: real multi-clause conditions reached 466
 
 
 class ExprError(ValueError):
