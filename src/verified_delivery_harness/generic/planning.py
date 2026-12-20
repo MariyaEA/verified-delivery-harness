@@ -29,7 +29,8 @@ from . import realism
 from .catalog import app_catalog, classify, planner_view, webhooks
 from .models import write_diagnostic
 
-LANGUAGE = """Mold rules. Each rule: id, title, requirement_ids, trigger
+LANGUAGE = """Mold rules. Each rule: id, title, requirement_ids (requirement ids; a rule
+that moves no money may instead cite the decision it applies as "decision:<id>"), trigger
 {kind:event,event:"a.b"} or {kind:schedule,daily_at:"HH:MM",timezone:"UTC" (IANA)|every_minutes:N},
 subject (expression naming the business identity, e.g. "'booking:' + event.booking_id"),
 reads [{name, tool, args}], optional foreach (expression giving a list; 'item'

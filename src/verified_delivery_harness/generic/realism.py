@@ -94,6 +94,14 @@ def plan_findings(mold, observed_fields=frozenset()) -> list[str]:
     errors = []
     verified = verified_channels(mold)
     decisions = {_get(d, "id"): d for d in _get(mold, "decisions", []) or []}
+    # Fields every verified example of an event carries: a rule must not
+    # require an identifier the event does not deliver (attempt four read
+    # event.order_id on tickets that carry only ticket_id).
+    carried = {}
+    for ex in _get(mold, "examples", []) or []:
+        ev, payload = _get(ex, "event") or "", _get(ex, "payload") or {}
+        if ev and not ev.startswith("schedule:") and isinstance(payload, dict):
+            carried[ev] = carried[ev] & set(payload) if ev in carried else set(payload)
     for rule in _get(mold, "rules", []) or []:
         rid = _get(rule, "id")
         trigger = _get(rule, "trigger")
@@ -102,6 +110,12 @@ def plan_findings(mold, observed_fields=frozenset()) -> list[str]:
         for text in _strings({k: v for k, v in dumped.items() if k not in ("title", "summary", "requirement_ids")}):
             for field in EVENT_FIELD.findall(text):
                 if schedule and field in SCHEDULE_FIELDS:
+                    continue
+                event = _get(trigger, "event")
+                if not schedule and event in carried and field not in carried[event] and field not in observed_fields:
+                    errors.append(
+                        f"rule {rid}: event.{field} is not carried by live deliveries ({event} examples carry "
+                        f"only {sorted(carried[event])}); read it from a documented tool via the record those identify")
                     continue
                 if not schedule and (identifier(field) or field in observed_fields):
                     continue

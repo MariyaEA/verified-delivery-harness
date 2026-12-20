@@ -373,8 +373,15 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
         if rule.id in rule_ids:
             errors.append(f"{where}: duplicate id")
         rule_ids.add(rule.id)
-        if not set(rule.requirement_ids) <= requirement_ids or not rule.requirement_ids:
-            errors.append(f"{where}: unknown or missing requirement ids")
+        # A rule that moves no money may instead cite the evidenced business
+        # decision it applies ("decision:<id>", e.g. a hand-off list or a
+        # routing channel); money always traces to a requirement.
+        moves_money = any(s.money for g in (rule.steps, rule.otherwise, rule.handoff, rule.on_rejected)
+                          for s in g or []) or rule.amount is not None
+        citable = requirement_ids | ({f"decision:{d.id}" for d in mold.decisions} if not moves_money else set())
+        if not set(rule.requirement_ids) <= citable or not rule.requirement_ids:
+            errors.append(f"{where}: unknown or missing requirement ids (cite a requirement id"
+                          + ("" if moves_money else ", or decision:<id> for a rule that moves no money") + ")")
         fe = rule.foreach is not None
         unsafe_items = False
         if fe:

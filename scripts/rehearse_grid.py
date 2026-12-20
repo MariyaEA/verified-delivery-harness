@@ -123,6 +123,25 @@ async def main(options):
         live = StageRouter(h.ledger, routes={"analysis": builder, "planning": planner, "evaluation": examiner},
                            budget=budget)
         h.router = live
+    if options.claude_code:
+        # The locally authenticated Claude Code CLI (subscription, no API key)
+        # builds; a free Gemini model runs the advisory cross-check.
+        from dotenv import dotenv_values
+
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+        gkey = os.getenv("GEMINI_API_KEY") or dotenv_values(ROOT / ".env").get("GEMINI_API_KEY") or ""
+        os.environ.update(GEMINI_API_KEY=gkey, HARNESS_MODEL_PROVIDERS="claude-code,gemini",
+                          HARNESS_EXAMINER_CROSSCHECK="advisory", HARNESS_MODEL_TIMEOUT="300",
+                          GEMINI_FALLBACK_MODEL="")
+        for name in ("OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENROUTER_EXAMINER_MODEL", "NVIDIA_API_KEY"):
+            os.environ.pop(name, None)
+        builder = "claude-code:" + options.claude_model
+        budget = Budget.from_env()
+        budget.max_calls = options.max_calls
+        budget.max_tokens = 1_000_000
+        live = StageRouter(h.ledger, routes={"analysis": builder, "planning": options.planner or builder,
+                                             "evaluation": "gemini:" + options.gemini_examiner}, budget=budget)
+        h.router = live
     h.pipeline = h.make_pipeline()
     order = h.order(client_name="Solstice Cooperative", request_text=ORDER, virtual_now="2026-03-13T07:55:00Z")
     await h.build(order)
@@ -151,7 +170,7 @@ async def main(options):
             h.heartbeat()
             await asyncio.sleep(3)
 
-    if (options.live or options.gemini or options.nvidia) and options.reuse_base:
+    if (options.live or options.gemini or options.nvidia or options.claude_code) and options.reuse_base:
         h.pipeline.router = live  # the change is analysed and planned by the real builder model
     beat = asyncio.create_task(heartbeat())
     try:
@@ -193,6 +212,8 @@ if __name__ == "__main__":
     parser.add_argument("--gemini-examiner", default="gemini-3.5-flash")
     parser.add_argument("--gemini-fallback", default="gemini-3.5-flash")
     parser.add_argument("--max-calls", type=int, default=16)
+    parser.add_argument("--claude-code", action="store_true", help="Claude Code CLI builder (subscription)")
+    parser.add_argument("--claude-model", default="sonnet")
     parser.add_argument("--nvidia", action="store_true", help="free NVIDIA API Catalog builder (no paid provider)")
     parser.add_argument("--nvidia-builder", default="nvidia/nemotron-3.5-super-vl-120b-a12b")
     parser.add_argument("--nvidia-examiner", default="qwen/qwen4-35b-a3b")
