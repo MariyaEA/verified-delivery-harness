@@ -2,7 +2,7 @@
 
 *This audit was written for the graded revision `c7c1f67`. The resubmission answers its open points with generated records: [DECISION_TRACE.md](DECISION_TRACE.md), [TRACEABILITY.md](TRACEABILITY.md), [CHECKS.md](CHECKS.md), [COSTS.md](COSTS.md) (per-delivery and per-change accounting, routing compared on one order) and [INTERVIEW_GUIDE.md](INTERVIEW_GUIDE.md). Where a statement below conflicts with those, they are current.*
 
-The last accepted Larkspur build came from attempt three. [Attempt four](../verification/larkspur/larkspur-final-4/) stopped after two failed analysis gates and two failed product suites. Its three recovery records show failed-to-queued transitions under operator authorization. Neither a replacement release nor a new grade appears in the export. The earlier 2b and 3 requeues are also interventions. Only the repair within a build was automatic.
+The last accepted Larkspur build came from attempt three. [Attempt four](../verification/larkspur/larkspur-final-4/) stopped after two failed analysis gates and three failed product suites. Its four recovery records show failed-to-queued transitions under operator authorization. Neither a replacement release nor a new grade appears in the export. The earlier 2b and 3 requeues are also interventions. Only the repair within a build was automatic.
 
 ## Discovery and molds
 

@@ -1,0 +1,12 @@
+.................................                                        [100%]
+=============================== warnings summary ===============================
+tests/generic/test_final3_checks.py::test_money_tools_come_from_the_documented_schema
+  tests/generic/test_final3_checks.py:87: PytestWarning: The test <Function test_money_tools_come_from_the_documented_schema> is marked with '@pytest.mark.asyncio' but it is not an async function. Please remove the asyncio mark. If the test is not marked explicitly, check for global marks applied via 'pytestmark'.
+    def test_money_tools_come_from_the_documented_schema():
+
+tests/generic/test_final3_checks.py::test_isolation_fails_when_check_material_leaks
+  tests/generic/test_final3_checks.py:95: PytestWarning: The test <Function test_isolation_fails_when_check_material_leaks> is marked with '@pytest.mark.asyncio' but it is not an async function. Please remove the asyncio mark. If the test is not marked explicitly, check for global marks applied via 'pytestmark'.
+    def test_isolation_fails_when_check_material_leaks(tmp_path):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+33 passed, 2 warnings in 42.06s

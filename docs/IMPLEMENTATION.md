@@ -138,4 +138,4 @@ See [CLAIMS.md](../CLAIMS.md). The most important: the deterministic planner aut
 - **Adaptive discovery**: one specific question per business tool routed by role, model-written follow-ups validated before asking, stock deflections detected, honest accounting under outages.
 - **Durable changes**: transient order and change failures retry with bounded backoff before credential expiry; a failed change keeps the verified release serving with money writes held.
 
-Offline at 0b7ecc5 (759 tests; real Helium rehearsal reached a verified initial release). Not proven against the live World, and no real-model change has been activated end to end.
+Offline at 0b7ecc5 (759 tests; real Helium rehearsal reached a verified initial release). A [later real-model rehearsal](../evidence/rehearsal-78ba415-claude-code/) activated a change against the mock World. No Larkspur change was activated.

@@ -1,6 +1,6 @@
 # Interview guide
 
-Every reference below is to **code revision `4f957a0`** on branch `final3-resubmit`. Later commits on that branch change documents, evidence and the output formatting of two report scripts only. To check: `git diff --stat 4f957a0 HEAD -- src tests` prints nothing. The graded Final 3 revision was `c7c1f67`, and the Larkspur release was built by harness `229e39a` ([TRACEABILITY.md](TRACEABILITY.md)).
+Line references use **implementation `4f957a0`**. Verify the source and tests with `git diff 4f957a0 HEAD -- src tests`. The resubmission also updates reports, evidence and the scripts that generate them. [Traceability](TRACEABILITY.md) distinguishes the graded revision `c7c1f67` from the Larkspur builder `229e39a`.
 
 ## 1. The pipeline in one pass
 

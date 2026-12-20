@@ -2,6 +2,12 @@
 
 Live results (Larkspur Pantry on Sim Hours, December 19–20) are marked **live**. Everything else is an offline result: local tests or rehearsals with mocked external services. Attempt three's graded result, reported by Sim Hours after the run, is **46/100** (below). Earlier Halden results are in [docs/halden/RESULTS.md](docs/halden/RESULTS.md).
 
+## Resubmission verification
+
+The [examiner and routing run](evidence/final3-corrections/target.log) passed 33 tests, including planted financial errors, builder isolation, runtime attribution and changeover under load. Pytest warned about two synchronous tests carrying an asyncio marker. The [evidence and preflight run](evidence/final3-corrections/trace.log) passed 24 tests, including the 16 retained preflight cases. These are targeted offline runs. The full-suite figure below belongs to the earlier implementation run.
+
+The [decision trace](docs/DECISION_TRACE.md) documents what the interviews established and which defaults remained. The [release reconciliation](docs/TRACEABILITY.md) uses saved GitHub records. The [check results](docs/CHECKS.md#observed-results) distinguish the live gate from the stricter offline examiner. [Cost accounting](docs/COSTS.md) excludes refused requests and separates each mock change from the initial build.
+
 ## Official score (larkspur-final-3, release 1.0.0)
 
 | Dimension | Score |
@@ -25,13 +31,14 @@ Run `01a29182-857f-7494-9c5a-ca5f71ed0d8e`. No release was published, no deliver
 | 1 | 6f3e568 | Nemotron (NVIDIA) / not reached | analysis coverage | 4 requirements without a valid example; 13 examples quoted paraphrased evidence |
 | 2 (operator recovery 1) | e7a90e5 | Nemotron / not reached | analysis coverage | 2 requirements uncovered; examples expected nothing observable (correctly refused) |
 | 3 (operator recovery 2) | 7b91e96 | Claude Code Sonnet (Pro subscription, CLI) / Helium | product tests 4/9; repair found no valid replacement | harness test-World defect for argument-less reads; oracle used an undocumented argument (`note` instead of `text`) |
-| 4 (operator recovery 3, final) | 5ee088a | Claude Code Sonnet / Helium | product tests 4/9; repair found no valid replacement | plan and its repair failed validation; 5 examples got `rejected` (no rule handled the event) instead of `handled`/`deferred` |
+| 4 (operator recovery 3) | 5ee088a | Claude Code Sonnet / Helium | product tests 4/9 | No rule handled the ticket event. Five examples were rejected. |
+| 5 (operator recovery 4) | d640dac | Claude Code Sonnet for both stages | product tests 4/9 | The plan failed validation. The token budget blocked both repair requests. The fallback posted to chat but missed the required business actions. |
 
-Each recovery was authorized by the operator and made with `scripts/recover_order.py`: a database backup, one transition (failed to queued) for the one order, every other table verified unchanged, a `recovery` ledger row (not a model call) and `recovery-N.json`. Discovery answers and model-call accounting were preserved (the reported 20/20 budget count cannot be reconciled to the 18 exported provider rows). Model cost: NVIDIA and Gemini free tiers (cost unavailable, not zero); Claude Code calls were covered by the Pro subscription with extra usage disabled (cost recorded as unavailable). Harness fixes made during the attempt (all with offline tests, full suite 780 passed at 5ee088a): incremental coverage rounds with rejection feedback (6f3e568), verbatim-evidence snapping (d527fe2), the recovery command (e7a90e5), the Claude Code CLI provider (7b91e96), argument-less fixture reads and explicit null tests (3fa3bd3), deferred step-only reads and removal of undocumented oracle arguments (5ee088a).
+The [fourth recovery](verification/larkspur/larkspur-final-4/recovery-4.json) raised the call limit from 20 to 25. The token limit still applied. The [complete ledger](ledger/larkspur/larkspur-final-4-stages.jsonl) shows 21 calls sent, two refused for tokens and four separate recovery rows. The [final product tests](verification/larkspur/larkspur-final-4/product-tests-1.0.0.json) show two incorrect handled statuses and three missing reply or subscription actions. No repair passed the gate.
 
-### After the final failed candidate
+### Fallback used on the final try
 
-At `d640dac` the fallback planner adds event types present in examples, excluding scheduled and approval events from that addition. This covers `ticket.created` even when the catalog omits a webhook description. The expression length limit increased from 400 to 1,000 characters to accommodate longer conditions. See [planning](src/verified_delivery_harness/generic/planning.py) and [expressions](src/verified_delivery_harness/productkit/expr.py). These edits postdate the failed candidate. No live release demonstrates their effect.
+At `d640dac` the fallback planner adds event types present in examples, excluding scheduled and approval events from that addition. This covers `ticket.created` even when the catalog omits a webhook description. The expression length limit increased from 400 to 1,000 characters to accommodate longer conditions. See [planning](src/verified_delivery_harness/generic/planning.py) and [expressions](src/verified_delivery_harness/productkit/expr.py). These changes reached the last candidate, which still failed five examples.
 
 ## Remediation after the score (offline; b4d3b9a, 0b7ecc5)
 
@@ -47,7 +54,7 @@ Generic fixes for each failure class, with regression tests (CLAIMS G19, G20): c
 | Real Helium rehearsal 1 (`gemini-helium` builder) | initial build: product tests 14/14, mutants 7/7, examiner 59/60. The one failure was an examiner defect (a correct negative schedule example marked untraced), fixed in 0b7ecc5 | b4d3b9a |
 | Real Helium rehearsal 2 (hard cap 10 Helium requests) | **initial release 1.0.0 verified and activated** (product tests 16/16, examiner 78/78, mutants 7/7; settlement, duplicates and approval continuation matched the independent expectations). **Change not activated**: the 11th Helium request (change planning) was refused by the cap; the deterministic fallback could not express the change, so 1.0.0 kept serving | 0b7ecc5 |
 
-**Not proven:** none of the remediation has run against the live World, and no real-model change has been activated end to end. The real-model evidence is rehearsal 2's initial release only.
+**Scope of evidence.** The [later Claude Code rehearsal](evidence/rehearsal-78ba415-claude-code/) activated 1.0.0 and 1.1.0 on a mocked World. [Re-examination](docs/CHECKS.md#observed-results) passed 72/72 and 71/71 respectively. The live Larkspur release passed 34/34 original checks but only 42/46 on offline re-examination. No new live release validates the fixes.
 
 ## Live external checks (operator-run, 2026-12-19)
 
@@ -92,7 +99,7 @@ No delivery moved money or posted an unverified amount; every failure ended defe
 
 Attempt three's interviews: 33 questions, **4 answered**; 25 failed during the World outage (each tried twice, both counted) and 4 were refused locally as over budget. The mold therefore used conservative defaults for the approval channel, schedules, people-only terms, outage minutes and reply style.
 
-### Model usage for December 19 (live, from the ledgers)
+### Model usage for December 19–20
 
 Reconciled by `scripts/cost_report.py` ([docs/COSTS.md](docs/COSTS.md), `ledger/summary.json`). A model call is a request actually sent. Requests a budget refused before sending are counted separately. The earlier table counted one refused Sonnet request as a call and stopped at attempt three.
 
@@ -122,16 +129,16 @@ On December 19 automatic repair ran four times: three unsuccessful (`no_valid_re
 | 3 | evaluation | 3 | 4.147 | 0.0001685 |
 | 3 | activation | 1 | 2.467 | — |
 | 3 | release | 1 | — | — |
-| 4 | analysis | 20 | 872.484 | — |
-| 4 | planning | 8 | 845.376 | — |
-| 4 | implementation | 6 | 257.763 | — |
-| 4 | recovery | 3 | — | — |
+| 4 | analysis | 24 | 935.380 | — |
+| 4 | planning | 12 | 950.159 | — |
+| 4 | implementation | 9 | 269.699 | — |
+| 4 | recovery | 4 | — | — |
 
-The 100 stage rows include 40 model rows, one of which was refused before dispatch. Recorded spend is $2.0781665. Attempt four adds 9 NVIDIA, 3 Claude Code and 6 Gemini rows with 258,661 input and 79,123 output tokens reported in total. No price is recorded for those rows. The separate [Halden ledger](ledger/events.jsonl) records 12.220 s for build and verification together. Its model costs and individual stage times are unavailable.
+The 112 stage rows include 45 provider rows. Of 42 calls sent, 19 report $2.0781665 in aggregate and 23 have unavailable prices. Three other requests were refused before dispatch. Attempt four sent nine NVIDIA, six Claude Code and six Gemini requests. The [Halden ledger](ledger/events.jsonl) records 12.220 seconds for build and verification together. Its individual stage times and prices are unavailable.
 
-**Per delivery and change.** Attempt three recorded $0.5629785 of build and evaluation spend. Allocating that across 85 answers gives $0.00662 per answer. This allocation excludes unpriced work and other attempts. The [events](deliveries/larkspur-final-3-events.jsonl) provide timestamps without request start times or individual costs. Runtime latency and cost per request are unknown. There were no accepted Larkspur changes, so time and cost per accepted change are undefined. Halden change acceptance and costs cannot be established from the single ledger entry.
+**Per delivery and change.** [85 requests](deliveries/larkspur-final-3-events.jsonl) were served by 1.0.0 with zero recorded runtime model calls. The mold declared no extraction. Allocating the $0.5629785 attempt-three build and evaluation spend across 85 answers gives $0.00662 per answer. Actual end-to-end latency and infrastructure costs are unavailable. No Larkspur change was accepted. [Rehearsal changes](docs/COSTS.md#change-orders) are counted separately.
 
-**Routing evidence.** On 2b, invalid Sonnet output and then a spend refusal each triggered Flash Lite fallback. Both fallback rows returned output. Neither try shipped. On attempt three, the separate Luna cross-check cost $0.0001685 and found two unstated decisions. Sonnet repair cost $0.089496 and took the final candidate from 6/9 to 9/9. On attempt four, free-tier Nemotron analysis failed coverage twice. Switching to subscription Sonnet for analysis after those failures produced two covered results. Helium planning kept the work on the free tier but both builds passed only 4/9 tests. Code and interview inputs also changed, so these observations cannot isolate a model effect.
+**Routing evidence.** On 2b, invalid Sonnet output and then a spend refusal each triggered Flash Lite fallback. Both fallback rows returned output. Neither try shipped. On attempt three, the separate Luna cross-check cost $0.0001685 and found two unstated decisions. Sonnet repair cost $0.089496 and took the final candidate from 6/9 to 9/9. On attempt four, Nemotron analysis failed coverage twice. The three subsequent Sonnet analyses reached planning. Helium planning kept the work on the free tier but both builds passed only 4/9 tests. Moving planning to Sonnet on the last try still yielded 4/9 after fallback. Code and interview inputs also changed, so these observations cannot isolate a model effect.
 
 ## Regression tests by revision (offline)
 

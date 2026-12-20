@@ -116,10 +116,9 @@ def main():
            ("| Harness that built and released Larkspur 1.0.0 (attempt three) | `229e39a` | 2026-12-19 17:41 UTC | "
            "release commit trailer `Harness:` and the attempt-three ledger |"), ""]
     if h["head"].startswith("c7c1f67"):
-        out += [("The interviewer was given a different commit and date: the graded repository is `c7c1f67` "
-                "(2026-12-20 04:34:56 UTC), while the Larkspur release was built by harness `229e39a` on 2026-12-19, and "
-                "the previous RELEASES.md named `0b7ecc5` as the submission. Both are ancestors of `c7c1f67`; the release "
-                "evidence in this repository is the attempt-three record, built at `229e39a`."), ""]
+        out += [("The graded head was `c7c1f67`. The release trailer names `229e39a`. "
+                 "The earlier remediation revision `0b7ecc5` also precedes the graded head. "
+                 "The corrected implementation at `4f957a0` and the graded history were merged at `69100be`."), ""]
     for run, product in RUNS.items():
         out += [f"## {run}", ""]
         rows = ledger(run)

@@ -39,9 +39,9 @@ Every claim names the file that supports it at this revision. **Live** means the
 
 ## Corrections to the graded submission
 
-- Submission revision: RELEASES.md named `0b7ecc5`. The graded `main` head was `c7c1f67`, and the Larkspur release was built by `229e39a`.
-- Model calls: "22 calls" counted a refused request and left out attempt four. Now 42 sent and 3 refused, with attempt four's costs unavailable rather than zero.
-- Test count: README said 759. That was `0b7ecc5`; now 811 at `4f957a0`.
+- The [graded revision](docs/TRACEABILITY.md) was `c7c1f67`. The live release was built by `229e39a`. The earlier remediation revision `0b7ecc5` was neither.
+- The December 19 subtotal of 22 provider rows included one refusal. The complete ledger through December 20 has 42 sent and three refused. Of the sent calls, 23 lack prices.
+- The historical 759 tests were at `0b7ecc5`. The recorded full-suite result for `4f957a0` is 811 passes. See [results by revision](RESULTS.md#regression-tests-by-revision-offline).
 - Matrix rows that said "no real model call yet", "real-model mode prepared, not run" and "no Larkspur repository yet" were obsolete. Real-model runs and three Larkspur repositories exist (see the tables above).
 - Providers: Claude Code (build stages only, refused on runtime routes) and NVIDIA are in the code. The previous text called NVIDIA unfinished and excluded.
 - Attempt four's product repository was not listed. It now is, with its never-pushed candidates.
@@ -52,7 +52,7 @@ Every claim names the file that supports it at this revision. **Live** means the
 - **L1. Interview-only rules can be dropped.** Analysis isn't forced to turn every clear interview rule into a requirement: meal-price refunds, photo-only store credit, office approval and the cutoff table in attempt four. Nothing flags the omission. This is the likely main cause of 0/42 outcomes. Not fixed in this revision.
 - **L2. The policy's 48-hour change window and the kitchen's cutoff table conflict.** No check detects that.
 - **L3. Photo evidence** depends on ticket fields the tool doesn't document.
-- **L4. No live change activation and no live remediation run.** Every post-attempt-three fix is proven offline only.
+- **L4. Live evidence.** Later attempts exercised some fixes, but none produced a new Larkspur release. The change activation and stronger examiner results are offline evidence.
 - **L5. Unavailable costs:** Gemini free tier, Claude Code subscription and NVIDIA free tier report no cost.
 
 ## History of gaps (as recorded at the time; G3, G4, G5 and G11 are superseded by the tables above)
@@ -108,7 +108,7 @@ Every claim names the file that supports it at this revision. **Live** means the
 - **Money.** The validator uses schema fields, explicit currency metadata, linked business text and the declared rule amount. It cannot prove the semantics of an opaque tool. An active plan permits one payment per rule and subject. Split transfers have no aggregate authorization contract and fail closed within that plan. Distinct rules and subjects still depend on correct business identities. World-side idempotency, correct approval records and stable identifiers remain external dependencies.
 - **Second business.** `scripts/rehearse_grid.py` runs discovery, planning, generated product tests, mutation checks, activation and change reporting against an in-process solar World and local forge. The offline provider uses recorded logic. `tests/fixtures/grid_expected.json` supplies separate settlement and scheduling assertions. The runner compares actual World writes against it. It does not exercise HTTP Relay transport. The opt-in live mode uses OpenRouter for analysis, planning and advisory evaluation with a mock World. No paid run is claimed.
 
-- **G22. Attempt four (live, no release).** Four tries on one order (three operator-authorized recoveries with `scripts/recover_order.py`) stopped at analysis coverage twice and at product tests twice; nothing was published and no money moved. Fixes made during the attempt are listed in RESULTS.md with their revisions and offline tests. Not proven: any of those fixes producing a verified live release. Operator recovery of a failed order is disclosed, not hidden: each one has a backup, a ledger row and a record.
+- **G22. Attempt four.** [Five tries](RESULTS.md#attempt-four-larkspur-final-4-live-2026-12-20-no-release) stopped twice at coverage and three times at product tests. Four [operator recovery records](verification/larkspur/larkspur-final-4/) document the transitions. No candidate shipped.
 ## Not claimed
 
 No live change order, no live validation of the remediation (G19, G20) or of the resubmission checks, no real-model change activation against the live World, no score beyond attempt three's 46/100, no release from attempt four, and no closure rate.

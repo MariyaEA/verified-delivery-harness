@@ -59,10 +59,10 @@ def totals(rows):
         "input_tokens": sum(r.get("input_tokens") or 0 for r in calls),
         "output_tokens": sum(r.get("output_tokens") or 0 for r in calls),
         "calls_without_token_counts": sum(1 for r in calls if r.get("input_tokens") is None),
-        "reported_cost_usd": round(sum(r["cost_usd"] for r in reported), 6),
+        "reported_cost_usd": round(sum(r["cost_usd"] for r in reported), 7),
         "calls_with_reported_cost": len(reported),
         "calls_with_cost_unavailable": len(calls) - len(reported),
-        "model_seconds": round(sum(r.get("duration_ms") or 0 for r in calls) / 1000, 1),
+        "model_seconds": round(sum(r.get("duration_ms") or 0 for r in calls) / 1000, 5),
     }
 
 
@@ -82,15 +82,16 @@ def deliveries():
     for e in events:
         if e.get("stage") == "decided" or e.get("request_id") not in final:
             final[e["request_id"]] = e
-    runtime = [r for r in rows_of(ROOT / "ledger/larkspur/larkspur-final-3-stages.jsonl") if r.get("stage") == "runtime"]
+    rows, _ = dedup(rows_of(ROOT / "ledger/larkspur/larkspur-final-3-stages.jsonl"))
+    runtime = [r for r in rows if r.get("stage") == "runtime" and is_call(r)]
     return {
         "source": "deliveries/larkspur-final-3-events.jsonl",
         "deliveries": len(final),
         "by_status": dict(Counter(e.get("status") for e in final.values())),
         "by_serving_version": dict(Counter(e.get("served_by_version") for e in final.values())),
         "runtime_model_calls": len(runtime),
-        "runtime_note": ("the 1.0.0 mold declared no extraction fields, so no delivery called a model; "
-                         "per-delivery model cost was therefore zero calls, not an unavailable figure. "
+        "runtime_note": ("The 1.0.0 mold declared no extraction fields. "
+                         "Each delivery incurred zero runtime model charges. Other serving costs and latency are unknown. "
                          "Runtime calls are now attributed to their delivery in the ledger "
                          "(product_id, version, note 'delivery:<id>')."),
     }
@@ -110,6 +111,7 @@ def main():
             "routes_used": sorted({f"{r['stage']}: {r['provider']}:{r['model']}" for r in rows if is_call(r)}),
             "operator_recoveries": sum(1 for r in rows if r.get("stage") == "recovery"),
         }
+    changes = {}
     for path in sorted((ROOT / "evidence").glob("*/ledger-stages.jsonl")):
         rows, dropped = dedup(rows_of(path))
         report["duplicates_removed"][str(path.relative_to(ROOT))] = dropped
@@ -120,13 +122,20 @@ def main():
             "by_order": by(rows, "order_id"),
             "by_stage_and_model": by(rows, "stage", "provider", "model"),
         }
+        # Count only orders that reached the mock World change-live marker.
+        live = {r["order_id"] for r in rows if r.get("stage") == "release"
+                and r.get("outcome") == "live" and r.get("order_id")}
+        if live:
+            changes[path.parent.name] = {
+                oid: totals([r for r in rows if r.get("order_id") == oid and r.get("stage") != "runtime"])
+                for oid in sorted(live)
+            }
     official = [r for run in OFFICIAL for r in dedup(rows_of(ROOT / "ledger/larkspur" / f"{run}-stages.jsonl"))[0]]
     report["official_total"] = totals(official)
     report["deliveries"] = deliveries()
     report["accepted_changes"] = {
         "official": "none: no change order reached a Larkspur release (change 0/2 in the graded result)",
-        "rehearsals": {name: data["by_order"] for name, data in report["rehearsals"].items()
-                       if any("change" in k for k in data["by_order"])},
+        "rehearsals": changes,
     }
     (ROOT / "ledger" / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
     (ROOT / "docs" / "COSTS.md").write_text(markdown(report))
@@ -159,19 +168,22 @@ def markdown(r):
                  f"{t['output_tokens']:,} output tokens, reported cost {money(t)}."), "",
             "### Per stage and model", ""]
     for run, d in r["runs"].items():
-        out += [f"**{run}** (harness {', '.join(d['harness_revisions'])}; operator recoveries: {d['operator_recoveries']})", "",
-                "| Stage / provider / model | Calls | Tokens in / out | Reported cost |", "| --- | --- | --- | --- |"]
+        out += [f"**{run}** (harness {', '.join(d['harness_revisions'])}; explicit recovery rows: {d['operator_recoveries']})", "",
+                "| Stage / provider / model | Calls | Tokens in / out | Reported cost | Model seconds |", "| --- | --- | --- | --- | --- |"]
         for k, s in d["by_stage_and_model"].items():
-            out.append(f"| {k} | {s['model_calls']} | {s['input_tokens']:,} / {s['output_tokens']:,} | {money(s)} |")
+            out.append(f"| {k} | {s['model_calls']} | {s['input_tokens']:,} / {s['output_tokens']:,} | {money(s)} | {s['model_seconds']} |")
         out.append("")
     dv = r["deliveries"]
     if dv:
         out += ["## Per delivery (larkspur-final-3, release 1.0.0)", "",
                 (f"{dv['deliveries']} deliveries; status {dv['by_status']}; serving version {dv['by_serving_version']}; "
                  f"runtime model calls: {dv['runtime_model_calls']}. {dv['runtime_note']}"), ""]
-    out += ["## Change orders", "", f"Official: {r['accepted_changes']['official']}.", ""]
+    out += ["## Change orders", "", f"Official Larkspur changes: {r['accepted_changes']['official']}.", ""]
+    out += [("Only rehearsal orders with a release row marked `live` are included below. "
+            "Model seconds sum sent requests for that order, excluding runtime. "
+            "They exclude non-model work and cannot measure end-to-end change latency."), ""]
     for name, orders in r["accepted_changes"]["rehearsals"].items():
-        out.append(f"- Rehearsal `{name}`: " + "; ".join(f"order {k}: {v['model_calls']} calls, {money(v)}" for k, v in orders.items()))
+        out.append(f"- Rehearsal `{name}`: " + "; ".join(f"order {k}: {v['model_calls']} calls, {v['model_seconds']} model seconds, {money(v)}" for k, v in orders.items()))
     out += ["", "## Rehearsals", "", "| Rehearsal | Model services | Model calls | Tokens in / out | Reported cost |",
             "| --- | --- | --- | --- | --- |"]
     for name, d in r["rehearsals"].items():

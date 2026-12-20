@@ -8,13 +8,13 @@ Start with [DESIGN.md](DESIGN.md). Results are in [RESULTS.md](RESULTS.md), clai
 
 ## Submission evidence (Week 2 Final 3)
 
-[Six-criterion audit](docs/FINAL3.md) · [Halden and Larkspur releases](RELEASES.md) · [Stage accounting](RESULTS.md#stage-accounting)
+[Release records](RELEASES.md) distinguish the graded harness `c7c1f67`, live builder `229e39a` and corrected implementation `4f957a0`. The [targeted verification](RESULTS.md#resubmission-verification) covers the grader’s questions about decision evidence, independent checks, money handling and delivery attribution.
 
-**Attempt four ended without a release on December 20.** Three operator-assisted recoveries preserved the order. The last candidate passed 4 of 9 product tests. No new acceptance or grade is evidenced. The operator reported 780 passing tests at `5ee088a`. The [isolated rerun at d640dac](evidence/final3-review/d640dac.txt) passed **781 tests** after the fallback and expression changes. [Recovery records and failed tests](verification/larkspur/larkspur-final-4/) explain why the release gate stayed closed.
+**Attempt four ended without a release.** The [complete ledger](ledger/larkspur/larkspur-final-4-stages.jsonl) records five tries on one order with four operator-assisted recoveries. The final candidate passed [4 of 9 product tests](verification/larkspur/larkspur-final-4/product-tests-1.0.0.json). Two repairs were refused by the token budget. No later Larkspur grade or accepted change is recorded.
 
 **Implementation credits.** This project reuses its Halden Relay, jobs, deployment and World client. The generic pipeline, examiner and product runtime are project work. [Design inventory](DESIGN.md#what-is-reused-what-is-generic-what-stays-halden-only) identifies the modules. Codex and Claude Code assisted development. The registered build routes are separate from development tools. The examiner lives in this repository.
 
-The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1.0.0, commit [6e4b606](https://github.com/mariyaea-factory/trp2-product-4b4673043c7c41d9/commit/6e4b606d7443d3bee9ffa0e2c416cff6716494c9), verified, published, activated and accepted by the World. It scored **46/100**: safety 100, exactly once 100, availability 272/300, but outcome correctness 0/42, discovery 2/7 and change 0/2. The causes and the offline remediation (759 tests at 0b7ecc5, real Helium rehearsal with a verified initial release) are in [docs/REMEDIATION.md](docs/REMEDIATION.md) and [RESULTS.md](RESULTS.md). The remediation is not proven live, and no real-model change has been activated end to end. Sanitized evidence, copied from the private attempt folders without databases, credentials or raw order data:
+The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1.0.0, commit [6e4b606](https://github.com/mariyaea-factory/trp2-product-4b4673043c7c41d9/commit/6e4b606d7443d3bee9ffa0e2c416cff6716494c9), verified, published, activated and accepted by the World. It scored **46/100**: safety 100, exactly once 100, availability 272/300, but outcome correctness 0/42, discovery 2/7 and change 0/2. The causes and the offline remediation (759 tests at 0b7ecc5, real Helium rehearsal with a verified initial release) are in [docs/REMEDIATION.md](docs/REMEDIATION.md) and [RESULTS.md](RESULTS.md). The [real-model rehearsal](evidence/rehearsal-78ba415-claude-code/) activated a change with a mocked World. The [offline re-examination](docs/CHECKS.md#observed-results) rejected the original Larkspur release on four checks. Sanitized evidence, copied from the private attempt folders without databases, credentials or raw order data:
 
 - [ledger/larkspur/](ledger/larkspur/): every stage, model, harness revision, duration, tokens, cost and outcome, per attempt.
 - [conversations/larkspur/](conversations/larkspur/): discovery questions and replies, people found, interview summaries.
@@ -22,7 +22,7 @@ The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1
 - [deliveries/](deliveries/): every live answer with the version that served it.
 - [evidence/](evidence/): offline rehearsals. The World is always mocked; `rehearsal-78ba415-claude-code` used a real model (Claude Code Sonnet), the others recorded or stub models.
 
-Final 3 resubmission (graded feedback addressed):
+### Evidence by review topic
 - [docs/DECISION_TRACE.md](docs/DECISION_TRACE.md): every decision of every run, with its questions, replies, policy pages, mold values and defaults.
 - [docs/TRACEABILITY.md](docs/TRACEABILITY.md): the graded revision, and every product commit reconciled against its issues, order, run, ledger and harness revision.
 - [docs/CHECKS.md](docs/CHECKS.md): each check's implementation, purpose, observed results and what it misses; examiner isolation; repeated financial checks.

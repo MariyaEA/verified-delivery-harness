@@ -8,11 +8,11 @@ The harness isn't deployed as a service; it runs as the operator's Relay listene
 | --- | --- | --- |
 | Graded Final 3 submission (`main` head, read by the portal from the root URL) | `c7c1f67` | committed 2026-12-20 04:34:56 |
 | Built and released Larkspur 1.0.0 (attempt three) | `229e39a` | 2026-12-19 17:41 |
-| Final 3 resubmission code | `4f957a0` (branch `final3-resubmit`) | 2026-12-20 |
+| Corrected harness implementation | `4f957a0` | 2026-12-20 |
 
-The previous version of this file named `0b7ecc5` as the submission. That was the last code revision of the first remediation push, not the graded `main` head. All three are on one line of history: `229e39a` and `0b7ecc5` are ancestors of `c7c1f67`, and `c7c1f67` is an ancestor of `4f957a0`. Product commits carry the harness revision that built them in their `Harness:` trailer. Halden history: [docs/halden/RELEASES.md](docs/halden/RELEASES.md).
+The earlier remediation revision `0b7ecc5` and release builder `229e39a` precede the graded commit. The graded and corrected branches were joined at `69100be`. To verify the implementation in this submission, run `git diff 4f957a0 HEAD -- src tests`. Product commit trailers identify the builder used at release time.
 
-The listener runs from the harness. Larkspur attempt three used `229e39a` for publication. The last attempt-four code was `5ee088a`. Attempt four (run `01a29182-857f-7494-9c5a-ca5f71ed0d8e`) stopped before publication. See [failed tests](verification/larkspur/larkspur-final-4/). The submission branch is `week2-final`.
+The listener runs from the harness. The final attempt-four candidate was built at `d640dac`. Its [fourth recovery](verification/larkspur/larkspur-final-4/recovery-4.json) and [test failure](verification/larkspur/larkspur-final-4/product-tests-1.0.0.json) are recorded.
 
 ## Halden Trail
 
@@ -40,7 +40,7 @@ Run `01a27aad-bb07-745f-8054-e933537fb918` published [1.0.0 at 36d3c80](https://
 
 Evidence: [verification/larkspur/larkspur-final-3/](verification/larkspur/larkspur-final-3/) (mold, analysis, product tests first and final, verification record, release and acceptance response).
 
-Attempt four (`larkspur-final-4`, run `01a29182-857f-7494-9c5a-ca5f71ed0d8e`) produced no release either. Its repository [mariyaea-factory/trp2-product-e74e8cd812824042](https://github.com/mariyaea-factory/trp2-product-e74e8cd812824042) has 11 issues opened by the bot and no commits: candidates 3a0cac7 and c3a84e8 failed product tests and were never pushed.
+Attempt four (run `01a29182-857f-7494-9c5a-ca5f71ed0d8e`) produced no release. Its [product repository](https://github.com/mariyaea-factory/trp2-product-e74e8cd812824042) had 11 bot issues and no pushed commits in the saved GitHub record. All three [local candidates](docs/TRACEABILITY.md#larkspur-final-4) failed product tests before publication.
 
 Earlier attempts produced no release: larkspur-final-1 stopped at analysis (no repository), larkspur-final-2b at product tests (candidates 84951f6, b11f711, bd50d36 were never released; its repository [mariyaea-factory/trp2-product-ef0db748ec574fde](https://github.com/mariyaea-factory/trp2-product-ef0db748ec574fde) was created and is empty: nothing was pushed). Attempt three's earlier candidates 930dfd8, e6c71c9 and 7b780af failed product tests and were never released.
 
