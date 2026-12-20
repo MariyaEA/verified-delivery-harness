@@ -430,6 +430,52 @@ def grounded(evidence: list[Evidence], index) -> bool:
     return True
 
 
+_WORD = re.compile(r"[a-z0-9€£$.]+")
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def _words(text):
+    return {w.strip(".") for w in _WORD.findall(text.casefold()) if len(w.strip(".")) > 2}
+
+
+def snap_evidence(evidence, index, min_overlap=0.6, margin=0.15):
+    """Replace a paraphrased quote with the one source sentence it clearly
+    renders: same word content (overlap >= min_overlap, ahead of the runner-up
+    by margin) and every number and amount of the quote present in it.
+    Ambiguous or numerically different quotes are left unchanged and rejected
+    as before. Every source is searched, since a paraphrase may also cite the
+    wrong one. Returns (evidence, corrections)."""
+    fixed, corrections = [], []
+    for e in evidence:
+        text = index.get(e.ref)
+        if text is not None and e.quote and " ".join(e.quote.split()).casefold() in " ".join(text.split()).casefold():
+            fixed.append(e)
+            continue
+        words = _words(e.quote or "")
+        figures = set(re.findall(r"\d+(?:[.,]\d+)?", e.quote or ""))
+        if len(words) < 4:
+            fixed.append(e)
+            continue
+        refs = list(index)  # a paraphrase may also name the wrong source
+        scored = []
+        for ref in refs:
+            for sentence in _SENTENCE.split(index[ref] or ""):
+                sentence = sentence.strip()
+                other = _words(sentence)
+                if not other or not figures <= set(re.findall(r"\d+(?:[.,]\d+)?", sentence)):
+                    continue
+                scored.append((len(words & other) / len(words | other), ref, sentence))
+        scored.sort(key=lambda x: -x[0])
+        if scored and scored[0][0] >= min_overlap and (len(scored) == 1 or scored[0][0] - scored[1][0] >= margin):
+            _, ref, sentence = scored[0]
+            source = "interview" if ref.startswith("interview:") else "policy" if ref.startswith("page:") else "order"
+            fixed.append(Evidence(source=source, ref=ref, quote=sentence))
+            corrections.append({"from": e.quote, "to": sentence, "ref": ref})
+        else:
+            fixed.append(e)
+    return fixed, corrections
+
+
 MONEY_ARG = re.compile(r"(?i)\b(amount|cents?|minor units?|money|price|total|fee|refund|credit|payout|deposit)\b")
 
 
@@ -659,8 +705,13 @@ def merge_model(base, envelope: AnalysisEnvelope | None, index, catalog_names):
             label = raw.get("id") if isinstance(raw, dict) else None
             notes.append(f"model example rejected: invalid shape ({label}: {where})"[:400])
             continue
+        if not grounded(ex.evidence, index):
+            snapped, moved = snap_evidence(ex.evidence, index)
+            if moved and grounded(snapped, index):
+                ex.evidence = snapped
+                notes.append(f"example {ex.id}: paraphrased evidence replaced by its verbatim source sentence")
         if not grounded(ex.evidence, index) or any(unclear(index.get(e.ref), "text") for e in ex.evidence):
-            notes.append("model example rejected: evidence not verbatim")
+            notes.append(f"model example rejected: evidence not verbatim ({ex.id}: quote each source exactly)")
             continue
         if any(e.get("tool") not in catalog_names for e in ex.expect_effects):
             notes.append("model example rejected: undocumented tool")
