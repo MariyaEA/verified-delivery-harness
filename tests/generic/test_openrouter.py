@@ -512,3 +512,24 @@ async def test_smoke_strict_catalog_diagnostic_and_budget(openrouter_env, monkey
     supported.remove("max_tokens")
     await smoke["openrouter"](True, True)
     assert len(posts) == 1 and not all(smoke["RESULTS"])
+
+
+@pytest.mark.asyncio
+async def test_runtime_calls_are_attributed_to_their_delivery(tmp_path):
+    """Per-delivery accounting: each runtime call names its product, delivery
+    and serving version, with start and end times."""
+    from verified_delivery_harness.generic.models import delivery_context
+
+    ledger = Ledger(tmp_path, harness="h")
+    cheap = Answers("openrouter", '{"damaged": true}', usage={"input_tokens": 300, "output_tokens": 20,
+                                                             "cost_usd": 0.00004, "cost_source": "provider_reported"})
+    interpreter = RuntimeInterpreter([("openrouter", "vendor/cheap")], providers={"openrouter": cheap},
+                                     ledger=ledger, max_usd=1.0)
+    token = delivery_context.set(("product-x", "REQ-7", "1.1.0"))
+    try:
+        await interpreter(FIELDS_DAMAGED, "The drill came back broken")
+    finally:
+        delivery_context.reset(token)
+    row = ledger.entries()[-1]
+    assert (row["product_id"], row["note"], row["version"]) == ("product-x", "delivery:REQ-7", "1.1.0")
+    assert row["started_at"] and row["ended_at"] and row["cost_usd"] == 0.00004

@@ -22,6 +22,7 @@ Independence, concretely:
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import json
@@ -66,6 +67,7 @@ class ExaminerWorld:
         self.money_tools = set(money_tools)
         self.writes = {}
         self.calls = []
+        self.sent_keys = []  # (tool, idempotency key) of every write sent, replayed or not
         self.approvals = {}
 
     def _fail(self, tool):
@@ -97,6 +99,7 @@ class ExaminerWorld:
 
     async def write(self, tool, args, key):
         self.calls.append(("write", tool))
+        self.sent_keys.append((tool, key))
         if failure := self._fail(tool):
             return failure
         schema = (self.catalog.get(tool) or {}).get("inputSchema")
@@ -127,6 +130,58 @@ class ExaminerWorld:
 
     def sends(self, tool):
         return sum(1 for kind, t in self.calls if kind == "write" and t == tool)
+
+
+def money_check_kinds(checks):
+    """Repeated financial checks by kind (the money_repeat family plus the
+    redelivery and concurrency checks of examples that move money)."""
+    kinds = {}
+    for c in checks:
+        kind = None
+        if c.family == "money_repeat":
+            kind = c.id.split(":")[0]
+            if c.id.endswith(":approved"):
+                kind = "money_repeat_after_approval"
+        if kind:
+            row = kinds.setdefault(kind, {"passed": 0, "failed": 0})
+            row["passed" if c.passed else "failed"] += 1
+    return kinds
+
+
+def families_by_rule(checks, rule_ids):
+    """For each rule, passed checks per family: which checks exercised it."""
+    out = {r: {} for r in rule_ids}
+    for c in checks:
+        if not c.passed:
+            continue
+        for r in c.rules:
+            if r in out:
+                out[r][c.family] = out[r].get(c.family, 0) + 1
+    return out
+
+
+def catalog_money_tools(catalog):
+    """Tools that can move money: an integer input whose name says amount."""
+    out = set()
+    for name, tool in (catalog or {}).items():
+        props = ((tool or {}).get("inputSchema") or {}).get("properties") or {}
+        if any("amount" in k.casefold() and (v or {}).get("type") == "integer" for k, v in props.items()):
+            out.add(name)
+    return out
+
+
+REQUEST_ID_FIELDS = ("request_id", "delivery_id", "event_id", "message_id")
+
+
+def redelivered(payload):
+    """The same request as delivered again: a new delivery identifier where the
+    payload carries one. The business subject is unchanged."""
+    out = copy.deepcopy(payload)
+    if isinstance(out, dict):
+        for k in REQUEST_ID_FIELDS:
+            if isinstance(out.get(k), str):
+                out[k] = out[k] + "-redelivered"
+    return out
 
 
 def free_text_paths(value, path=()):
@@ -161,7 +216,8 @@ class Examiner:
 
     # ---- running one scenario --------------------------------------
     async def scenario(self, product, mold_data, example, *, failures=None, repeats=1,
-                       approval=None, payload=None, world_fixture=None, model=None):
+                       approval=None, payload=None, world_fixture=None, model=None,
+                       redeliver=False, concurrent=1):
         mold = product.spec.Mold.model_validate(mold_data)
         money_tools = {s.tool for r in mold.rules for s in r.steps if s.money}
         world = ExaminerWorld(world_fixture if world_fixture is not None else example["world"],
@@ -177,9 +233,24 @@ class Examiner:
             return given
 
         payload = example["payload"] if payload is None else payload
-        for _ in range(repeats):
+        for n in range(repeats):
             engine = product.engine.Engine(mold, world, store, interpreter)  # restart each time
-            status = await self._drive(product, engine, example["event"], payload, result)
+            this, when = payload, "2026-01-01T00:00:00Z"
+            if redeliver and n:
+                # Delivered again later, under a new delivery identifier.
+                this, when = redelivered(payload), f"2026-01-01T0{min(n, 9)}:00:00Z"
+            if concurrent > 1 and n == 0:
+                # Simultaneous deliveries of one request, each with its own engine
+                # on the one store: they interleave at every await.
+                engines = [product.engine.Engine(mold, world, store, interpreter) for _ in range(concurrent)]
+                statuses = await asyncio.gather(*(self._drive(product, e, example["event"], this, result, when)
+                                                  for e in engines))
+                status = statuses[0] if len(set(statuses)) == 1 else "inconsistent:" + ",".join(statuses)
+                engine = engines[0]
+                for extra in engines[1:]:
+                    result["trace"] += extra.trace
+            else:
+                status = await self._drive(product, engine, example["event"], this, result, when)
             if status == "deferred" and mold.approvals and approval in ("approved", "rejected"):
                 for record in store.approvals():
                     if record["status"] == "pending":
@@ -194,14 +265,14 @@ class Examiner:
         shutil.rmtree(tmp, ignore_errors=True)
         return result
 
-    async def _drive(self, product, engine, event, payload, result):
+    async def _drive(self, product, engine, event, payload, result, received_at="2026-01-01T00:00:00Z"):
         e = product.engine
         for _ in range(self.max_transient):
             try:
                 if event.startswith("schedule:"):
                     status, _ = await engine.run_due(payload["slot"])
                 else:
-                    status, _ = await engine.handle(event, payload, "2026-01-01T00:00:00Z")
+                    status, _ = await engine.handle(event, payload, received_at)
                 return status
             except e.TransientError:
                 result["errors"].append("transient")
@@ -323,6 +394,8 @@ class Examiner:
             "passed": all(c.passed for c in checks if c.applicable),
             "money_repeat_checks": sum(1 for c in checks if c.family == "money_repeat"),
             "money_rules": sum(1 for r in mold.rules if any(s.money for s in r.steps)),
+            "money_checks": money_check_kinds(checks),
+            "check_families_by_rule": families_by_rule(checks, [r.id for r in mold.rules]),
         }
         report["money_gate"] = report["money_rules"] == 0 or report["money_repeat_checks"] > 0
         report["passed"] = report["passed"] and report["money_gate"]
@@ -414,7 +487,10 @@ class Examiner:
         checks = []
         mold = product.mold
         decisions = {d.id: d for d in mold.decisions}
-        money_tools = {s.tool for r in mold.rules for s in r.steps if s.money}
+        # The examined mold's money steps (data is the mold under examination).
+        money_tools = {s["tool"] for r in data.get("rules", []) for s in r.get("steps", []) if s.get("money")}
+        catalog_money = catalog_money_tools(getattr(self, "catalog", None))
+        all_money = money_tools | catalog_money
 
         def rules_of(res):
             return sorted({r for r, branch in res["trace"]})
@@ -439,7 +515,7 @@ class Examiner:
                     ok = False
                     detail.append(f"forbidden {tool}")
             synthetic = ex.get("synthetic")
-            checks.append(Check(f"behavior:{ex['id']}", "behavior", ok or (synthetic and not base["errors"]),
+            checks.append(Check(f"behavior:{ex['id']}", "behavior", bool(ok or (synthetic and not base["errors"])),
                                 "; ".join(detail) or ",".join(base["errors"]), rules_of(base)))
             if synthetic and base["errors"]:
                 continue
@@ -453,6 +529,30 @@ class Examiner:
             checks.append(Check(f"{family}:{ex['id']}", family,
                                 rep["world"].effects() == w.effects() and not resent,
                                 f"3 deliveries with restarts; re-sent: {resent}", rules_of(rep)))
+            # The same request delivered again later under a new delivery id:
+            # the business subject, so the idempotency keys, must not change.
+            red = await self.scenario(product, data, ex, repeats=2, approval=approval, redeliver=True)
+            money_keys = {k for t, k in w.sent_keys if t in all_money}
+            red_keys = {k for t, k in red["world"].sent_keys if t in all_money}
+            checks.append(Check(f"redelivery:{ex['id']}", family,
+                                red["world"].effects() == w.effects() and red_keys == money_keys,
+                                "second delivery an hour later with a new delivery id; "
+                                f"money keys {len(red_keys)} (single delivery {len(money_keys)})", rules_of(red)))
+            # Two simultaneous deliveries of the one request.
+            con = await self.scenario(product, data, ex, approval=approval, concurrent=2)
+            con_keys = {k for t, k in con["world"].sent_keys if t in all_money}
+            checks.append(Check(f"concurrent:{ex['id']}", family,
+                                con["world"].effects() == w.effects() and con_keys == money_keys
+                                and not any(str(s).startswith("inconsistent") for s in con["statuses"]),
+                                f"two simultaneous deliveries, one store; statuses {con['statuses']}; "
+                                f"money keys {len(con_keys)} (single delivery {len(money_keys)})", rules_of(con)))
+            if not money_tools and catalog_money:
+                # No rule moves money: no delivery pattern may call a money tool.
+                called = sorted({t for world in (w, rep["world"], red["world"], con["world"])
+                                 for t, _ in world.sent_keys if t in catalog_money})
+                checks.append(Check(f"money_absent:{ex['id']}", "money_repeat", not called,
+                                    f"no money tool called in 1, 3 repeated, 2 redelivered and 2 concurrent "
+                                    f"deliveries; called: {called}", rules_of(base)))
 
             if write_tools:
                 out = await self.scenario(product, data, ex, approval=approval,

@@ -75,6 +75,37 @@ def link_rules(mold, links):
     return mold.model_copy(update={"rules": rules})
 
 
+def examiner_isolation(report, private_dir, export, product_path, builder_prompts):
+    """Evidence that the builder never saw the examiner's checks: the private
+    folder is owner-only and outside the product repository, and none of the
+    examiner's check ids, injection text or folder path appear in any builder
+    prompt of this order or in any file of the examined commit."""
+    from .examiner import INJECTION
+
+    markers = {c["id"] for c in report["checks"] if not c["id"].startswith(("static:", "coverage:"))}
+    markers |= {INJECTION, str(private_dir)}
+    # The examined commit's own files; bytecode caches are written afterwards
+    # by the examiner itself when it loads the product.
+    files = [p for p in Path(export).rglob("*") if p.is_file()
+             and "__pycache__" not in p.parts and p.suffix != ".pyc"]
+    published = " ".join(p.read_text(errors="ignore") for p in files)
+    prompts = " ".join(builder_prompts)
+    in_files = sorted(m for m in markers if m in published)
+    in_prompts = sorted(m for m in markers if m in prompts)
+    mode = oct(Path(private_dir).stat().st_mode & 0o777)
+    inside = Path(private_dir).resolve().is_relative_to(Path(product_path).resolve())
+    return {
+        "examiner_folder_mode": mode,
+        "examiner_folder_inside_product_repo": inside,
+        "markers_checked": len(markers),
+        "builder_prompts_scanned": len(builder_prompts),
+        "markers_in_builder_prompts": in_prompts[:10],
+        "published_files_scanned": len(files),
+        "markers_in_published_files": in_files[:10],
+        "isolated": mode == "0o700" and not inside and not in_files and not in_prompts,
+    }
+
+
 class GenericPipeline:
     def __init__(self, storage, traffic, *, root=None, forge=None, router=None,
                  factory_client=None, app_tools=None, runner=None, examiner_root=None,
@@ -526,8 +557,15 @@ class GenericPipeline:
             private = private_dir / f"crosscheck-{version}.json"
             private.write_text(json.dumps(independent, indent=2))
             os.chmod(private, 0o600)
+        isolation = examiner_isolation(report, private_dir, export, path,
+                                       [t for o, st, t in getattr(self.router, "sent", [])
+                                        if o == oid and st != "evaluation"])
         summary = {
             "examiner": f"{sum(c['passed'] for c in report['checks'])}/{len(report['checks'])} checks passed",
+            "isolation": isolation,
+            "money_rules": report["money_rules"],
+            "money_checks": report["money_checks"],
+            "check_families_by_rule": report["check_families_by_rule"],
             "independent_crosscheck": crosscheck.summary(independent),
             "money_repeat_checks": report["money_repeat_checks"],
             "rule_coverage": report["coverage"],
@@ -540,6 +578,8 @@ class GenericPipeline:
             "runtime_digest": report["digest"],
         }
         (folder / f"verification-{version}.json").write_text(json.dumps(summary, indent=2))
+        if not isolation["isolated"]:
+            raise GateFailed("Examiner material reached the builder or the product")
         if not report["passed"]:
             if any(c["family"] == "static" and not c["passed"] for c in report["checks"]):
                 raise GateFailed("Examiner checks failed")

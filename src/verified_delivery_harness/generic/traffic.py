@@ -40,6 +40,7 @@ from ..services import ServiceResponseError, WorldServices
 from ..traffic import early_defer_seconds
 from ..world_client import WorldClient, WorldToolError
 from . import loader
+from .models import delivery_context
 
 CLOCK_KINDS = {"clock.tick", "schedule.tick", "time.tick", "scheduler.tick"}
 _served = contextvars.ContextVar("served_version", default=None)
@@ -327,6 +328,14 @@ class GenericTraffic(DurableJobs):
         return queued
 
     # ----- processing ---------------------------------------------------------
+    async def run(self, p, r):
+        # Attribute runtime model calls to this delivery (product, request id).
+        token = delivery_context.set((p, r, None))
+        try:
+            return await super().run(p, r)
+        finally:
+            delivery_context.reset(token)
+
     async def process(self, p, world, kind, now, data, version=None):
         store = None
         held_money = False
@@ -376,6 +385,8 @@ class GenericTraffic(DurableJobs):
         product = self.product(p, version)
         store = self.store(product)
         _served.set(version)
+        if (current := delivery_context.get()) and current[0] == p:
+            delivery_context.set((p, current[1], version))
         async with self.connect(p, world) as port:
             if held_money:
                 money = {st.tool for r in product.mold.rules for g in ("steps", "otherwise", "handoff", "on_rejected")

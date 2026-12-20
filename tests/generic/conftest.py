@@ -1,6 +1,7 @@
 """Generic-pipeline fixtures. External services are mocked (tests/fixtures/
 fernhollow.py); the harness, the generated product, Git and pytest are real."""
 
+import asyncio
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -111,6 +112,9 @@ class Harness:
         while traffic.tasks:
             for task in list(traffic.tasks.values()):
                 await task
+            # A finished task leaves the map in its done callback, which runs
+            # on the next loop turn; awaiting a finished task never yields.
+            await asyncio.sleep(0)
 
 
 @pytest.fixture

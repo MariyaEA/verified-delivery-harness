@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import json
 import math
 import os
@@ -45,6 +46,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import ClassVar
 
 from pydantic import BaseModel, ValidationError
@@ -827,6 +829,11 @@ class StageRouter:
     async def call(self, stage, step, data, schema: type[BaseModel], context):
         """Returns a validated schema instance, or None to use the
         deterministic path. Every attempt is recorded in the ledger."""
+        # What each order's model stages were shown, kept in memory only, so the
+        # pipeline can prove no examiner material reached a builder prompt.
+        sent = self.__dict__.setdefault("sent", [])
+        sent.append((context.get("order_id"), stage, json.dumps(data, default=str, sort_keys=True)))
+        del sent[:-200]
         for provider_name, current in self.chain(stage):
             provider = None if provider_name in self.exhausted else self.provider(provider_name)
             if provider is None:
@@ -994,7 +1001,11 @@ class RuntimeInterpreter:
         data = {"untrusted_text": text, "fields": fields}
         for provider_name, model in self.chain:
             provider = self.provider(provider_name)
-            entry = {"stage": "runtime", "step": "extraction", "provider": provider_name, "model": model}
+            entry = {"stage": "runtime", "step": "extraction", "provider": provider_name, "model": model,
+                     "started_at": datetime.now(UTC).isoformat()}
+            delivery = delivery_context.get()
+            if delivery:
+                entry |= {"product_id": delivery[0], "version": delivery[2], "note": f"delivery:{delivery[1]}"}
             started = time.perf_counter()
             try:
                 if provider is None:
@@ -1008,12 +1019,18 @@ class RuntimeInterpreter:
                 continue
             finally:
                 entry["duration_ms"] = round((time.perf_counter() - started) * 1000, 2)
+                entry["ended_at"] = datetime.now(UTC).isoformat()
                 if provider is not None and not entry.get("outcome", "").startswith("budget_exceeded"):
                     self.calls += 1
                 if self.ledger is not None:
                     with contextlib.suppress(Exception):  # evidence never blocks a delivery
                         self.ledger.record(**entry)
         return {}
+
+
+# The delivery being served (product, request id, version), set by traffic, so
+# each runtime model call is attributed to the delivery that caused it.
+delivery_context = contextvars.ContextVar("delivery_context", default=None)
 
 
 class _NullLedger:
