@@ -119,7 +119,17 @@ See [CLAIMS.md](CLAIMS.md). The most important: the deterministic planner automa
 
 ## Lessons from the live run (2026-12-19)
 
-- **The World can stop answering.** Read-only World setup calls now retry with bounded backoff on connection failures, TLS end-of-stream, MCP request timeouts and retryable HTTP statuses; certificate, authentication and request errors stop at once (82403bb, 999b22d). Discovery still counts both tries of a failed question against the 60-question limit, because the World's own counting of unanswered requests is unknown; a long outage therefore exhausts discovery (attempt three).
+- **The World can stop answering.** Read-only World setup calls now retry with bounded backoff on connection failures, TLS end-of-stream, MCP request timeouts and retryable HTTP statuses; certificate, authentication and request errors stop at once (82403bb, 999b22d). During attempt three, discovery counted both tries of a failed question against the 60-question limit, so the outage exhausted it. Since b4d3b9a a question whose connection failed before sending is given back; timeouts are still counted, because the World may have received them, and askers share one bounded outage pause.
 - **Rule semantics must match the planner's instructions.** The engine decides `handoff_when` before `when` for every event a trigger matches. The planner had been told to write `handoff_when true`; it is now told to repeat the rule's own condition, and the validator refuses a bare `true` (229e39a).
-- **Defaults must be checked against the World, not only the fake.** The released product's default approval channel does not exist in the World (`channel_unknown`). The examiner's fake World accepts any channel; checking defaulted operational values against documented World reads before release is an open gap.
-- **Fixtures that always carry optional fields hide runtime failures.** Live tickets lacked fields the generated examples always had (`missing_data:handoff`). Examples with absent optional data would have exposed this before release.
+- **Defaults must be checked against the World, not only the fake.** The released product's default approval channel does not exist in the World (`channel_unknown`). At the time, the examiner's fake World accepted any channel. Since b4d3b9a a channel counts only when evidence names it, defaults never do, and the examiner's World refuses unknown channels and schema-breaking arguments.
+- **Fixtures that always carry optional fields hide runtime failures.** Live tickets lacked fields the generated examples always had (`missing_data:handoff`). Since b4d3b9a, rules and examples may read only identifiers and event fields the World documents or has actually sent.
+
+## Remediation after the graded result (46/100; offline, b4d3b9a and 0b7ecc5)
+
+- **Realism checks before generation** (`generic/realism.py`): verified channels only, event fields limited to identifiers and documented or observed fields, tool arguments checked against the live schema.
+- **Strict examiner World**: refuses invalid arguments and unknown channels, as the live World does, so a product that passed only a lenient fake now fails verification.
+- **Scheduled requirements need a pair**: a positive example at the scheduled instant and a negative one at a forbidden instant; the examiner traces a negative by structure (a serving schedule rule that is not due then), never by exemption.
+- **Adaptive discovery**: one specific question per business tool routed by role, model-written follow-ups validated before asking, stock deflections detected, honest accounting under outages.
+- **Durable changes**: transient order and change failures retry with bounded backoff before credential expiry; a failed change keeps the verified release serving with money writes held.
+
+Proven offline (759 tests; real Helium rehearsal reached a verified initial release). Not proven against the live World, and no real-model change has been activated end to end.

@@ -80,5 +80,18 @@ cost marked unavailable, not zero.
 In every run the gates held. No product was generated from a model output
 that failed validation or coverage, and nothing was published. No run reached
 a verified release, because the capable free models ran out of quota or
-capacity. This is the open blocker for a model-built attempt 4 on the free
-tier.
+capacity.
+
+## Real Helium rehearsals (after the matrix above)
+
+| Run | Revision | Result |
+|---|---|---|
+| 8 | b4d3b9a | `gemini-helium` builder, `gemini-3.5-flash-lite` cross-check. Initial build: product tests 14/14, mutants 7/7, examiner 59/60. The failure was an examiner defect: a correct "audit must not run at 09:00" example was marked untraced, because no rule runs in a negative scenario. Automatic repair could not fix it. |
+| 9 | 0b7ecc5 | Fix 13 applied, hard cap of 10 Helium requests. **Initial release 1.0.0 verified and activated** (product tests 16/16, examiner 78/78, mutants 7/7; settlement, duplicates and approval continuation matched the independent expectations). Change analysis covered every requirement; the cap refused the planning request, so the change was not activated and 1.0.0 kept serving. |
+
+| # | Failure | Cause | Fix | Test |
+|---|---|---|---|---|
+| 13 | Correct negative schedule example failed the examiner (run 8) | Tracing required a rule to have run | Each scheduled requirement needs a positive example at the scheduled instant and a negative one at a forbidden instant (follow-up analysis, else stop before generation). A negative is traced by structure: a schedule rule serves the requirement and none is due then. A passing pair is required. | `tests/generic/test_schedule_pairs.py` |
+
+**Still unproven:** a real-model change activation, and every fix in this
+document against the live World.

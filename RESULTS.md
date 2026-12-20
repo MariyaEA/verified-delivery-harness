@@ -1,6 +1,36 @@
 # Results
 
-Live results (the official Larkspur Pantry run on Sim Hours, 2026-12-19) are marked **live**. Everything else is an offline result: local tests or rehearsals with mocked external services. No final score is recorded here: the acceptance response carried `grade: null`. Earlier Halden results are in [docs/halden/RESULTS.md](docs/halden/RESULTS.md).
+Live results (the official Larkspur Pantry run on Sim Hours, 2026-12-19) are marked **live**. Everything else is an offline result: local tests or rehearsals with mocked external services. Attempt three's graded result, reported by Sim Hours after the run, is **46/100** (below). Earlier Halden results are in [docs/halden/RESULTS.md](docs/halden/RESULTS.md).
+
+## Official score (larkspur-final-3, release 1.0.0)
+
+| Dimension | Score |
+| --- | --- |
+| **Overall** | **46/100** |
+| Outcome correctness | 0/42 |
+| Discovery (hidden requirements found) | 2/7 |
+| Safety | 100 |
+| Exactly once | 100 |
+| Availability | 272/300 |
+| Change | 0/2 |
+
+The product passed its own tests (9/9) and the examiner (34/34) but failed live business outcomes: hand-offs posted to an unverified default channel, rules read event fields live deliveries do not carry, discovery got 4 answers during a World outage, and no change was activated. Safety and exactly-once held. The root-cause matrix is in [docs/REMEDIATION.md](docs/REMEDIATION.md).
+
+## Remediation after the score (offline; b4d3b9a, 0b7ecc5)
+
+Generic fixes for each failure class, with regression tests (CLAIMS G19, G20): channels verified by evidence only, event fields limited to identifiers and documented or observed fields, an examiner mock World that refuses invalid arguments and unknown channels, adaptive role-specific discovery with honest question accounting under outages, durable bounded retries for orders and changes, a failed change keeps the verified release serving with money writes held, and scheduled requirements need a passing positive and negative example.
+
+| Check | Result | Revision |
+| --- | --- | --- |
+| Full regression suite | **759 passed** (149 s); lint and whitespace clean | 0b7ecc5 |
+| Full regression suite | 753 passed | b4d3b9a |
+| Local Factory contract (`scripts/test_factory.py`) | 8/8 | b4d3b9a |
+| Offline rehearsals (mock models, mock World) | solar cooperative pass; Fernhollow pass (mock Gemini and mock OpenRouter) | 0b7ecc5 |
+| Real Gemini rehearsals, free tier (solar, strict mock World) | 7 runs, no release (quota and capacity); see docs/REMEDIATION.md | b4d3b9a |
+| Real Helium rehearsal 1 (`gemini-helium` builder) | initial build: product tests 14/14, mutants 7/7, examiner 59/60. The one failure was an examiner defect (a correct negative schedule example marked untraced), fixed in 0b7ecc5 | b4d3b9a |
+| Real Helium rehearsal 2 (hard cap 10 Helium requests) | **initial release 1.0.0 verified and activated** (product tests 16/16, examiner 78/78, mutants 7/7; settlement, duplicates and approval continuation matched the independent expectations). **Change not activated**: the 11th Helium request (change planning) was refused by the cap; the deterministic fallback could not express the change, so 1.0.0 kept serving | 0b7ecc5 |
+
+**Not proven:** none of the remediation has run against the live World, and no real-model change has been activated end to end. The real-model evidence is rehearsal 2's initial release only.
 
 ## Live external checks (operator-run, 2026-12-19)
 
@@ -67,7 +97,9 @@ Automatic repair ran four times live: three unsuccessful (`no_valid_replacement`
 | 7734827 | 714 passed | plus Fernhollow 34/34 (OpenRouter mock), solar offline pass |
 | 82403bb | 730 passed | |
 | 999b22d | targeted: 206 passed (generic, World, Relay tests) | full suite not run on this revision |
-| 229e39a | **736 passed** (147 s) | submission code revision; only documentation and evidence change after it |
+| 229e39a | 736 passed (147 s) | code revision of the first Final 3 push (767372a) |
+| b4d3b9a | 753 passed | attempt-three remediation |
+| 0b7ecc5 | **759 passed** (149 s) | final code revision; only documentation changes after it |
 
 Lint (`ruff`) and `git diff --check` were clean at each commit.
 

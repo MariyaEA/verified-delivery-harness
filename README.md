@@ -8,7 +8,7 @@ Start with [DESIGN.md](DESIGN.md). Results are in [RESULTS.md](RESULTS.md), clai
 
 ## Submission evidence (Week 2 Final 3)
 
-The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1.0.0, commit 6e4b606, verified, published, activated and accepted by the World. Its runtime outcomes were weak (hand-offs failed; see RESULTS.md). Sanitized evidence, copied from the private attempt folders without databases, credentials or raw order data:
+The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1.0.0, commit [6e4b606](https://github.com/mariyaea-factory/trp2-product-4b4673043c7c41d9/commit/6e4b606d7443d3bee9ffa0e2c416cff6716494c9), verified, published, activated and accepted by the World. It scored **46/100**: safety 100, exactly once 100, availability 272/300, but outcome correctness 0/42, discovery 2/7 and change 0/2. The causes and the offline remediation (759 tests at 0b7ecc5, real Helium rehearsal with a verified initial release) are in [docs/REMEDIATION.md](docs/REMEDIATION.md) and [RESULTS.md](RESULTS.md). The remediation is not proven live, and no real-model change has been activated end to end. Sanitized evidence, copied from the private attempt folders without databases, credentials or raw order data:
 
 - [ledger/larkspur/](ledger/larkspur/): every stage, model, harness revision, duration, tokens, cost and outcome, per attempt.
 - [conversations/larkspur/](conversations/larkspur/): discovery questions and replies, people found, interview summaries.
@@ -20,7 +20,7 @@ The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1
 
 ```sh
 uv sync --locked
-uv run pytest -q                      # about 75 s
+uv run pytest -q                      # about 150 s, 759 tests
 uv run ruff check src tests scripts
 uv run python scripts/rehearse_generic.py --out /tmp/rehearsal   # about 35 s, mock Gemini
 uv run python scripts/rehearse_generic.py --model-provider openrouter --out /tmp/rehearsal-or
