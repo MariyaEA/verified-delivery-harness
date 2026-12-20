@@ -28,6 +28,8 @@ class FakeWorld:
                 return {"ok": True, "data": table[k]}
             if "*" in table:
                 return {"ok": True, "data": table["*"]}
+            if not args and len(table) == 1:  # a tool without arguments has one answer
+                return {"ok": True, "data": next(iter(table.values()))}
         if self.approval_status and (tool == self.flow.read_tool if self.flow else "approval" in tool):
             return {"ok": True, "data": {self.flow.status_field if self.flow else "status": self.approval_status, **args}}
         return {"ok": False, "error": {"code": "not_found"}}

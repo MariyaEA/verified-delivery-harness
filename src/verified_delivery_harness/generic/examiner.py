@@ -91,6 +91,8 @@ class ExaminerWorld:
             return {"ok": True, "data": copy.deepcopy(table[k])}
         if "*" in table:
             return {"ok": True, "data": copy.deepcopy(table["*"])}
+        if not args and len(table) == 1:  # a tool without arguments has one answer
+            return {"ok": True, "data": copy.deepcopy(next(iter(table.values())))}
         return {"ok": False, "error": {"code": "not_found"}}
 
     async def write(self, tool, args, key):

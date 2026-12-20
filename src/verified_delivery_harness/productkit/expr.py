@@ -360,7 +360,20 @@ def evaluate(text: str, env: dict):
             except (TypeError, ZeroDivisionError) as exc:
                 raise ExprError("invalid arithmetic") from exc
         if isinstance(node, ast.Compare):
-            left = ev(node.left)
+            def is_null(n):
+                return isinstance(n, ast.Name) and n.id in ("null", "None") or (
+                    isinstance(n, ast.Constant) and n.value is None)
+            try:
+                left = ev(node.left)
+            except ExprError as exc:
+                # An explicit null test ("x != null", "x is None") of absent
+                # data (a missing field, or a field of an optional read that
+                # returned nothing) means null; any other use still raises.
+                if not (len(node.ops) == 1 and is_null(node.comparators[0])
+                        and isinstance(node.ops[0], ast.Eq | ast.NotEq | ast.Is | ast.IsNot)
+                        and str(exc).startswith(("missing field", "missing item"))):
+                    raise
+                left = None
             for op, comparator in zip(node.ops, node.comparators, strict=True):
                 right = ev(comparator)
                 try:
