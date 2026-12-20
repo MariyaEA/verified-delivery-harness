@@ -133,6 +133,9 @@ class Rule(Strict):
     when: str = "true"
     amount: str | None = None
     approval_threshold: str | None = None
+    # Overrides of approvals.request_args for this rule (e.g. the channel of
+    # the person who must approve this rule's actions).
+    approval_args: dict[str, Any] = Field(default_factory=dict)
     handoff_when: str | None = None
     steps: list[Step] = Field(default_factory=list)
     otherwise: list[Step] = Field(default_factory=list)
@@ -452,9 +455,29 @@ def validate(mold: Mold, catalog: dict[str, dict]) -> list[str]:
                 for key, value in step.args.items():
                     for e in _expressions(value):
                         check_expr(sw, e, money=step.money and key == step.amount_arg, foreach=fe)
+        if rule.approval_args:
+            if mold.approvals is None:
+                errors.append(f"{where}: approval_args need an approvals flow")
+            else:
+                if extra := set(rule.approval_args) - set(mold.approvals.request_args):
+                    errors.append(f"{where}: approval_args may only override approvals request args, not {sorted(extra)}")
+                for key, value in rule.approval_args.items():
+                    for e in _expressions(value):
+                        check_expr(f"{where} approval_args", e, money=key == "amount", foreach=fe)
+        # An approval required for an action that moves no money: the engine
+        # requests it and waits; nothing runs before a decision.
+        if rule.approval_threshold and not has_money and mold.approvals is None:
+            errors.append(f"{where}: an approval threshold needs an approvals flow")
         if has_money:
-            if "approval_threshold" in decision_ids and rule.approval_threshold != "d.approval_threshold":
-                errors.append(f"{where}: bind the discovered approval threshold")
+            discovered = next((d for d in mold.decisions if d.id == "approval_threshold"), None)
+            if discovered is not None and rule.approval_threshold != "d.approval_threshold":
+                # A stricter, fixed threshold (e.g. 0: every refund needs
+                # approval) is allowed; a looser one never is.
+                literal = (rule.approval_threshold or "").strip()
+                limit = discovered.value if isinstance(discovered.value, int) else None
+                if not (literal.isdigit() and limit is not None and int(literal) <= limit):
+                    errors.append(f"{where}: bind the discovered approval threshold, or a stricter whole "
+                                  f"number of minor units at or below it")
             if not rule.amount:
                 errors.append(f"{where}: money steps need an amount expression")
             if mold.approvals is None or not rule.approval_threshold:

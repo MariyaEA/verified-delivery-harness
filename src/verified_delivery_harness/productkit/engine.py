@@ -473,6 +473,20 @@ class Engine:
             if type(amount) is not int or amount < 0:
                 raise PermanentError("invalid_amount")
         env["amount"] = amount
+        moves_money = any(st.money for st in rule.steps)
+        if rule.approval_threshold and not moves_money:
+            # A required approval for an action that moves no money (e.g. a
+            # subscription change): request it and wait; never run unapproved.
+            env["amount"] = amount = 0
+            record = approved or self.store.approval(rule=rule.id, subject=subject)
+            if record is None or record.get("status") not in ("approved", "rejected"):
+                if record is None:
+                    await self.request_approval(rule, env, payload, now)
+                self.trace.append((rule.id, "awaiting_approval"))
+                return "awaiting_approval"
+            if record["status"] == "rejected":
+                return await self.pin(rule, env, "rejected", "on_rejected", rule.on_rejected)
+            return await self.pin(rule, env, "done", "steps", rule.steps)
         if amount and rule.approval_threshold:
             threshold = self.value(rule.approval_threshold, env, "threshold")
             if type(threshold) is not int:
@@ -527,8 +541,9 @@ class Engine:
 
     async def request_approval(self, rule, env, payload, now):
         a = self.mold.approvals
-        await self._resolve_reads(rule, env, _expressions(a.request_args))
-        args = render(a.request_args, env)
+        request_args = {**a.request_args, **(rule.approval_args or {})}
+        await self._resolve_reads(rule, env, _expressions(request_args))
+        args = render(request_args, env)
         key = effect_key(self.mold.product_id, rule.id, env["subject"], "approval", 0, a.request_tool)
         result = await self.effect(rule, env["subject"], a.request_tool, args, key, money=False)
         approval_id = result.get(a.id_field) if isinstance(result, dict) else None

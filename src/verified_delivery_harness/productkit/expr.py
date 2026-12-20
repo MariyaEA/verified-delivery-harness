@@ -40,7 +40,13 @@ def _date(value):
     raise ExprError("not a date")
 
 
-def days_between(start, end):
+def days_between(start, end, tz=None):
+    """Calendar days from start to end. With tz, both instants are first
+    converted to that zone's local dates (a policy's "within 7 days" counts
+    the business's days, across local midnight and daylight saving)."""
+    if tz:
+        return (_instant(end, tz).astimezone(ZoneInfo(tz)).date()
+                - _instant(start, tz).astimezone(ZoneInfo(tz)).date()).days
     return (_date(end) - _date(start)).days
 
 

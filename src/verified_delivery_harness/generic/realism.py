@@ -123,6 +123,13 @@ def plan_findings(mold, observed_fields=None) -> list[str]:
                 errors.append(
                     f"rule {rid}: event.{field} is not carried by live deliveries (they carry identifiers only); "
                     "read the data from a documented tool, and use now for the event time")
+        override = (_get(rule, "approval_args", {}) or {}).get("channel")
+        if override is not None:
+            value, why = _channel_value(override, decisions)
+            if value is None or value not in verified:
+                reason = why or f"'{value}' was never named by a person, a policy page or the order"
+                errors.append(f"rule {rid}: approval channel is unverified ({reason}); verified channels: "
+                              f"{sorted(verified) or 'none'}")
         for group in STEP_GROUPS:
             for step in _get(rule, group, []) or []:
                 args = _get(step, "args", {}) or {}

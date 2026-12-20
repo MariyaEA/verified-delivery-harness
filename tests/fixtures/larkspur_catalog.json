@@ -1,0 +1,545 @@
+{
+  "helpdesk_get_ticket": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "ticket_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "ticket_id"
+      ],
+      "type": "object"
+    }
+  },
+  "helpdesk_merge": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "into_ticket_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "ticket_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "into_ticket_id",
+        "ticket_id"
+      ],
+      "type": "object"
+    }
+  },
+  "helpdesk_reply": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "ticket_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "text",
+        "ticket_id"
+      ],
+      "type": "object"
+    }
+  },
+  "helpdesk_search": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    }
+  },
+  "helpdesk_set_status": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "pending",
+            "solved",
+            "closed"
+          ],
+          "type": "string"
+        },
+        "ticket_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "status",
+        "ticket_id"
+      ],
+      "type": "object"
+    }
+  },
+  "kitchen_file_packing_report": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "summary": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "week": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "summary",
+        "week"
+      ],
+      "type": "object"
+    }
+  },
+  "kitchen_get_cutoffs": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    }
+  },
+  "orders_get": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "order_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "order_id"
+      ],
+      "type": "object"
+    }
+  },
+  "orders_get_subscription": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "subscription_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "subscription_id"
+      ],
+      "type": "object"
+    }
+  },
+  "orders_search": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "customer": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "customer"
+      ],
+      "type": "object"
+    }
+  },
+  "orders_update_address": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "order_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "idempotency_key",
+        "order_id"
+      ],
+      "type": "object"
+    }
+  },
+  "payments_get": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "order_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "order_id"
+      ],
+      "type": "object"
+    }
+  },
+  "payments_issue_credit": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "description": "Minor units (pence, cent).",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "order_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "idempotency_key",
+        "order_id",
+        "reason"
+      ],
+      "type": "object"
+    }
+  },
+  "payments_refund": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "description": "Minor units (pence, cent).",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "order_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "idempotency_key",
+        "order_id",
+        "reason"
+      ],
+      "type": "object"
+    }
+  },
+  "policy_list": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    }
+  },
+  "policy_read": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "page_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "page_id"
+      ],
+      "type": "object"
+    }
+  },
+  "subscription_cancel": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "subscription_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "subscription_id"
+      ],
+      "type": "object"
+    }
+  },
+  "subscription_pause": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "subscription_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "until_week": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "subscription_id",
+        "until_week"
+      ],
+      "type": "object"
+    }
+  },
+  "subscription_skip": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "subscription_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "week": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "subscription_id",
+        "week"
+      ],
+      "type": "object"
+    }
+  },
+  "subscription_swap": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "meal": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "subscription_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "idempotency_key",
+        "meal",
+        "subscription_id"
+      ],
+      "type": "object"
+    }
+  },
+  "teamchat_get_approval": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "approval_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "approval_id"
+      ],
+      "type": "object"
+    }
+  },
+  "teamchat_post": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "channel": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel",
+        "idempotency_key",
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "teamchat_request_approval": {
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "description": "Minor units.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "channel": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "description": "Repeat-safe: a repeat with the same key answers the first result and changes nothing.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "subject": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "channel",
+        "idempotency_key",
+        "reason",
+        "subject"
+      ],
+      "type": "object"
+    }
+  }
+}

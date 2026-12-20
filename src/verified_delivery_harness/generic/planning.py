@@ -39,7 +39,13 @@ is each element), when, handoff_when, amount (integer cents), approval_threshold
 [{tool,args,when,money,amount_arg}]. Args are literals or "=expression".
 Expression roots: event, reads, d (decisions), now, item, amount, model, subject.
 Functions: len min max abs int days_between percent_of contains_any coalesce lower clamp str digest
-hours_between(start,end,tz) next_weekday(start,"Saturday",tz) iso_week(date,tz)
+hours_between(start,end,tz) days_between(start,end,tz) next_weekday(start,"Saturday",tz) iso_week(date,tz)
+Date windows ("within 7 days") use days_between with the business time zone.
+Approvals: approval_threshold "d.approval_threshold", or a stricter fixed whole number of minor units
+(e.g. "0" when evidence says every such refund needs approval). A rule that moves no money but needs
+approval (e.g. a change that a named person must approve) sets approval_threshold "0": the engine
+requests approval and runs its steps only once approved. approval_args overrides approvals.request_args
+for that rule, e.g. {"channel": "<the approver's verified channel>"}.
 coalesce(a,b,...) is the first argument present and not null (a missing field counts as absent; never in money).
 find(text,pattern) (first match of a short pattern without + or *, e.g. "\\d{4}-W\\d{2}"; never for money).
 Money: amounts come ONLY from trusted tool data (reads.<name>.<numeric field>) and grounded decisions (d.<id>),
