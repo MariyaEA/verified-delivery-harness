@@ -442,6 +442,10 @@ class RecordedProvider:
                              "expect_effects": [{"tool": "members_message", "args": {"member_id": "M9"}}],
                              "forbid_tools": ["deposits_return"],
                              "evidence": [{"source": "interview", "ref": washer, "quote": "overdue pressure washer got one reminder"}]})
+            examples.append({"id": "overdue-reminder-off-hours", "event": "schedule:R2", "payload": {"slot": "2026-03-14T07:00:00Z"},
+                             "world": {"loans_overdue": {"*": {"loans": [{"loan_id": "L9", "member_id": "M9", "due_on": "2026-03-10"}]}}},
+                             "forbid_tools": ["members_message", "deposits_return"],
+                             "evidence": [{"source": "interview", "ref": washer, "quote": "overdue pressure washer got one reminder"}]})
         change_ex = ref_with("From today a $30 deposit returned 2 days late gives back $24")
         if change_ex:
             examples.append({"id": "change-late-fee", "event": "loan.returned", "payload": {"loan_id": "L6"},
@@ -461,7 +465,8 @@ class RecordedProvider:
                              "expect_effects": [{"tool": "approvals_request", "args": {"amount": 3000}}],
                              "evidence": [{"source": "change", "ref": "request_text", "quote": "deposits over $25 need approval"}]})
         else:
-            mapping = {"drill-late": "REQ-5", "saw-approval": "REQ-6", "overdue-reminder": "REQ-7"}
+            mapping = {"drill-late": "REQ-5", "saw-approval": "REQ-6", "overdue-reminder": "REQ-7",
+                       "overdue-reminder-off-hours": "REQ-7"}
             for ex in examples:
                 ex["requirement_ids"] = [mapping[ex["id"]]]
             for num, loan, expected in [(1, "L1", 2400), (2, "L3", None), (3, "L2", 6000), (4, "L3", 2500)]:

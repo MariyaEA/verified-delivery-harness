@@ -907,6 +907,24 @@ def check_mapping(requirements, examples, decisions, tools, worked=()):
     return corrections, unlabeled, obls
 
 
+SCHEDULE_PAIR_NEED = ("a positive schedule example at the scheduled instant (expected effect) and a negative one at an "
+                      "instant the evidence rules out, such as a superseded or unstated time (tool forbidden, no effects)")
+
+
+def schedule_pairs(oracles):
+    """Scheduled requirements without both a positive example at the scheduled
+    instant and a negative example at a forbidden instant. One example alone
+    cannot show a job runs at the right time and only then."""
+    kinds = {}
+    for x in oracles:
+        if not (executable(x) and x["event"].startswith("schedule:")):
+            continue
+        rid = x["requirement_ids"][0]
+        kinds.setdefault(rid, set()).add("positive" if x["expect_effects"] else "negative")
+    return [{"requirement": rid, "quote": None, "need": SCHEDULE_PAIR_NEED}
+            for rid, seen in sorted(kinds.items()) if seen != {"positive", "negative"}]
+
+
 def uncovered_obligations(obls, oracles):
     """Obligations no valid oracle both quotes and shows, and requirements
     with no oracle of their own (the examiner asserts each requirement)."""

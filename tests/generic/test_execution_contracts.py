@@ -24,10 +24,32 @@ def solar(tmp_path, provider):
     return h
 
 
+def simulated_negatives(data):
+    """Simulated, not captured: the follow-up answer the scheduled-pair gate
+    asks for. The captures gave each scheduled requirement only a positive
+    example; this adds its negative two hours earlier (an instant the stated
+    daily time rules out) with the same evidence, forbidding the same tools."""
+    from datetime import datetime, timedelta
+
+    need = {m["requirement"] for m in data["obligations_to_cover"] if m.get("need")}
+    out, done = [], set()
+    for ex in data["existing_examples"]:
+        rid = (ex["requirement_ids"] or [None])[0]
+        if rid in need and rid not in done and ex["event"].startswith("schedule:") and ex["expect_effects"]:
+            slot = datetime.fromisoformat(ex["payload"]["slot"]) - timedelta(hours=2)
+            out.append(dict(ex, id=f"{ex['id']}-off", requirement_ids=[rid], expect_effects=[], approval=None,
+                            expect_status=None, payload={"slot": slot.strftime("%Y-%m-%dT%H:%M:%SZ")},
+                            forbid_tools=sorted({e["tool"] for e in ex["expect_effects"]})))
+            done.add(rid)
+    return json.dumps({"examples_json": json.dumps(out)}), {}
+
+
 class Replay:
     async def generate(self, model, system, data, schema):
         saved = json.loads(CAPTURE.read_text())
         assert data["execution_contract"] == spec.EXECUTION_CONTRACT
+        if "requirements_to_cover" in data:
+            return simulated_negatives(data)
         if "baseline_requirements" in data:
             return json.dumps({"examples_json": json.dumps(saved["examples"])}), {}
         # The first answer reproduces the captured unsupported field. Model the
@@ -47,8 +69,10 @@ async def test_captured_plan_replay(harness, tmp_path):
     h = solar(tmp_path / "replay", Replay())
     await h.build(h.order(client_name=original.client_name, request_text=ORDER))
     product = h.traffic.product(PRODUCT, "1.0.0")
-    assert len(product.mold.examples) == len(original.examples)
-    for ex, captured in zip(product.mold.examples, original.examples, strict=True):
+    # The captured examples, plus the simulated negative the scheduled pair needs.
+    added = product.mold.examples[len(original.examples):]
+    assert [e.id for e in added] and all(e.id.endswith("-off") and not e.expect_effects for e in added)
+    for ex, captured in zip(product.mold.examples[:len(original.examples)], original.examples, strict=True):
         assert ex.model_dump(exclude={"payload"}) == captured.model_dump(exclude={"payload"})
         assert list(ex.payload.values()) == list(captured.payload.values())
     examiner = Examiner(tmp_path / "private")
@@ -194,7 +218,7 @@ class ChangeReplay:
         if schema.__name__ == "AnalysisEnvelope":
             if "requirements_to_cover" in data:
                 self.calls.append("cover")
-                return json.dumps({"examples_json": "[]"}), {}
+                return simulated_negatives(data)
             order = self.saved["change" if "previous_decisions" in data else "base"]
             part = json.loads(json.dumps(order["analysis"]))
             for ex in part["examples"]:
@@ -258,7 +282,8 @@ async def test_captured_failed_change_now_completes(harness, tmp_path, capture):
     moves = {(c["from"], c["to"]) for c in analysis["mapping_corrections"]}
     assert ("REQ-7", "REQ-8") in moves and ("REQ-6", "REQ-7") in moves
     assert all(c["evidence"]["quote"] for c in analysis["mapping_corrections"])
-    assert analysis["uncovered"] == [] and "cover" not in provider.calls
+    # The only follow-up asked for is the scheduled pair's negative example.
+    assert analysis["uncovered"] == [] and all(m.get("need") for m in analysis["uncovered_obligations"])
     assert provider.calls.count("plan-fix") == (1 if first_run else 0)
     mold = spec.Mold.model_validate_json((h.root / "orders" / "grid-change" / "mold-1.1.0.json").read_text())
     assert len([r for r in mold.rules if r.trigger.kind == "schedule"]) == 1  # no duplicate audit

@@ -223,7 +223,9 @@ class GenericPipeline:
                      "requirement needs examples for each of its obligations. "
                      "a distinct input, evidence quoted verbatim, World read fixtures by tool then first argument value, "
                      "and concrete expected effects or forbidden tools. Cover every baseline and added requirement. "
-                     "For schedule events supply payload.slot as specified. JSON encode each array. "
+                     "For schedule events supply payload.slot as specified. Each scheduled requirement needs two examples: one at "
+                     "the scheduled instant with the expected effect, and one at an instant the evidence rules out (for "
+                     "example a superseded time) that forbids the tool and expects no effects. JSON encode each array. "
                      "Expected payment, credit and approval amounts must follow from numbers in the example's World read fixtures and grounded decisions or quoted figures, never from customer text; when no trusted amount exists, the expected behavior moves no money and hands off to a person.",
              "example_schema": spec.Example.model_json_schema(), "decision_schema": spec.Decision.model_json_schema(),
              "tools": app_tools, "untrusted_order": order["request_text"][:6000],
@@ -294,6 +296,7 @@ class GenericPipeline:
                             "Expected payment, credit and approval amounts must follow from numbers in the example's World read fixtures and grounded decisions or quoted figures, never from customer text; when no trusted amount exists, the expected behavior moves no money and hands off to a person.",
                     "requirements_to_cover": [r.model_dump() for r in result["requirements"] if r.id in missing],
                     "obligations_to_cover": found["missing"],
+                    "schedule_rule": "A missing item with 'need' asks for " + analysis_mod.SCHEDULE_PAIR_NEED + ".",
                     "existing_examples": [e.model_dump() for e in result["examples"]],
                 }, analysis_mod.AnalysisEnvelope, ctx)
                 if cover is not None:
@@ -563,6 +566,7 @@ class GenericPipeline:
                    or analysis_mod.maps_to(o, obls[o["requirement_ids"][0]])]
         links = [link for link in links if any(o["requirement_ids"] == [link["requirement"]] for o in oracles)]
         missing = analysis_mod.uncovered_obligations(obls, examples + oracles)
+        missing += analysis_mod.schedule_pairs(examples + oracles)
         return {"corrections": corrections, "unlabeled": unlabeled, "links": links, "oracles": oracles,
                 "missing": missing, "obligations": obls}
 

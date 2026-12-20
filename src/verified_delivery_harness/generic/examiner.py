@@ -237,6 +237,7 @@ class Examiner:
         checks += await self.behavior(product, data)
         # These probes are frozen before planning. The builder cannot edit the oracle.
         assertions = {}
+        pairs = {}
         seen = set()
         for ex in getattr(self, "oracles", []):
             ids = ex["requirement_ids"]
@@ -261,9 +262,20 @@ class Examiner:
                 reasons.append("behavior")
             fired = {r for r, _ in result["trace"]}
             serving = [r for r in mold.rules if ids[0] in r.requirement_ids and r.id in fired]
-            if ex["event"].startswith("schedule:"):
-                # The rule serving the requirement must be due at the stated instant.
+            scheduled = ex["event"].startswith("schedule:")
+            positive = bool(ex["expect_effects"])
+            if scheduled and positive:
+                # The rule serving the requirement must have run and be due at the stated instant.
                 serving = [r for r in serving if product.engine.due_slots(r, None, ex["payload"]["slot"])]
+            elif scheduled:
+                # A negative schedule example is traced by structure, not by a run:
+                # a schedule rule must serve the requirement, and none of them may
+                # be due at the forbidden instant. No rule, or a rule due then, fails.
+                listed = [r for r in mold.rules if ids[0] in r.requirement_ids and r.trigger.kind == "schedule"]
+                due = [r for r in listed if product.engine.due_slots(r, None, ex["payload"]["slot"])]
+                serving = [] if due else listed
+                if due:
+                    reasons.append("due_at_forbidden_instant")
             if not serving:
                 reasons.append("untraced")
             ok = not reasons
@@ -271,8 +283,17 @@ class Examiner:
                 ex["evidence"][0]["ref"] + ("; " + ",".join(reasons) if reasons else ""))
             if ok:
                 assertions.setdefault(ids[0], []).append(ex["id"])
+                if scheduled:
+                    pairs.setdefault(ids[0], set()).add("positive" if positive else "negative")
         missing = getattr(self, "obligations", set()) - assertions.keys()
         add("coverage:observable", "coverage", not missing, f"missing assertions: {sorted(missing)}")
+        # A scheduled requirement is shown only by a passing positive example at
+        # the scheduled instant and a passing negative one at a forbidden instant.
+        for rid in sorted({ex["requirement_ids"][0] for ex in getattr(self, "oracles", [])
+                           if len(ex["requirement_ids"]) == 1 and ex["event"].startswith("schedule:")}):
+            have = pairs.get(rid, set())
+            add(f"schedule:pair:{rid}", "coverage", have == {"positive", "negative"},
+                f"passing: {sorted(have)}; needs positive and negative")
         fired = {r for c in checks if c.passed for r in c.rules}
         rule_ids = {r.id for r in mold.rules}
         add("coverage:rules", "coverage", rule_ids <= fired, f"not fired: {sorted(rule_ids - fired)}")

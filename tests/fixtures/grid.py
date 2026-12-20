@@ -102,6 +102,11 @@ class Offline:
                         ex.update(approval="approved", expect_effects=[{"tool": "open_review" if i == 2 else "post_units",
                                   "args": {"quantum": units * (4 if change else 3)}}])
                 examples.append(ex)
+                if i >= 4:
+                    # The paired negative: the superseded 09:00 local time must not run the audit.
+                    off = f"2026-03-{10+i}T06:00:00Z"
+                    examples.append(dict(ex, id=f"{ex['id']}-off", payload={"slot": off}, expect_effects=[],
+                                         forbid_tools=["audit_grid"]))
             return json.dumps({"examples_json": json.dumps(examples)}), {}
         args = {"batch": "=event.batch", "quantum": "=amount"}
         rules = [
