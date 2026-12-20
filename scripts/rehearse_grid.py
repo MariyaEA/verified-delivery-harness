@@ -90,7 +90,8 @@ async def main(options):
             raise SystemExit("Use distinct builder and examiner models")
         budget = Budget.from_env()  # HARNESS_MODEL_TIMEOUT and output caps apply
         budget.max_calls = options.max_calls
-        live = StageRouter(h.ledger, routes={"analysis": builder, "planning": builder, "evaluation": examiner},
+        planner = options.planner or builder
+        live = StageRouter(h.ledger, routes={"analysis": builder, "planning": planner, "evaluation": examiner},
                            budget=budget)
         h.router = live
     if options.nvidia:
