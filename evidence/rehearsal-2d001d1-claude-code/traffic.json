@@ -1,0 +1,272 @@
+{
+  "kind": "exported from the rehearsal's local harness database (mock World); repository paths omitted",
+  "harness_revision": "2d001d1",
+  "product_id": "product-fern0001",
+  "releases": [
+    {
+      "version": "1.0.0",
+      "activated_at_virtual": "2026-03-13T07:55:00Z"
+    },
+    {
+      "version": "1.1.0",
+      "activated_at_virtual": "2026-03-14T07:00:00Z"
+    }
+  ],
+  "active_at_end": "1.1.0",
+  "requests": [
+    {
+      "request_id": "slot:daily_audit:2026-03-13T08:00:00Z",
+      "event": "slot",
+      "virtual_time": "2026-03-13T08:00:00Z",
+      "payload": {
+        "rule": "daily_audit",
+        "slot": "2026-03-13T08:00:00Z",
+        "version": "1.0.0"
+      },
+      "status": "handled",
+      "summary": "Handled",
+      "served_by_version": "1.0.0",
+      "queued_on_version": "1.0.0",
+      "processing_attempts": 1,
+      "processing_ms": 3.752,
+      "answered_at": "2026-12-20 08:05:32"
+    },
+    {
+      "request_id": "0",
+      "event": "meter.closed",
+      "virtual_time": "2026-03-13T08:00:00Z",
+      "payload": {
+        "batch": "A"
+      },
+      "status": "handled",
+      "summary": "Handled",
+      "served_by_version": "1.0.0",
+      "queued_on_version": "1.0.0",
+      "processing_attempts": 1,
+      "processing_ms": 4.525,
+      "answered_at": "2026-12-20 08:05:32"
+    },
+    {
+      "request_id": "1",
+      "event": "meter.closed",
+      "virtual_time": "2026-03-13T08:00:00Z",
+      "payload": {
+        "batch": "A"
+      },
+      "status": "handled",
+      "summary": "Handled",
+      "served_by_version": "1.0.0",
+      "queued_on_version": "1.0.0",
+      "processing_attempts": 1,
+      "processing_ms": 2.606,
+      "answered_at": "2026-12-20 08:05:32"
+    },
+    {
+      "request_id": "2",
+      "event": "meter.closed",
+      "virtual_time": "2026-03-13T08:00:00Z",
+      "payload": {
+        "batch": "B"
+      },
+      "status": "deferred",
+      "summary": "Awaiting approval",
+      "served_by_version": "1.0.0",
+      "queued_on_version": "1.0.0",
+      "processing_attempts": 1,
+      "processing_ms": 5.195,
+      "answered_at": "2026-12-20 08:05:32"
+    },
+    {
+      "request_id": "3",
+      "event": "meter.closed",
+      "virtual_time": "2026-03-13T08:00:00Z",
+      "payload": {
+        "batch": "B"
+      },
+      "status": "deferred",
+      "summary": "Awaiting approval",
+      "served_by_version": "1.0.0",
+      "queued_on_version": "1.0.0",
+      "processing_attempts": 1,
+      "processing_ms": 2.455,
+      "answered_at": "2026-12-20 08:05:32"
+    },
+    {
+      "request_id": "4",
+      "event": "meter.closed",
+      "virtual_time": "2026-03-13T08:00:00Z",
+      "payload": {
+        "batch": "C"
+      },
+      "status": "deferred",
+      "summary": "Review required",
+      "served_by_version": "1.0.0",
+      "queued_on_version": "1.0.0",
+      "processing_attempts": 1,
+      "processing_ms": 3.373,
+      "answered_at": "2026-12-20 08:05:32"
+    },
+    {
+      "request_id": "one",
+      "event": "review.closed",
+      "virtual_time": "2026-03-13T08:00:00Z",
+      "payload": {
+        "ticket": "T1"
+      },
+      "status": "handled",
+      "summary": "Handled",
+      "served_by_version": "1.0.0",
+      "queued_on_version": "1.0.0",
+      "processing_attempts": 1,
+      "processing_ms": 6.472,
+      "answered_at": "2026-12-20 08:05:32"
+    },
+    {
+      "request_id": "two",
+      "event": "review.closed",
+      "virtual_time": "2026-03-13T08:00:00Z",
+      "payload": {
+        "ticket": "T1"
+      },
+      "status": "handled",
+      "summary": "Approval already applied",
+      "served_by_version": "1.0.0",
+      "queued_on_version": "1.0.0",
+      "processing_attempts": 1,
+      "processing_ms": 1.949,
+      "answered_at": "2026-12-20 08:05:32"
+    },
+    {
+      "request_id": "changed",
+      "event": "meter.closed",
+      "virtual_time": "2026-03-14T08:00:00Z",
+      "payload": {
+        "batch": "D"
+      },
+      "status": "handled",
+      "summary": "Handled",
+      "served_by_version": "1.1.0",
+      "queued_on_version": "1.1.0",
+      "processing_attempts": 1,
+      "processing_ms": 4.75,
+      "answered_at": "2026-12-20 08:06:29"
+    },
+    {
+      "request_id": "repeat",
+      "event": null,
+      "virtual_time": null,
+      "payload": null,
+      "status": "handled",
+      "summary": "Clock advanced",
+      "served_by_version": "1.1.0",
+      "queued_on_version": null,
+      "processing_attempts": null,
+      "processing_ms": null,
+      "answered_at": "2026-12-20 08:06:29"
+    },
+    {
+      "request_id": "slot:daily_audit:2026-03-14T08:00:00Z",
+      "event": "slot",
+      "virtual_time": "2026-03-14T08:00:00Z",
+      "payload": {
+        "rule": "daily_audit",
+        "slot": "2026-03-14T08:00:00Z",
+        "version": "1.1.0"
+      },
+      "status": "handled",
+      "summary": "Handled",
+      "served_by_version": "1.1.0",
+      "queued_on_version": "1.1.0",
+      "processing_attempts": 1,
+      "processing_ms": 3.322,
+      "answered_at": "2026-12-20 08:06:29"
+    }
+  ],
+  "effects": [
+    {
+      "key_prefix": "c064d53942e5",
+      "tool": "audit_grid",
+      "args": {
+        "slot": "2026-03-13T08:00:00Z"
+      },
+      "rule": "daily_audit",
+      "subject": "audit:2026-03-13T08:00:00Z",
+      "version": "1.0.0",
+      "moves_money": false
+    },
+    {
+      "key_prefix": "78afbfe59732",
+      "tool": "post_units",
+      "args": {
+        "batch": "A",
+        "quantum": 600
+      },
+      "rule": "settle_meter",
+      "subject": "batch:A",
+      "version": "1.0.0",
+      "moves_money": true
+    },
+    {
+      "key_prefix": "26c47f802fc8",
+      "tool": "open_review",
+      "args": {
+        "batch": "B",
+        "quantum": 3000
+      },
+      "rule": "settle_meter",
+      "subject": "batch:B",
+      "version": "1.0.0",
+      "moves_money": false
+    },
+    {
+      "key_prefix": "6d30e18ed129",
+      "tool": "post_units",
+      "args": {
+        "batch": "B",
+        "quantum": 3000
+      },
+      "rule": "settle_meter",
+      "subject": "batch:B",
+      "version": "1.0.0",
+      "moves_money": true
+    },
+    {
+      "key_prefix": "85e909b75c6b",
+      "tool": "post_units",
+      "args": {
+        "batch": "D",
+        "quantum": 800
+      },
+      "rule": "settle_meter",
+      "subject": "batch:D",
+      "version": "1.1.0",
+      "moves_money": true
+    },
+    {
+      "key_prefix": "157fdd05f776",
+      "tool": "audit_grid",
+      "args": {
+        "slot": "2026-03-14T08:00:00Z"
+      },
+      "rule": "daily_audit",
+      "subject": "audit:2026-03-14T08:00:00Z",
+      "version": "1.1.0",
+      "moves_money": false
+    }
+  ],
+  "approvals": [
+    {
+      "approval_id": "T1",
+      "rule": "settle_meter",
+      "subject": "batch:B",
+      "amount": 3000,
+      "payload": {
+        "batch": "B"
+      },
+      "now": "2026-03-13T08:00:00Z",
+      "version": "1.0.0",
+      "status": "approved",
+      "executed": true
+    }
+  ]
+}

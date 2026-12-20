@@ -48,12 +48,27 @@ Every claim names the file that supports it at this revision. **Live** means the
 - Attempt four's product repository was not listed. It now is, with its never-pushed candidates.
 - The committed discovery records had dropped each question's `ref` (which policy page it quoted). The `ref` is restored from the run's own interview files, and the policy pages are added (`conversations/larkspur/*/policies.json`).
 
+## Historical failures, later fixes and what proves them
+
+Each row: what failed (with its live record), the fix and its revision, and how far the fix is proven. "Live" proof means a later official attempt got past that point; everything else is offline.
+
+| Live failure | Record | Fix (revision) | Proof | Status |
+| --- | --- | --- | --- | --- |
+| Attempt 1 stopped at analysis: a duration ("48 hours") was read as money, and discovery found zero people | `ledger/larkspur/larkspur-final-1-stages.jsonl` | duration, date and money distinguished; people parsed from the real response shape (`1d2aa52`) | regression tests; attempt 2b then completed discovery and analysis live | **live** |
+| Attempt 2b failed at product tests: truncated plan, unfit fallback, money taken from an unverified amount | `ledger/larkspur/larkspur-final-2b-stages.jsonl` | output limit, fallback and money grounding (`f3aede5`, `66b71d7`, `7734827`) | attempt 3 then built, verified and released live | **live** |
+| Attempt 3 discovery: 4 of 33 questions answered during a World outage (timeouts, TLS resets) | [DECISION_TRACE.md](docs/DECISION_TRACE.md#larkspur-final-3) | bounded retries for timeouts and connection resets (`82403bb`, `999b22d`) | `tests/generic/test_world_retry.py` | offline; failed tries still count against the 60 questions |
+| Attempt 3 live: 51 hand-offs to the defaulted channel `approvals` (`channel_unknown`) | `deliveries/larkspur-final-3-responses.jsonl` | channels only from evidence; the strict examiner World refuses unknown channels (`b4d3b9a`) | `tests/generic/test_attempt3_remediation.py`; offline re-exam of 1.0.0 now fails 42/46 on exactly this ([reexamination-1.0.0.json](verification/larkspur/larkspur-final-3/reexamination-1.0.0.json)) | offline |
+| Attempt 3 live: 29 `missing_data:handoff`; rules read event fields live tickets lack | same | event fields limited to identifiers and documented or observed fields, per event (`b4d3b9a`, `9fe4bcf`) | `tests/generic/test_attempt3_remediation.py`, `test_preflight_abcbf7a.py` | offline |
+| Attempt 3 gate record had no repeated money checks (the plan moved no money) | `verification-1.0.0.json` (`money_repeat_checks: 0`) | `money_absent`, `redelivery`, `concurrent` checks; isolation recorded (`4f957a0`) | `tests/generic/test_final3_checks.py`; re-exams in [CHECKS.md](docs/CHECKS.md#observed-results) | offline |
+| Attempt 4: stated interview rules never became requirements (1 of 6 carried) | [interview-rules.json](verification/larkspur/interview-rules.json) | "ask for" no longer read as a hedge; rules must reach a requirement before generation (`2d001d1`) | `tests/generic/test_interview_rules.py`; attempt-2b replay stops on its 2 dropped rules | offline |
+| Attempt 4: paraphrased evidence, argument-less reads, fallback event types, rules without requirement ids, unseen event fields | `verification/larkspur/larkspur-final-4/` | `d527fe2`, `3fa3bd3`, `d640dac`, `abcbf7a`, `9fe4bcf` | regression tests; real-model rehearsals `78ba415` and `2d001d1` released and changed (mock World) | offline |
+
 ## Open limitations
 
 - **L1. Interview-only rules could be dropped (fixed offline in `2d001d1`, not proven live).** The fix: a reply saying "ask for a photo" is no longer misread as a hedge, and analysis must carry every clear stated rule before generation or the build stops ([interview-rules.json](verification/larkspur/interview-rules.json): attempt four stated 6 rules and its analysis carried 1; attempt 2b stated 4 and carried 1). The [decision trace](docs/DECISION_TRACE.md) reads past replies with the current classifier, so it now shows Aoife's reply as `not_confirmed`; during attempts 2b and 4 the harness read it as `hedged`. Original text: Analysis isn't forced to turn every clear interview rule into a requirement: meal-price refunds, photo-only store credit, office approval and the cutoff table in attempt four. Nothing flags the omission. This is the likely main cause of 0/42 outcomes. Not fixed in this revision.
 - **L2. The policy's 48-hour change window and the kitchen's cutoff table conflict.** No check detects that.
 - **L3. Photo evidence** depends on ticket fields the tool doesn't document.
-- **L4. Live evidence.** Later attempts exercised some fixes, but none produced a new Larkspur release. The change activation and stronger examiner results are offline evidence.
+- **L4. Live evidence. An official live changeover remains unverified:** no Larkspur change order was ever received, so 1.0.0 served all 85 live deliveries. The only changeover evidence is the mock-World rehearsal ([RELEASE_TRACE.md](docs/RELEASE_TRACE.md), [traffic.json](evidence/rehearsal-2d001d1-claude-code/traffic.json)). Later attempts exercised some fixes, but none produced a new Larkspur release. The change activation and stronger examiner results are offline evidence.
 - **L5. Unavailable costs:** Gemini free tier, Claude Code subscription and NVIDIA free tier report no cost.
 
 ## History of gaps (as recorded at the time; G3, G4, G5 and G11 are superseded by the tables above)

@@ -1,6 +1,6 @@
 {
   "kind": "offline check of committed live records",
-  "harness_revision": "03e2653",
+  "harness_revision": "106e6c1",
   "runs": {
     "larkspur-final-2b": {
       "records": 46,

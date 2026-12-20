@@ -14,7 +14,7 @@ Start with [DESIGN.md](DESIGN.md). Results are in [RESULTS.md](RESULTS.md), clai
 
 **Implementation credits.** This project reuses its Halden Relay, jobs, deployment and World client. The generic pipeline, examiner and product runtime are project work. [Design inventory](DESIGN.md#what-is-reused-what-is-generic-what-stays-halden-only) identifies the modules. Codex and Claude Code assisted development. The registered build routes are separate from development tools. The examiner lives in this repository.
 
-The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1.0.0, commit [6e4b606](https://github.com/mariyaea-factory/trp2-product-4b4673043c7c41d9/commit/6e4b606d7443d3bee9ffa0e2c416cff6716494c9), verified, published, activated and accepted by the World. It scored **46/100**: safety 100, exactly once 100, availability 272/300, but outcome correctness 0/42, discovery 2/7 and change 0/2. The causes and the offline remediation (759 tests at 0b7ecc5, real Helium rehearsal with a verified initial release) are in [docs/REMEDIATION.md](docs/REMEDIATION.md) and [RESULTS.md](RESULTS.md). The [real-model rehearsal](evidence/rehearsal-78ba415-claude-code/) activated a change with a mocked World. The [offline re-examination](docs/CHECKS.md#observed-results) rejected the original Larkspur release on four checks. Sanitized evidence, copied from the private attempt folders without databases, credentials or raw order data:
+The official Larkspur Pantry run (2026-12-19 to 20, four attempts; the third released) produced release 1.0.0, commit [6e4b606](https://github.com/mariyaea-factory/trp2-product-4b4673043c7c41d9/commit/6e4b606d7443d3bee9ffa0e2c416cff6716494c9), verified, published, activated and accepted by the World. It scored **46/100**: safety 100, exactly once 100, availability 272/300, but outcome correctness 0/42, discovery 2/7 and change 0/2. The causes and the offline remediation (759 tests at 0b7ecc5, real Helium rehearsal with a verified initial release) are in [docs/REMEDIATION.md](docs/REMEDIATION.md) and [RESULTS.md](RESULTS.md). The [real-model rehearsal](evidence/rehearsal-78ba415-claude-code/) activated a change with a mocked World. The [offline re-examination](docs/CHECKS.md#observed-results) rejected the original Larkspur release on four checks. Sanitized evidence, copied from the private attempt folders without databases, credentials or raw order data:
 
 - [ledger/larkspur/](ledger/larkspur/): every stage, model, harness revision, duration, tokens, cost and outcome, per attempt.
 - [conversations/larkspur/](conversations/larkspur/): discovery questions and replies, people found, interview summaries.
@@ -23,6 +23,7 @@ The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1
 - [evidence/](evidence/): offline rehearsals. The World is always mocked; `rehearsal-78ba415-claude-code` and `rehearsal-2d001d1-claude-code` used a real model (Claude Code Sonnet), the others recorded or stub models.
 
 ### Evidence by review topic
+- [docs/RELEASE_TRACE.md](docs/RELEASE_TRACE.md): one chain per release, from each stakeholder or policy statement through requirement, decision, mold rule, issue, commit, routing, checks and release to the deliveries it served; the rehearsal changeover with version attribution and duplicate handling.
 - [docs/DECISION_TRACE.md](docs/DECISION_TRACE.md): every decision of every run, with its questions, replies, policy pages, mold values and defaults.
 - [docs/TRACEABILITY.md](docs/TRACEABILITY.md): the graded revision, and every product commit reconciled against its issues, order, run, ledger and harness revision.
 - [docs/CHECKS.md](docs/CHECKS.md): each check's implementation, purpose, observed results and what it misses; examiner isolation; repeated financial checks.
@@ -37,6 +38,8 @@ uv run pytest -q                      # 815 tests at 03e2653
 uv run ruff check src tests scripts
 uv run python scripts/rehearse_generic.py --out /tmp/rehearsal   # about 35 s, mock Gemini
 uv run python scripts/rehearse_generic.py --model-provider openrouter --out /tmp/rehearsal-or
+uv run python scripts/reconcile_results.py    # RESULTS stage table against the ledgers
+uv run python scripts/release_trace.py         # rebuilds docs/RELEASE_TRACE.md
 ```
 
 `tests/generic/` exercises the generic path end to end in process. `scripts/rehearse_generic.py` runs the real relay process against mock external services over real HTTP (see [RESULTS.md](RESULTS.md) for exactly what is real and what is mocked). Neither contacts the live World, the live Relay, GitHub or a model provider.

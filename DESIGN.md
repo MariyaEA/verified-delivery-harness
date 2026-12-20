@@ -26,6 +26,11 @@ The [pipeline](src/verified_delivery_harness/generic/pipeline.py) runs product t
 
 ## Publication and changeover
 
+Live, only 1.0.0 ever served Larkspur. The changeover below is proven on the mock-World rehearsal at `2d001d1` ([RELEASE_TRACE.md](docs/RELEASE_TRACE.md#changeover-version-attribution-and-duplicates-traffichjson), [traffic.json](evidence/rehearsal-2d001d1-claude-code/traffic.json)):
+- 1.0.0 served every request until 1.1.0 activated, and 1.1.0 served every one after. Each answer records `served_by_version`.
+- All 11 requests were answered on their first processing attempt; none failed or was dropped during activation.
+- Two duplicate meter events for batch A produced one payment. Two for batch B produced one review, then one payment after approval. A second approval reply was answered "Approval already applied" and sent nothing.
+
 Publication checks the remote head. Activation compares the runtime digest to the examined build and checks the catalog and unknown-event handling. The app credential serves traffic. A repeated request ID returns its saved answer. The engine journals effects under stable keys so retries can reuse them even under a different request ID. This relies on World deduplication.
 
 A change starts from the previous mold. Earlier events continue on the active release while events at or beyond the effective time can be held and answered deferred. After verification and a heartbeat check, [deployment](src/verified_delivery_harness/deployment.py) switches the active version in one transaction. [Traffic](src/verified_delivery_harness/generic/traffic.py) records later decisions separately from first answers. A failed gate keeps the prior version active. A refused change notification leaves the activated version in place and surfaces the reporting failure. The [change rehearsal](RESULTS.md#integrated-rehearsal-fernhollow-tool-library-synthetic) exercised this path offline. No Larkspur change went live.
