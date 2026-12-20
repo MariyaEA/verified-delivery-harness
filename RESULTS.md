@@ -90,12 +90,15 @@ Attempt three's interviews: 33 questions, **4 answered**; 25 failed during the W
 
 ### Model usage (live, from the ledgers)
 
-| Attempt | Calls | Recorded cost | Tokens in / out |
+Reconciled by `scripts/cost_report.py` ([docs/COSTS.md](docs/COSTS.md), `ledger/summary.json`). A model call is a request actually sent. Requests a budget refused before sending are counted separately. The earlier table counted one refused Sonnet request as a call and stopped at attempt three.
+
+| Attempt | Model calls sent (+ refused) | Reported cost | Tokens in / out |
 | --- | --- | --- | --- |
 | larkspur-final-1 | 2 Sonnet 5.5 | $0.1445 | 20,573 / 10,337 |
-| larkspur-final-2b | 11 Sonnet 5.5, 2 Gemini 3.5 flash-lite | $1.3707 (Sonnet); flash-lite cost **unavailable** (Gemini reports none), not zero; one Sonnet call refused by the spend cap | 169,735 / 108,442 |
+| larkspur-final-2b | 10 Sonnet 5.5, 2 Gemini 3.5 flash-lite (+1 Sonnet refused by the spend cap) | $1.3707; flash-lite cost **unavailable**, not zero | 169,735 / 108,442 |
 | larkspur-final-3 | 6 Sonnet 5.5, 1 GPT-6 Luna | $0.5630 | 78,545 / 40,909 |
-| **Total** | 22 | **$2.0782** recorded | |
+| larkspur-final-4 | Claude Code Sonnet, Nemotron and Helium: 21 (+2 refused by the token budget) | **unavailable** (subscription and free tiers report no cost) | 309,373 / 93,047 |
+| **Total** | 42 sent, 3 refused | **$2.0782** reported; 23 calls with cost unavailable | 578,226 / 252,735 |
 
 Automatic repair ran four times live: three unsuccessful (`no_valid_replacement` on 2b at b0ebd40, `failed` on 2b at 66b71d7 and on attempt three at 999b22d) and one `repaired_and_reverified` (the released build at 229e39a). No failing check was bypassed.
 
@@ -112,7 +115,10 @@ Automatic repair ran four times live: three unsuccessful (`no_valid_replacement`
 | 999b22d | targeted: 206 passed (generic, World, Relay tests) | full suite not run on this revision |
 | 229e39a | 736 passed (147 s) | code revision of the first Final 3 push (767372a) |
 | b4d3b9a | 753 passed | attempt-three remediation |
-| 0b7ecc5 | **759 passed** (149 s) | final code revision; only documentation changes after it |
+| 0b7ecc5 | 759 passed (149 s) | first remediation submission |
+| c7c1f67 | not recorded at this revision | **graded Final 3 submission** (main head); code of d640dac plus documents |
+| 78ba415 | 805 passed | pre-attempt-five fixes (approval authority, no-money approvals, business-zone day windows) |
+| 4f957a0 | **811 passed** (183 s) | Final 3 resubmission code: repeated financial checks, recorded isolation, per-delivery attribution, trace and cost reports |
 
 Lint (`ruff`) and `git diff --check` were clean at each commit.
 

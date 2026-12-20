@@ -1,0 +1,936 @@
+{
+  "runs": {
+    "larkspur-final-1": {
+      "outcome": "failed at analysis",
+      "harness_revisions": [
+        "186f18a"
+      ],
+      "totals": {
+        "model_calls": 2,
+        "refused_before_sending": 0,
+        "input_tokens": 20573,
+        "output_tokens": 10337,
+        "calls_without_token_counts": 0,
+        "reported_cost_usd": 0.144516,
+        "calls_with_reported_cost": 2,
+        "calls_with_cost_unavailable": 0,
+        "model_seconds": 61.3
+      },
+      "by_stage_and_model": {
+        "analysis / openrouter / anthropic/claude-sonnet-5.5": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 20573,
+          "output_tokens": 10337,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.144516,
+          "calls_with_reported_cost": 2,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 61.3
+        }
+      },
+      "routes_used": [
+        "analysis: openrouter:anthropic/claude-sonnet-5.5"
+      ],
+      "operator_recoveries": 0
+    },
+    "larkspur-final-2b": {
+      "outcome": "failed at product tests",
+      "harness_revisions": [
+        "66b71d7",
+        "b0ebd40",
+        "f3aede5"
+      ],
+      "totals": {
+        "model_calls": 12,
+        "refused_before_sending": 1,
+        "input_tokens": 169735,
+        "output_tokens": 108442,
+        "calls_without_token_counts": 0,
+        "reported_cost_usd": 1.370672,
+        "calls_with_reported_cost": 10,
+        "calls_with_cost_unavailable": 2,
+        "model_seconds": 663.1
+      },
+      "by_stage_and_model": {
+        "analysis / gemini / gemini-3.5-flash-lite": {
+          "model_calls": 1,
+          "refused_before_sending": 0,
+          "input_tokens": 12211,
+          "output_tokens": 814,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 1,
+          "model_seconds": 3.9
+        },
+        "analysis / openrouter / anthropic/claude-sonnet-5.5": {
+          "model_calls": 4,
+          "refused_before_sending": 1,
+          "input_tokens": 56332,
+          "output_tokens": 32766,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.440324,
+          "calls_with_reported_cost": 4,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 192.0
+        },
+        "planning / gemini / gemini-3.5-flash-lite": {
+          "model_calls": 1,
+          "refused_before_sending": 0,
+          "input_tokens": 9703,
+          "output_tokens": 125,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 1,
+          "model_seconds": 2.0
+        },
+        "planning / openrouter / anthropic/claude-sonnet-5.5": {
+          "model_calls": 6,
+          "refused_before_sending": 0,
+          "input_tokens": 91489,
+          "output_tokens": 74737,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.930348,
+          "calls_with_reported_cost": 6,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 465.1
+        }
+      },
+      "routes_used": [
+        "analysis: gemini:gemini-3.5-flash-lite",
+        "analysis: openrouter:anthropic/claude-sonnet-5.5",
+        "planning: gemini:gemini-3.5-flash-lite",
+        "planning: openrouter:anthropic/claude-sonnet-5.5"
+      ],
+      "operator_recoveries": 0
+    },
+    "larkspur-final-3": {
+      "outcome": "released 1.0.0, served live (46/100)",
+      "harness_revisions": [
+        "229e39a",
+        "66e469d",
+        "7734827",
+        "999b22d"
+      ],
+      "totals": {
+        "model_calls": 7,
+        "refused_before_sending": 0,
+        "input_tokens": 78545,
+        "output_tokens": 40909,
+        "calls_without_token_counts": 0,
+        "reported_cost_usd": 0.562979,
+        "calls_with_reported_cost": 7,
+        "calls_with_cost_unavailable": 0,
+        "model_seconds": 258.0
+      },
+      "by_stage_and_model": {
+        "analysis / openrouter / anthropic/claude-sonnet-5.5": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 23812,
+          "output_tokens": 12991,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.177534,
+          "calls_with_reported_cost": 2,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 81.0
+        },
+        "evaluation / openrouter / openai/gpt-6-luna": {
+          "model_calls": 1,
+          "refused_before_sending": 0,
+          "input_tokens": 545,
+          "output_tokens": 228,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.000169,
+          "calls_with_reported_cost": 1,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 3.4
+        },
+        "planning / openrouter / anthropic/claude-sonnet-5.5": {
+          "model_calls": 4,
+          "refused_before_sending": 0,
+          "input_tokens": 54188,
+          "output_tokens": 27690,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.385276,
+          "calls_with_reported_cost": 4,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 173.6
+        }
+      },
+      "routes_used": [
+        "analysis: openrouter:anthropic/claude-sonnet-5.5",
+        "evaluation: openrouter:openai/gpt-6-luna",
+        "planning: openrouter:anthropic/claude-sonnet-5.5"
+      ],
+      "operator_recoveries": 0
+    },
+    "larkspur-final-4": {
+      "outcome": "failed at product tests after 4 operator recoveries",
+      "harness_revisions": [
+        "5ee088a",
+        "6f3e568",
+        "7b91e96",
+        "d640dac",
+        "e7a90e5"
+      ],
+      "totals": {
+        "model_calls": 21,
+        "refused_before_sending": 2,
+        "input_tokens": 309373,
+        "output_tokens": 93047,
+        "calls_without_token_counts": 0,
+        "reported_cost_usd": 0,
+        "calls_with_reported_cost": 0,
+        "calls_with_cost_unavailable": 21,
+        "model_seconds": 1064.4
+      },
+      "by_stage_and_model": {
+        "analysis / claude-code / sonnet": {
+          "model_calls": 5,
+          "refused_before_sending": 0,
+          "input_tokens": 92907,
+          "output_tokens": 18543,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 5,
+          "model_seconds": 117.5
+        },
+        "analysis / nvidia / nvidia/nemotron-3.5-super-vl-120b-a12b": {
+          "model_calls": 9,
+          "refused_before_sending": 0,
+          "input_tokens": 134753,
+          "output_tokens": 40712,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 9,
+          "model_seconds": 365.3
+        },
+        "planning / claude-code / sonnet": {
+          "model_calls": 1,
+          "refused_before_sending": 2,
+          "input_tokens": 13048,
+          "output_tokens": 8233,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 1,
+          "model_seconds": 52.4
+        },
+        "planning / gemini / gemini-helium": {
+          "model_calls": 6,
+          "refused_before_sending": 0,
+          "input_tokens": 68665,
+          "output_tokens": 25559,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 6,
+          "model_seconds": 529.2
+        }
+      },
+      "routes_used": [
+        "analysis: claude-code:sonnet",
+        "analysis: nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "planning: claude-code:sonnet",
+        "planning: gemini:gemini-helium"
+      ],
+      "operator_recoveries": 4
+    }
+  },
+  "rehearsals": {
+    "rehearsal-3c45236-gemini": {
+      "model_services": "mocked",
+      "totals": {
+        "model_calls": 32,
+        "refused_before_sending": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "calls_without_token_counts": 32,
+        "reported_cost_usd": 0,
+        "calls_with_reported_cost": 0,
+        "calls_with_cost_unavailable": 32,
+        "model_seconds": 0.2
+      },
+      "by_order": {
+        "None": {
+          "model_calls": 28,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 28,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 28,
+          "model_seconds": 0.1
+        },
+        "fern-change-1": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        },
+        "fern-order-1": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        }
+      },
+      "by_stage_and_model": {
+        "analysis / gemini / recorded-fixture": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        },
+        "planning / gemini / recorded-fixture": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        },
+        "runtime / gemini / recorded-fixture": {
+          "model_calls": 28,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 28,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 28,
+          "model_seconds": 0.1
+        }
+      }
+    },
+    "rehearsal-3c45236-openrouter": {
+      "model_services": "mocked",
+      "totals": {
+        "model_calls": 34,
+        "refused_before_sending": 0,
+        "input_tokens": 14968,
+        "output_tokens": 6800,
+        "calls_without_token_counts": 0,
+        "reported_cost_usd": 0.017,
+        "calls_with_reported_cost": 34,
+        "calls_with_cost_unavailable": 0,
+        "model_seconds": 0.2
+      },
+      "by_order": {
+        "None": {
+          "model_calls": 28,
+          "refused_before_sending": 0,
+          "input_tokens": 1777,
+          "output_tokens": 5600,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.014,
+          "calls_with_reported_cost": 28,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.1
+        },
+        "fern-change-1": {
+          "model_calls": 3,
+          "refused_before_sending": 0,
+          "input_tokens": 6360,
+          "output_tokens": 600,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.0015,
+          "calls_with_reported_cost": 3,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        },
+        "fern-order-1": {
+          "model_calls": 3,
+          "refused_before_sending": 0,
+          "input_tokens": 6831,
+          "output_tokens": 600,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.0015,
+          "calls_with_reported_cost": 3,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        }
+      },
+      "by_stage_and_model": {
+        "analysis / openrouter / vendor-a/builder-model": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 4902,
+          "output_tokens": 400,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.001,
+          "calls_with_reported_cost": 2,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        },
+        "evaluation / openrouter / vendor-b/examiner-model": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 1341,
+          "output_tokens": 400,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.001,
+          "calls_with_reported_cost": 2,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        },
+        "planning / openrouter / vendor-a/builder-model": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 6948,
+          "output_tokens": 400,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.001,
+          "calls_with_reported_cost": 2,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        },
+        "runtime / openrouter / vendor-c/runtime-model": {
+          "model_calls": 28,
+          "refused_before_sending": 0,
+          "input_tokens": 1777,
+          "output_tokens": 5600,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.014,
+          "calls_with_reported_cost": 28,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.1
+        }
+      }
+    },
+    "rehearsal-78ba415-claude-code": {
+      "model_services": "real",
+      "totals": {
+        "model_calls": 12,
+        "refused_before_sending": 0,
+        "input_tokens": 57638,
+        "output_tokens": 9732,
+        "calls_without_token_counts": 3,
+        "reported_cost_usd": 0,
+        "calls_with_reported_cost": 0,
+        "calls_with_cost_unavailable": 12,
+        "model_seconds": 579.2
+      },
+      "by_order": {
+        "fern-1": {
+          "model_calls": 6,
+          "refused_before_sending": 0,
+          "input_tokens": 32362,
+          "output_tokens": 5899,
+          "calls_without_token_counts": 1,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 6,
+          "model_seconds": 533.3
+        },
+        "grid-change": {
+          "model_calls": 6,
+          "refused_before_sending": 0,
+          "input_tokens": 25276,
+          "output_tokens": 3833,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 6,
+          "model_seconds": 45.9
+        }
+      },
+      "by_stage_and_model": {
+        "analysis / claude-code / sonnet": {
+          "model_calls": 6,
+          "refused_before_sending": 0,
+          "input_tokens": 35204,
+          "output_tokens": 7459,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 6,
+          "model_seconds": 59.7
+        },
+        "evaluation / gemini / gemini-3.5-flash": {
+          "model_calls": 4,
+          "refused_before_sending": 0,
+          "input_tokens": 1235,
+          "output_tokens": 61,
+          "calls_without_token_counts": 3,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 4,
+          "model_seconds": 497.7
+        },
+        "planning / claude-code / sonnet": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 21199,
+          "output_tokens": 2212,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 21.8
+        }
+      }
+    },
+    "rehearsal-fernhollow": {
+      "model_services": "mocked",
+      "totals": {
+        "model_calls": 4,
+        "refused_before_sending": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "calls_without_token_counts": 4,
+        "reported_cost_usd": 0,
+        "calls_with_reported_cost": 0,
+        "calls_with_cost_unavailable": 4,
+        "model_seconds": 0.0
+      },
+      "by_order": {
+        "fern-change-1": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        },
+        "fern-order-1": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        }
+      },
+      "by_stage_and_model": {
+        "analysis / gemini / recorded-fixture": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        },
+        "planning / gemini / recorded-fixture": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        }
+      }
+    },
+    "rehearsal-fernhollow-b482fc2": {
+      "model_services": "mocked",
+      "totals": {
+        "model_calls": 4,
+        "refused_before_sending": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "calls_without_token_counts": 4,
+        "reported_cost_usd": 0,
+        "calls_with_reported_cost": 0,
+        "calls_with_cost_unavailable": 4,
+        "model_seconds": 0.0
+      },
+      "by_order": {
+        "fern-change-1": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        },
+        "fern-order-1": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        }
+      },
+      "by_stage_and_model": {
+        "analysis / gemini / recorded-fixture": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        },
+        "planning / gemini / recorded-fixture": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        }
+      }
+    },
+    "rehearsal-fernhollow-openrouter": {
+      "model_services": "mocked",
+      "totals": {
+        "model_calls": 33,
+        "refused_before_sending": 0,
+        "input_tokens": 14905,
+        "output_tokens": 6600,
+        "calls_without_token_counts": 0,
+        "reported_cost_usd": 0.0165,
+        "calls_with_reported_cost": 33,
+        "calls_with_cost_unavailable": 0,
+        "model_seconds": 0.2
+      },
+      "by_order": {
+        "None": {
+          "model_calls": 27,
+          "refused_before_sending": 0,
+          "input_tokens": 1714,
+          "output_tokens": 5400,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.0135,
+          "calls_with_reported_cost": 27,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.2
+        },
+        "fern-change-1": {
+          "model_calls": 3,
+          "refused_before_sending": 0,
+          "input_tokens": 6360,
+          "output_tokens": 600,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.0015,
+          "calls_with_reported_cost": 3,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        },
+        "fern-order-1": {
+          "model_calls": 3,
+          "refused_before_sending": 0,
+          "input_tokens": 6831,
+          "output_tokens": 600,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.0015,
+          "calls_with_reported_cost": 3,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        }
+      },
+      "by_stage_and_model": {
+        "analysis / openrouter / vendor-a/builder-model": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 4902,
+          "output_tokens": 400,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.001,
+          "calls_with_reported_cost": 2,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        },
+        "evaluation / openrouter / vendor-b/examiner-model": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 1341,
+          "output_tokens": 400,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.001,
+          "calls_with_reported_cost": 2,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        },
+        "planning / openrouter / vendor-a/builder-model": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 6948,
+          "output_tokens": 400,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.001,
+          "calls_with_reported_cost": 2,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        },
+        "runtime / openrouter / vendor-c/runtime-model": {
+          "model_calls": 27,
+          "refused_before_sending": 0,
+          "input_tokens": 1714,
+          "output_tokens": 5400,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.0135,
+          "calls_with_reported_cost": 27,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.2
+        }
+      }
+    }
+  },
+  "duplicates_removed": {
+    "ledger/larkspur/larkspur-final-1-stages.jsonl": 0,
+    "ledger/larkspur/larkspur-final-2b-stages.jsonl": 0,
+    "ledger/larkspur/larkspur-final-3-stages.jsonl": 0,
+    "ledger/larkspur/larkspur-final-4-stages.jsonl": 0,
+    "evidence/rehearsal-3c45236-gemini/ledger-stages.jsonl": 0,
+    "evidence/rehearsal-3c45236-openrouter/ledger-stages.jsonl": 0,
+    "evidence/rehearsal-78ba415-claude-code/ledger-stages.jsonl": 0,
+    "evidence/rehearsal-fernhollow/ledger-stages.jsonl": 0,
+    "evidence/rehearsal-fernhollow-b482fc2/ledger-stages.jsonl": 0,
+    "evidence/rehearsal-fernhollow-openrouter/ledger-stages.jsonl": 1
+  },
+  "official_total": {
+    "model_calls": 42,
+    "refused_before_sending": 3,
+    "input_tokens": 578226,
+    "output_tokens": 252735,
+    "calls_without_token_counts": 0,
+    "reported_cost_usd": 2.078167,
+    "calls_with_reported_cost": 19,
+    "calls_with_cost_unavailable": 23,
+    "model_seconds": 2046.8
+  },
+  "deliveries": {
+    "source": "deliveries/larkspur-final-3-events.jsonl",
+    "deliveries": 85,
+    "by_status": {
+      "deferred": 84,
+      "rejected": 1
+    },
+    "by_serving_version": {
+      "1.0.0": 85
+    },
+    "runtime_model_calls": 0,
+    "runtime_note": "the 1.0.0 mold declared no extraction fields, so no delivery called a model; per-delivery model cost was therefore zero calls, not an unavailable figure. Runtime calls are now attributed to their delivery in the ledger (product_id, version, note 'delivery:<id>')."
+  },
+  "accepted_changes": {
+    "official": "none: no change order reached a Larkspur release (change 0/2 in the graded result)",
+    "rehearsals": {
+      "rehearsal-3c45236-gemini": {
+        "None": {
+          "model_calls": 28,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 28,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 28,
+          "model_seconds": 0.1
+        },
+        "fern-change-1": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        },
+        "fern-order-1": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        }
+      },
+      "rehearsal-3c45236-openrouter": {
+        "None": {
+          "model_calls": 28,
+          "refused_before_sending": 0,
+          "input_tokens": 1777,
+          "output_tokens": 5600,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.014,
+          "calls_with_reported_cost": 28,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.1
+        },
+        "fern-change-1": {
+          "model_calls": 3,
+          "refused_before_sending": 0,
+          "input_tokens": 6360,
+          "output_tokens": 600,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.0015,
+          "calls_with_reported_cost": 3,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        },
+        "fern-order-1": {
+          "model_calls": 3,
+          "refused_before_sending": 0,
+          "input_tokens": 6831,
+          "output_tokens": 600,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.0015,
+          "calls_with_reported_cost": 3,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        }
+      },
+      "rehearsal-78ba415-claude-code": {
+        "fern-1": {
+          "model_calls": 6,
+          "refused_before_sending": 0,
+          "input_tokens": 32362,
+          "output_tokens": 5899,
+          "calls_without_token_counts": 1,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 6,
+          "model_seconds": 533.3
+        },
+        "grid-change": {
+          "model_calls": 6,
+          "refused_before_sending": 0,
+          "input_tokens": 25276,
+          "output_tokens": 3833,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 6,
+          "model_seconds": 45.9
+        }
+      },
+      "rehearsal-fernhollow": {
+        "fern-change-1": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        },
+        "fern-order-1": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        }
+      },
+      "rehearsal-fernhollow-b482fc2": {
+        "fern-change-1": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        },
+        "fern-order-1": {
+          "model_calls": 2,
+          "refused_before_sending": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "calls_without_token_counts": 2,
+          "reported_cost_usd": 0,
+          "calls_with_reported_cost": 0,
+          "calls_with_cost_unavailable": 2,
+          "model_seconds": 0.0
+        }
+      },
+      "rehearsal-fernhollow-openrouter": {
+        "None": {
+          "model_calls": 27,
+          "refused_before_sending": 0,
+          "input_tokens": 1714,
+          "output_tokens": 5400,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.0135,
+          "calls_with_reported_cost": 27,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.2
+        },
+        "fern-change-1": {
+          "model_calls": 3,
+          "refused_before_sending": 0,
+          "input_tokens": 6360,
+          "output_tokens": 600,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.0015,
+          "calls_with_reported_cost": 3,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        },
+        "fern-order-1": {
+          "model_calls": 3,
+          "refused_before_sending": 0,
+          "input_tokens": 6831,
+          "output_tokens": 600,
+          "calls_without_token_counts": 0,
+          "reported_cost_usd": 0.0015,
+          "calls_with_reported_cost": 3,
+          "calls_with_cost_unavailable": 0,
+          "model_seconds": 0.0
+        }
+      }
+    }
+  }
+}

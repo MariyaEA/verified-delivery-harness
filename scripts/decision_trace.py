@@ -225,7 +225,7 @@ def main():
     trace = {"generated_from": "committed records only", "runs": [run_trace(r) for r in RUNS]}
     (ROOT / "verification" / "larkspur" / "decision-trace.json").write_text(
         json.dumps(trace, indent=2, ensure_ascii=False) + "\n")
-    (ROOT / "docs" / "DECISION_TRACE.md").write_text(markdown(trace))
+    (ROOT / "docs" / "DECISION_TRACE.md").write_text(markdown(trace).rstrip() + "\n")
     for run in trace["runs"]:
         print(run["run"], len(run["decisions"]), "decisions,",
               len(run["stated_in_interviews_but_not_in_mold"]), "stated-but-not-built")

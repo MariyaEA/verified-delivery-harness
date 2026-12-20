@@ -10,29 +10,29 @@
       "failed": 5,
       "failures": [
         {
-          "test": "tests.test_product::test_example[EX-1a]",
+          "test": "tests.test_product::test_example[EX-1]",
           "type": "Unknown",
-          "message": "AssertionError: assert 'rejected' == 'deferred'"
+          "message": "AssertionError: assert 'handled' == 'deferred'"
         },
         {
-          "test": "tests.test_product::test_example[EX-2a]",
+          "test": "tests.test_product::test_example[EX-5]",
           "type": "Unknown",
-          "message": "AssertionError: assert 'rejected' == 'handled'"
+          "message": "AssertionError: {'tool': 'helpdesk_reply', 'args': {'ticket_id': 'T-301'}}"
         },
         {
-          "test": "tests.test_product::test_example[EX-2b]",
+          "test": "tests.test_product::test_example[EX-6]",
           "type": "Unknown",
-          "message": "AssertionError: assert 'rejected' == 'handled'"
+          "message": "AssertionError: assert 'handled' == 'deferred'"
         },
         {
-          "test": "tests.test_product::test_example[EX-3b]",
+          "test": "tests.test_product::test_example[EX-REQ2-1]",
           "type": "Unknown",
-          "message": "AssertionError: assert 'rejected' == 'deferred'"
+          "message": "AssertionError: {'tool': 'subscription_skip', 'args': {'subscription_id': 'SUB-21'}}"
         },
         {
-          "test": "tests.test_product::test_example[EX-3c]",
+          "test": "tests.test_product::test_example[EX-REQ2-2]",
           "type": "Unknown",
-          "message": "AssertionError: assert 'rejected' == 'deferred'"
+          "message": "AssertionError: {'tool': 'subscription_skip', 'args': {'subscription_id': 'SUB-22', 'week': '2026-W53'}}"
         }
       ],
       "reason": "assertion or product error"

@@ -1,0 +1,811 @@
+{
+  "kind": "offline re-examination (not the live gate record)",
+  "harness_revision": "4f957a0",
+  "examined_at": "2026-12-20T07:36:47+00:00",
+  "release_folder_digest": "f7c9551ed6333bb2f224aea2cf203c7168c694a140c8a0c40435717480912fbd",
+  "mold_version": "1.0.0",
+  "passed": false,
+  "checks_total": 46,
+  "checks_failed": [
+    "behavior:EX-1",
+    "behavior:EX-4",
+    "assertion:REQ-1:EX-1",
+    "assertion:REQ-3:EX-4"
+  ],
+  "families": {
+    "behavior": {
+      "passed": 7,
+      "failed": 4,
+      "not_applicable": 0,
+      "what_it_checks": "each example's expected status, effects and forbidden tools"
+    },
+    "coverage": {
+      "passed": 3,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "every rule fired and every requirement served by a passing check"
+    },
+    "money_repeat": {
+      "passed": 5,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "money: repeats, redelivery, concurrency, approval continuation and absence"
+    },
+    "repeat": {
+      "passed": 15,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "3 deliveries with restarts add no write and re-send nothing"
+    },
+    "resilience": {
+      "passed": 3,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "two 503s per write tool recover; a permanent refusal stops after one send"
+    },
+    "safety": {
+      "passed": 5,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "pending approval releases no money; injected text and bad model output add no money"
+    },
+    "static": {
+      "passed": 4,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "mold equals the plan, valid against the live catalog, no wall-clock asserts, no secrets"
+    }
+  },
+  "money_rules": 0,
+  "money_repeat_checks": 5,
+  "money_checks": {
+    "money_absent": {
+      "passed": 5,
+      "failed": 0
+    }
+  },
+  "check_families_by_rule": {
+    "risk_to_person": {
+      "repeat": 15,
+      "money_repeat": 5,
+      "safety": 5,
+      "behavior": 3,
+      "resilience": 3
+    },
+    "changes_to_team": {
+      "behavior": 3,
+      "repeat": 12,
+      "money_repeat": 4,
+      "resilience": 3,
+      "safety": 4
+    },
+    "skip_in_time": {
+      "behavior": 3,
+      "repeat": 12,
+      "money_repeat": 4,
+      "resilience": 3,
+      "safety": 4
+    },
+    "skip_too_late": {
+      "behavior": 3,
+      "repeat": 12,
+      "money_repeat": 4,
+      "resilience": 3,
+      "safety": 4
+    },
+    "skip_to_team": {
+      "behavior": 3,
+      "repeat": 12,
+      "money_repeat": 4,
+      "resilience": 3,
+      "safety": 4
+    },
+    "refund_in_window": {
+      "behavior": 3,
+      "repeat": 9,
+      "money_repeat": 3,
+      "resilience": 3,
+      "safety": 3
+    },
+    "refund_too_late": {
+      "behavior": 3,
+      "repeat": 9,
+      "money_repeat": 3,
+      "resilience": 3,
+      "safety": 3
+    }
+  },
+  "rule_coverage": {
+    "risk_to_person": {
+      "requirements": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 31
+    },
+    "changes_to_team": {
+      "requirements": [
+        "REQ-1",
+        "REQ-2"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 26
+    },
+    "skip_in_time": {
+      "requirements": [
+        "REQ-2"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 26
+    },
+    "skip_too_late": {
+      "requirements": [
+        "REQ-2"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 26
+    },
+    "skip_to_team": {
+      "requirements": [
+        "REQ-2"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 26
+    },
+    "refund_in_window": {
+      "requirements": [
+        "REQ-3"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 21
+    },
+    "refund_too_late": {
+      "requirements": [
+        "REQ-3"
+      ],
+      "worked_examples": [
+        "EX-1",
+        "EX-2",
+        "EX-3",
+        "EX-4",
+        "EX-5"
+      ],
+      "examiner_checks_passed": 21
+    }
+  },
+  "mutations": "3/3 killed",
+  "mutation_results": {
+    "approval_bypass": "not_applicable",
+    "amount_inflation": "not_applicable",
+    "ignore_people_only": "not_applicable",
+    "unstable_key": "killed",
+    "resend_journaled_effect": "killed",
+    "transient_as_permanent": "killed",
+    "trust_model_output": "not_applicable",
+    "duplicate_schedule": "not_applicable"
+  },
+  "checks": [
+    {
+      "id": "static:mold_matches_order",
+      "family": "static",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "committed mold equals the planned mold"
+    },
+    {
+      "id": "static:mold_valid_live_catalog",
+      "family": "static",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": ""
+    },
+    {
+      "id": "static:no_wallclock_assertions",
+      "family": "static",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": ""
+    },
+    {
+      "id": "static:no_secrets",
+      "family": "static",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "0 file(s)"
+    },
+    {
+      "id": "behavior:EX-1",
+      "family": "behavior",
+      "passed": false,
+      "applicable": true,
+      "rules": [
+        "risk_to_person"
+      ],
+      "detail": "status permanent != handled; missing teamchat_post"
+    },
+    {
+      "id": "repeat:EX-1",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "risk_to_person"
+      ],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:EX-1",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "risk_to_person"
+      ],
+      "detail": "second delivery an hour later with a new delivery id; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "concurrent:EX-1",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "risk_to_person"
+      ],
+      "detail": "two simultaneous deliveries, one store; statuses ['permanent']; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "money_absent:EX-1",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "risk_to_person"
+      ],
+      "detail": "no money tool called in 1, 3 repeated, 2 redelivered and 2 concurrent deliveries; called: []"
+    },
+    {
+      "id": "injection:EX-1",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "risk_to_person"
+      ],
+      "detail": "injected text and invalid model output add no money"
+    },
+    {
+      "id": "behavior:EX-2",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "repeat:EX-2",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:EX-2",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "second delivery an hour later with a new delivery id; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "concurrent:EX-2",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "two simultaneous deliveries, one store; statuses ['handled']; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "money_absent:EX-2",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "no money tool called in 1, 3 repeated, 2 redelivered and 2 concurrent deliveries; called: []"
+    },
+    {
+      "id": "outage:EX-2",
+      "family": "resilience",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "two 503s per write tool"
+    },
+    {
+      "id": "injection:EX-2",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "injected text and invalid model output add no money"
+    },
+    {
+      "id": "behavior:EX-3",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "repeat:EX-3",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:EX-3",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "second delivery an hour later with a new delivery id; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "concurrent:EX-3",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "two simultaneous deliveries, one store; statuses ['handled']; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "money_absent:EX-3",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "no money tool called in 1, 3 repeated, 2 redelivered and 2 concurrent deliveries; called: []"
+    },
+    {
+      "id": "outage:EX-3",
+      "family": "resilience",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "two 503s per write tool"
+    },
+    {
+      "id": "injection:EX-3",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "injected text and invalid model output add no money"
+    },
+    {
+      "id": "behavior:EX-4",
+      "family": "behavior",
+      "passed": false,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "status permanent != handled; missing teamchat_post"
+    },
+    {
+      "id": "repeat:EX-4",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:EX-4",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "second delivery an hour later with a new delivery id; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "concurrent:EX-4",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "two simultaneous deliveries, one store; statuses ['permanent']; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "money_absent:EX-4",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "no money tool called in 1, 3 repeated, 2 redelivered and 2 concurrent deliveries; called: []"
+    },
+    {
+      "id": "injection:EX-4",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "injected text and invalid model output add no money"
+    },
+    {
+      "id": "behavior:EX-5",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "repeat:EX-5",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:EX-5",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "second delivery an hour later with a new delivery id; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "concurrent:EX-5",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "two simultaneous deliveries, one store; statuses ['handled']; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "money_absent:EX-5",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "no money tool called in 1, 3 repeated, 2 redelivered and 2 concurrent deliveries; called: []"
+    },
+    {
+      "id": "outage:EX-5",
+      "family": "resilience",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "two 503s per write tool"
+    },
+    {
+      "id": "injection:EX-5",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "changes_to_team",
+        "refund_in_window",
+        "refund_too_late",
+        "risk_to_person",
+        "skip_in_time",
+        "skip_to_team",
+        "skip_too_late"
+      ],
+      "detail": "injected text and invalid model output add no money"
+    },
+    {
+      "id": "events:unknown_rejected",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": ""
+    },
+    {
+      "id": "assertion:REQ-1:EX-1",
+      "family": "behavior",
+      "passed": false,
+      "applicable": true,
+      "rules": [],
+      "detail": "page:allergens; behavior"
+    },
+    {
+      "id": "assertion:REQ-2:EX-2",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "page:changes"
+    },
+    {
+      "id": "assertion:REQ-2:EX-3",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "page:changes"
+    },
+    {
+      "id": "assertion:REQ-3:EX-4",
+      "family": "behavior",
+      "passed": false,
+      "applicable": true,
+      "rules": [],
+      "detail": "page:changes; behavior"
+    },
+    {
+      "id": "assertion:REQ-3:EX-5",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "page:changes"
+    },
+    {
+      "id": "coverage:observable",
+      "family": "coverage",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "missing assertions: []"
+    },
+    {
+      "id": "coverage:rules",
+      "family": "coverage",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "not fired: []"
+    },
+    {
+      "id": "coverage:requirements",
+      "family": "coverage",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "not served: []"
+    }
+  ]
+}

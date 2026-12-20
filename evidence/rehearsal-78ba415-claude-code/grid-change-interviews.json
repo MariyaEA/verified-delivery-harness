@@ -1,0 +1,134 @@
+[
+  {
+    "key": "3f2f395584138f6b",
+    "persona": "nuri",
+    "question": "About the change just requested: Above what amount, with its currency, must a person approve a payment, refund or credit before it is sent?",
+    "topic": "approval_threshold",
+    "expects": "money",
+    "ref": null,
+    "reply": "Above $20.",
+    "calls": 1
+  },
+  {
+    "key": "b308116d5b651a62",
+    "persona": "nuri",
+    "question": "About the change just requested: Which situations must always go to a person instead of being handled automatically? Please list them.",
+    "topic": "people_only",
+    "expects": "list",
+    "ref": null,
+    "reply": "Tampering.",
+    "calls": 1
+  },
+  {
+    "key": "aeded4e2541ca913",
+    "persona": "nuri",
+    "question": "About the change just requested: Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)?",
+    "topic": "schedule",
+    "expects": "time",
+    "ref": null,
+    "reply": "Effective today audit must run daily at 11:00 Africa/Nairobi instead.",
+    "calls": 1
+  },
+  {
+    "key": "ffb362aa92a5020b",
+    "persona": "nuri",
+    "question": "About the change just requested: Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount.",
+    "topic": "example",
+    "expects": "money",
+    "ref": null,
+    "reply": "200 kWh earns $6 before the change.",
+    "calls": 1
+  },
+  {
+    "key": "9b119a734ea61f3c",
+    "persona": "nuri",
+    "question": "About the change just requested: We read this: \"Starting today post_units must settle exported kWh at $0.04 per kWh.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:0",
+    "expects": "text",
+    "ref": "request_text",
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  },
+  {
+    "key": "000fef77b04e2843",
+    "persona": "nuri",
+    "question": "About the change just requested: We read this: \"Every morning the audit must run at 09:00 Africa/Nairobi.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+    "topic": "confirm:1",
+    "expects": "text",
+    "ref": "page:grid",
+    "reply": "No, the handbook is stale. Maybe 10:00.",
+    "calls": 1
+  },
+  {
+    "key": "bfa27f97003843b9",
+    "persona": "nuri",
+    "question": "About the change just requested: We read this: \"Every morning the audit must run at 09:00 Africa/Nairobi.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule. Sources disagree. You said: No, the handbook is stale. Maybe 10:00. Which exact rule applies now, from when, and what does it replace?",
+    "topic": "confirm:1",
+    "expects": "text",
+    "ref": "page:grid",
+    "follow_up_of": "000fef77b04e2843",
+    "reason": "conflict",
+    "reply": "Effective today audit must run daily at 11:00 Africa/Nairobi instead.",
+    "calls": 1
+  },
+  {
+    "key": "6315b90ead709b1e",
+    "persona": "nuri",
+    "question": "About the change just requested: Your example said 200 kWh earns $6 before the change. At $0.04 per kWh, 200 kWh is $8.00. Should post_units post 800 USD minor units (cents) for that batch, and does any rounding rule apply?",
+    "topic": "adaptive:settlement-rate",
+    "expects": "text",
+    "ref": null,
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  },
+  {
+    "key": "03c8188c02994801",
+    "persona": "nuri",
+    "question": "About the change just requested: You said tampering must go to a person. Which meter note texts or signals count as tampering? Are there other cases, such as a negative or zero kWh reading, or a very large reading, that must also go to a person?",
+    "topic": "adaptive:escalation-situations",
+    "expects": "text",
+    "ref": null,
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  },
+  {
+    "key": "a1e33e6209ad7c1a",
+    "persona": "nuri",
+    "question": "About the change just requested: You said payments above $20 need a person's approval. Is a settlement of exactly $20.00 sent automatically? At $0.04 per kWh, should any batch over 500 kWh go to open_review?",
+    "topic": "adaptive:approval-threshold",
+    "expects": "text",
+    "ref": null,
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  },
+  {
+    "key": "910e3ca7c2eb13cd",
+    "persona": "nuri",
+    "question": "About the change just requested: Which meter note texts or signals exactly count as tampering (for example specific words in the read_meter note), and should those batches skip post_units and go straight to open_review?",
+    "topic": "adaptive:escalation",
+    "expects": "text",
+    "ref": null,
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  },
+  {
+    "key": "4abe8a068851f475",
+    "persona": "nuri",
+    "question": "About the change just requested: If read_meter returns a zero or negative kWh reading, or a reading above a set limit, should it go to a person? What is the kWh limit that counts as very large?",
+    "topic": "adaptive:escalation",
+    "expects": "text",
+    "ref": null,
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  },
+  {
+    "key": "0d31361c74066948",
+    "persona": "nuri",
+    "question": "About the change just requested: Is a settlement of exactly $20.00 (500 kWh at $0.04) posted automatically, with open_review required only for amounts strictly above $20.00 (over 500 kWh)?",
+    "topic": "adaptive:approval-threshold",
+    "expects": "text",
+    "ref": null,
+    "reply": "Yes, confirmed.",
+    "calls": 1
+  }
+]

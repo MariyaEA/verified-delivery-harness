@@ -14,13 +14,20 @@ The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1
 - [conversations/larkspur/](conversations/larkspur/): discovery questions and replies, people found, interview summaries.
 - [verification/larkspur/](verification/larkspur/): analysis (requirements, decisions with evidence, defaults), molds (first and final candidates), product tests, the examiner's verification record, and the release and acceptance response.
 - [deliveries/](deliveries/): every live answer with the version that served it.
-- [evidence/](evidence/): offline rehearsals (mocked external services).
+- [evidence/](evidence/): offline rehearsals. The World is always mocked; `rehearsal-78ba415-claude-code` used a real model (Claude Code Sonnet), the others recorded or stub models.
+
+Final 3 resubmission (graded feedback addressed):
+- [docs/DECISION_TRACE.md](docs/DECISION_TRACE.md): every decision of every run, with its questions, replies, policy pages, mold values and defaults.
+- [docs/TRACEABILITY.md](docs/TRACEABILITY.md): the graded revision, and every product commit reconciled against its issues, order, run, ledger and harness revision.
+- [docs/CHECKS.md](docs/CHECKS.md): each check's implementation, purpose, observed results and what it misses; examiner isolation; repeated financial checks.
+- [docs/COSTS.md](docs/COSTS.md): per stage, per run, per delivery and per change order, with duplicate rows removed and unavailable costs kept apart from zero.
+- [docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md): an artifact-backed walkthrough tied to the exact revision.
 
 ## Verify locally
 
 ```sh
 uv sync --locked
-uv run pytest -q                      # about 150 s, 759 tests
+uv run pytest -q                      # about 185 s, 811 tests at 4f957a0
 uv run ruff check src tests scripts
 uv run python scripts/rehearse_generic.py --out /tmp/rehearsal   # about 35 s, mock Gemini
 uv run python scripts/rehearse_generic.py --model-provider openrouter --out /tmp/rehearsal-or

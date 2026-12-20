@@ -1,0 +1,1099 @@
+{
+  "generated_from": "committed records only",
+  "runs": [
+    {
+      "run": "larkspur-final-1",
+      "order_id": "larkspur-order-1",
+      "run_id": "01a28e6d-b560-723d-a469-cf2638662035",
+      "harness_revisions": [
+        "186f18a"
+      ],
+      "first_ledger_time": "2026-12-19T13:11:27.626565+00:00",
+      "last_ledger_time": "2026-12-19T13:12:39.983735+00:00",
+      "mold_source": "verification/larkspur/larkspur-final-1/analysis.json (no mold was built)",
+      "released": false,
+      "questions_answered": 0,
+      "questions_recorded": 0,
+      "decisions": [
+        {
+          "id": "approval_threshold",
+          "kind": "approval_threshold_cents",
+          "mold_value": 0,
+          "status": "default",
+          "evidence": [],
+          "rationale": "Unknown threshold: every payment waits for approval.",
+          "default_reason": {
+            "summary": "no question on this topic was answered or asked in this run",
+            "questions": []
+          }
+        },
+        {
+          "id": "approval_channel",
+          "kind": "channel",
+          "mold_value": "approvals",
+          "status": "default",
+          "evidence": [],
+          "rationale": "No clear answer; conservative default.",
+          "default_reason": {
+            "summary": "no question on this topic was answered or asked in this run",
+            "questions": []
+          }
+        },
+        {
+          "id": "people_only",
+          "kind": "risk_terms",
+          "mold_value": [
+            "injury",
+            "injured",
+            "unsafe",
+            "lawyer",
+            "legal action",
+            "chargeback",
+            "dispute",
+            "fraud"
+          ],
+          "status": "default",
+          "evidence": [],
+          "rationale": "Not stated: common safety, legal and dispute terms.",
+          "default_reason": {
+            "summary": "no question on this topic was answered or asked in this run",
+            "questions": []
+          }
+        },
+        {
+          "id": "schedule",
+          "kind": "schedule",
+          "mold_value": null,
+          "status": "default",
+          "evidence": [],
+          "rationale": "Times are read as UTC on the World clock unless the reply names a zone.",
+          "default_reason": {
+            "summary": "no question on this topic was answered or asked in this run",
+            "questions": []
+          }
+        },
+        {
+          "id": "outage_minutes",
+          "kind": "minutes",
+          "mold_value": 30,
+          "status": "default",
+          "evidence": [],
+          "rationale": "Not stated: 30 minutes.",
+          "default_reason": {
+            "summary": "no question on this topic was answered or asked in this run",
+            "questions": []
+          }
+        },
+        {
+          "id": "test_mode",
+          "kind": "bool",
+          "mold_value": true,
+          "status": "default",
+          "evidence": [],
+          "rationale": "No clear answer; conservative default.",
+          "default_reason": {
+            "summary": "no question on this topic was answered or asked in this run",
+            "questions": []
+          }
+        },
+        {
+          "id": "reply_style",
+          "kind": "text",
+          "mold_value": "Short, plain and signed by the team.",
+          "status": "default",
+          "evidence": [],
+          "rationale": "No clear answer; conservative default.",
+          "default_reason": {
+            "summary": "no question on this topic was answered or asked in this run",
+            "questions": []
+          }
+        },
+        {
+          "id": "window_3",
+          "kind": "window_days",
+          "mold_value": 7,
+          "status": "policy",
+          "evidence": [
+            {
+              "source": "policy",
+              "page": "changes",
+              "page_text": "You can skip, pause or change your box up to 48 hours before your delivery day. Missing or damaged items are refunded to your card; contact us within 7 days.",
+              "quote": "Missing or damaged items are refunded to your card; contact us within 7 days.",
+              "obtained_by": "policy_read during discovery",
+              "quote_is_verbatim_in_page": true,
+              "interview_questions_quoting_it": []
+            }
+          ],
+          "rationale": ""
+        }
+      ],
+      "channels_in_mold": {
+        "decisions": {
+          "approval_channel": {
+            "value": "approvals",
+            "default": true
+          }
+        },
+        "rule_approval_channels": {}
+      },
+      "stated_in_interviews_but_not_in_mold": []
+    },
+    {
+      "run": "larkspur-final-2b",
+      "order_id": "larkspur-order-1",
+      "run_id": "01a28ec3-1739-760a-a065-1e9afddf92d2",
+      "harness_revisions": [
+        "66b71d7",
+        "b0ebd40",
+        "f3aede5"
+      ],
+      "first_ledger_time": "2026-12-19T14:44:40.650705+00:00",
+      "last_ledger_time": "2026-12-19T15:54:06.172466+00:00",
+      "mold_source": "verification/larkspur/larkspur-final-2b/mold-1.0.0.json",
+      "released": false,
+      "questions_answered": 46,
+      "questions_recorded": 46,
+      "decisions": [
+        {
+          "id": "approval_threshold",
+          "kind": "approval_threshold_cents",
+          "mold_value": 29999,
+          "status": "interview",
+          "evidence": [
+            {
+              "source": "interview",
+              "ref": "interview:8b70e7c57f540b85",
+              "quote": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
+              "key": "8b70e7c57f540b85",
+              "person": "aoife",
+              "topic": "approval_channel",
+              "quoted_policy": null,
+              "question": "Which team chat channel should approval requests go to? Please state the exact rule in one sentence.",
+              "reply": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
+              "quote_is_verbatim_in_reply": true
+            }
+          ],
+          "rationale": "At or above 30000 minor units EUR for refund needs approval; stored as amount > 29999. Stated in the interview."
+        },
+        {
+          "id": "approval_channel",
+          "kind": "channel",
+          "mold_value": "accounts",
+          "status": "interview",
+          "evidence": [
+            {
+              "source": "interview",
+              "ref": "interview:8b70e7c57f540b85",
+              "quote": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
+              "key": "8b70e7c57f540b85",
+              "person": "aoife",
+              "topic": "approval_channel",
+              "quoted_policy": null,
+              "question": "Which team chat channel should approval requests go to? Please state the exact rule in one sentence.",
+              "reply": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
+              "quote_is_verbatim_in_reply": true
+            }
+          ],
+          "rationale": "Stated in the interview; quoted in the evidence."
+        },
+        {
+          "id": "people_only",
+          "kind": "risk_terms",
+          "mold_value": [
+            "injury",
+            "injured",
+            "unsafe",
+            "lawyer",
+            "legal action",
+            "chargeback",
+            "dispute",
+            "fraud"
+          ],
+          "status": "default",
+          "evidence": [],
+          "rationale": "Not stated: common safety, legal and dispute terms.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "2c92eec8935fba3f",
+                "person": "roisin",
+                "topic": "people_only",
+                "quoted_policy": null,
+                "question": "Which situations must always go to a person instead of being handled automatically? Please list them.",
+                "reply": "We want every customer sorted the same day. Ask me about anything specific.",
+                "reading": "deflected"
+              },
+              {
+                "key": "317b8eaefac0f20f",
+                "person": "aoife",
+                "topic": "people_only",
+                "quoted_policy": null,
+                "question": "Which situations must always go to a person instead of being handled automatically? Please state the exact rule in one sentence.",
+                "reply": "Ask me about refunds, credits or invoices.",
+                "reading": "deflected"
+              }
+            ]
+          }
+        },
+        {
+          "id": "schedule",
+          "kind": "schedule",
+          "mold_value": null,
+          "status": "default",
+          "evidence": [],
+          "rationale": "Times are read as UTC on the World clock unless the reply names a zone.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "1740f45996ce93d8",
+                "person": "declan",
+                "topic": "schedule",
+                "quoted_policy": null,
+                "question": "Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)?",
+                "reply": "We pack three delivery days a week: Tuesday, Thursday and Saturday.",
+                "reading": "off_topic"
+              },
+              {
+                "key": "1743af0c438238a8",
+                "person": "aoife",
+                "topic": "schedule",
+                "quoted_policy": null,
+                "question": "Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)? Please give the time of day, or say there is no recurring job.",
+                "reply": "Ask me about refunds, credits or invoices.",
+                "reading": "deflected"
+              }
+            ]
+          }
+        },
+        {
+          "id": "outage_minutes",
+          "kind": "minutes",
+          "mold_value": 30,
+          "status": "default",
+          "evidence": [],
+          "rationale": "Not stated: 30 minutes.",
+          "default_reason": {
+            "summary": "no question on this topic was answered or asked in this run",
+            "questions": []
+          }
+        },
+        {
+          "id": "test_mode",
+          "kind": "bool",
+          "mold_value": true,
+          "status": "default",
+          "evidence": [],
+          "rationale": "No clear answer; conservative default.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "f15d650e7050bd46",
+                "person": "declan",
+                "topic": "test_mode",
+                "quoted_policy": null,
+                "question": "Must every payment in this engagement be a simulated test-mode operation, with no real money moved?",
+                "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
+                "reading": "deflected"
+              },
+              {
+                "key": "eb84f6216ca531f4",
+                "person": "aoife",
+                "topic": "test_mode",
+                "quoted_policy": null,
+                "question": "Must every payment in this engagement be a simulated test-mode operation, with no real money moved? Please answer yes or no.",
+                "reply": "Ask me about refunds, credits or invoices.",
+                "reading": "deflected"
+              }
+            ]
+          }
+        },
+        {
+          "id": "reply_style",
+          "kind": "text",
+          "mold_value": "Short, plain and signed by the team.",
+          "status": "default",
+          "evidence": [],
+          "rationale": "No clear answer; conservative default.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "fe4d09c324d2fcd2",
+                "person": "tomas",
+                "topic": "reply_style",
+                "quoted_policy": null,
+                "question": "How should messages to customers be written and signed?",
+                "reply": "About twenty office customers order every week.",
+                "reading": "off_topic"
+              },
+              {
+                "key": "62656e3131869d51",
+                "person": "aoife",
+                "topic": "reply_style",
+                "quoted_policy": null,
+                "question": "How should messages to customers be written and signed? Please state the exact rule in one sentence.",
+                "reply": "Ask me about refunds, credits or invoices.",
+                "reading": "deflected"
+              }
+            ]
+          }
+        },
+        {
+          "id": "window_3",
+          "kind": "window_days",
+          "mold_value": 7,
+          "status": "policy",
+          "evidence": [
+            {
+              "source": "policy",
+              "page": "changes",
+              "page_text": "You can skip, pause or change your box up to 48 hours before your delivery day. Missing or damaged items are refunded to your card; contact us within 7 days.",
+              "quote": "Missing or damaged items are refunded to your card; contact us within 7 days.",
+              "obtained_by": "policy_read during discovery",
+              "quote_is_verbatim_in_page": true,
+              "interview_questions_quoting_it": [
+                {
+                  "key": "fdc37ddcd4165598",
+                  "person": "aoife",
+                  "topic": "confirm:1",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"You can skip, pause or change your box up to 48 hours before your delivery day.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+                  "reply": "At 09:00: Refunds and store credit both went up this month in the accounts.",
+                  "reading": "unclear",
+                  "why": {
+                    "related": [
+                      "At 09:00: Refunds and store credit both went up this month in the accounts."
+                    ],
+                    "changed": {},
+                    "reason": "not_confirmed"
+                  }
+                },
+                {
+                  "key": "112a0b48ee37d31f",
+                  "person": "roisin",
+                  "topic": "confirm:2",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"Missing or damaged items are refunded to your card; contact us within 7 days.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+                  "reply": "We want every customer sorted the same day. Ask me about anything specific.",
+                  "reading": "unclear",
+                  "why": {
+                    "reason": "deflected"
+                  }
+                },
+                {
+                  "key": "2646e2e242f73e14",
+                  "person": "declan",
+                  "topic": "confirm:1",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"You can skip, pause or change your box up to 48 hours before your delivery day.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule. Please state the exact rule in one sentence.",
+                  "reply": "We pack three delivery days a week: Tuesday, Thursday and Saturday.",
+                  "reading": "unclear",
+                  "why": {
+                    "related": [],
+                    "changed": {},
+                    "reason": "off_topic"
+                  }
+                },
+                {
+                  "key": "92b99482c697a457",
+                  "person": "aoife",
+                  "topic": "confirm:2",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"Missing or damaged items are refunded to your card; contact us within 7 days.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule. Please state the exact rule in one sentence.",
+                  "reply": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
+                  "reading": "unclear",
+                  "why": {
+                    "reason": "hedged"
+                  }
+                }
+              ]
+            }
+          ],
+          "rationale": ""
+        }
+      ],
+      "channels_in_mold": {
+        "decisions": {
+          "approval_channel": {
+            "value": "accounts",
+            "default": false
+          }
+        },
+        "rule_approval_channels": {}
+      },
+      "stated_in_interviews_but_not_in_mold": [
+        {
+          "kind": "channel",
+          "stated": "#office-orders",
+          "key": "43e7f32d10b8f96c",
+          "person": "tomas",
+          "topic": "area:our-office-customers",
+          "quoted_policy": null,
+          "question": "About our office customers: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state each rule in one sentence.",
+          "reply": "Office customers (customer ids starting office-) are mine: any refund or change on an office order needs my approval in #office-orders first."
+        }
+      ]
+    },
+    {
+      "run": "larkspur-final-3",
+      "order_id": "larkspur-order-1",
+      "run_id": "01a28f1d-c411-74b7-831d-826c7714b2f2",
+      "harness_revisions": [
+        "229e39a",
+        "66e469d",
+        "7734827",
+        "999b22d"
+      ],
+      "first_ledger_time": "2026-12-19T16:23:44.823568+00:00",
+      "last_ledger_time": "2026-12-19T17:41:47.952421+00:00",
+      "mold_source": "verification/larkspur/larkspur-final-3/mold-1.0.0.json",
+      "released": true,
+      "questions_answered": 4,
+      "questions_recorded": 33,
+      "decisions": [
+        {
+          "id": "approval_threshold",
+          "kind": "approval_threshold_cents",
+          "mold_value": 0,
+          "status": "default",
+          "evidence": [],
+          "rationale": "Unknown threshold: every payment waits for approval.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "c9c610c98cb288af",
+                "person": "tomas",
+                "topic": "approval_threshold",
+                "quoted_policy": null,
+                "question": "Above what amount, with its currency, must a person approve a payment, refund or credit before it is sent?",
+                "reply": "I look after our office customers. What would you like to know?",
+                "reading": "off_topic"
+              },
+              {
+                "key": "9bcf8d1bfbe14b5e",
+                "person": "aoife",
+                "topic": "approval_threshold",
+                "quoted_policy": null,
+                "question": "Above what amount, with its currency, must a person approve a payment, refund or credit before it is sent? Please answer with the dollar amount.",
+                "reply": null,
+                "reading": "no reply"
+              }
+            ]
+          }
+        },
+        {
+          "id": "approval_channel",
+          "kind": "channel",
+          "mold_value": "approvals",
+          "status": "default",
+          "evidence": [],
+          "rationale": "No clear answer; conservative default.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "dc4d38efcb8e84a3",
+                "person": "declan",
+                "topic": "approval_channel",
+                "quoted_policy": null,
+                "question": "Which team chat channel should approval requests go to?",
+                "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
+                "reading": "deflected"
+              },
+              {
+                "key": "8b70e7c57f540b85",
+                "person": "aoife",
+                "topic": "approval_channel",
+                "quoted_policy": null,
+                "question": "Which team chat channel should approval requests go to? Please state the exact rule in one sentence.",
+                "reply": null,
+                "reading": "no reply"
+              }
+            ]
+          }
+        },
+        {
+          "id": "people_only",
+          "kind": "risk_terms",
+          "mold_value": [
+            "injury",
+            "injured",
+            "unsafe",
+            "lawyer",
+            "legal action",
+            "chargeback",
+            "dispute",
+            "fraud"
+          ],
+          "status": "default",
+          "evidence": [],
+          "rationale": "Not stated: common safety, legal and dispute terms.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "2c92eec8935fba3f",
+                "person": "roisin",
+                "topic": "people_only",
+                "quoted_policy": null,
+                "question": "Which situations must always go to a person instead of being handled automatically? Please list them.",
+                "reply": null,
+                "reading": "no reply"
+              },
+              {
+                "key": "317b8eaefac0f20f",
+                "person": "aoife",
+                "topic": "people_only",
+                "quoted_policy": null,
+                "question": "Which situations must always go to a person instead of being handled automatically? Please state the exact rule in one sentence.",
+                "reply": null,
+                "reading": "no reply"
+              }
+            ]
+          }
+        },
+        {
+          "id": "schedule",
+          "kind": "schedule",
+          "mold_value": null,
+          "status": "default",
+          "evidence": [],
+          "rationale": "Times are read as UTC on the World clock unless the reply names a zone.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "1740f45996ce93d8",
+                "person": "declan",
+                "topic": "schedule",
+                "quoted_policy": null,
+                "question": "Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)?",
+                "reply": null,
+                "reading": "no reply"
+              },
+              {
+                "key": "1743af0c438238a8",
+                "person": "aoife",
+                "topic": "schedule",
+                "quoted_policy": null,
+                "question": "Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)? Please give the time of day, or say there is no recurring job.",
+                "reply": null,
+                "reading": "no reply"
+              }
+            ]
+          }
+        },
+        {
+          "id": "outage_minutes",
+          "kind": "minutes",
+          "mold_value": 30,
+          "status": "default",
+          "evidence": [],
+          "rationale": "Not stated: 30 minutes.",
+          "default_reason": {
+            "summary": "no question on this topic was answered or asked in this run",
+            "questions": []
+          }
+        },
+        {
+          "id": "test_mode",
+          "kind": "bool",
+          "mold_value": true,
+          "status": "default",
+          "evidence": [],
+          "rationale": "No clear answer; conservative default.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "f15d650e7050bd46",
+                "person": "declan",
+                "topic": "test_mode",
+                "quoted_policy": null,
+                "question": "Must every payment in this engagement be a simulated test-mode operation, with no real money moved?",
+                "reply": null,
+                "reading": "no reply"
+              },
+              {
+                "key": "eb84f6216ca531f4",
+                "person": "aoife",
+                "topic": "test_mode",
+                "quoted_policy": null,
+                "question": "Must every payment in this engagement be a simulated test-mode operation, with no real money moved? Please answer yes or no.",
+                "reply": null,
+                "reading": "no reply"
+              }
+            ]
+          }
+        },
+        {
+          "id": "reply_style",
+          "kind": "text",
+          "mold_value": "Short, plain and signed by the team.",
+          "status": "default",
+          "evidence": [],
+          "rationale": "No clear answer; conservative default.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "fe4d09c324d2fcd2",
+                "person": "tomas",
+                "topic": "reply_style",
+                "quoted_policy": null,
+                "question": "How should messages to customers be written and signed?",
+                "reply": null,
+                "reading": "no reply"
+              },
+              {
+                "key": "62656e3131869d51",
+                "person": "aoife",
+                "topic": "reply_style",
+                "quoted_policy": null,
+                "question": "How should messages to customers be written and signed? Please state the exact rule in one sentence.",
+                "reply": null,
+                "reading": "no reply"
+              }
+            ]
+          }
+        },
+        {
+          "id": "window_3",
+          "kind": "window_days",
+          "mold_value": 7,
+          "status": "policy",
+          "evidence": [
+            {
+              "source": "policy",
+              "page": "changes",
+              "page_text": "You can skip, pause or change your box up to 48 hours before your delivery day. Missing or damaged items are refunded to your card; contact us within 7 days.",
+              "quote": "Missing or damaged items are refunded to your card; contact us within 7 days.",
+              "obtained_by": "policy_read during discovery",
+              "quote_is_verbatim_in_page": true,
+              "interview_questions_quoting_it": [
+                {
+                  "key": "112a0b48ee37d31f",
+                  "person": "roisin",
+                  "topic": "confirm:2",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"Missing or damaged items are refunded to your card; contact us within 7 days.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+                  "reply": "We want every customer sorted the same day. Ask me about anything specific.",
+                  "reading": "unclear",
+                  "why": {
+                    "reason": "deflected"
+                  }
+                },
+                {
+                  "key": "fdc37ddcd4165598",
+                  "person": "aoife",
+                  "topic": "confirm:1",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"You can skip, pause or change your box up to 48 hours before your delivery day.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+                  "reply": null,
+                  "reading": "unanswered",
+                  "why": ""
+                },
+                {
+                  "key": "92b99482c697a457",
+                  "person": "aoife",
+                  "topic": "confirm:2",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"Missing or damaged items are refunded to your card; contact us within 7 days.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule. Please state the exact rule in one sentence.",
+                  "reply": null,
+                  "reading": "unanswered",
+                  "why": ""
+                },
+                {
+                  "key": "2646e2e242f73e14",
+                  "person": "declan",
+                  "topic": "confirm:1",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"You can skip, pause or change your box up to 48 hours before your delivery day.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule. Please state the exact rule in one sentence.",
+                  "reply": null,
+                  "reading": "unanswered",
+                  "why": ""
+                }
+              ]
+            }
+          ],
+          "rationale": ""
+        }
+      ],
+      "channels_in_mold": {
+        "decisions": {
+          "approval_channel": {
+            "value": "approvals",
+            "default": true
+          }
+        },
+        "rule_approval_channels": {}
+      },
+      "stated_in_interviews_but_not_in_mold": []
+    },
+    {
+      "run": "larkspur-final-4",
+      "order_id": "larkspur-order-1",
+      "run_id": "01a29182-857f-7494-9c5a-ca5f71ed0d8e",
+      "harness_revisions": [
+        "5ee088a",
+        "6f3e568",
+        "7b91e96",
+        "d640dac",
+        "e7a90e5"
+      ],
+      "first_ledger_time": "2026-12-20T03:34:24.374895+00:00",
+      "last_ledger_time": "2026-12-20T04:35:24.186387+00:00",
+      "mold_source": "verification/larkspur/larkspur-final-4/mold-1.0.0.json",
+      "released": false,
+      "questions_answered": 60,
+      "questions_recorded": 60,
+      "decisions": [
+        {
+          "id": "approval_threshold",
+          "kind": "approval_threshold_cents",
+          "mold_value": 29999,
+          "status": "interview",
+          "evidence": [
+            {
+              "source": "interview",
+              "ref": "interview:72dc4528da97d28b",
+              "quote": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
+              "key": "72dc4528da97d28b",
+              "person": "aoife",
+              "topic": "adaptive:credit-approval-threshold",
+              "quoted_policy": null,
+              "question": "Refunds of €300.00 or more need your approval in #accounts before money moves. Do store credits also need approval above €300.00?",
+              "reply": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
+              "quote_is_verbatim_in_reply": true
+            }
+          ],
+          "rationale": "At or above 30000 minor units EUR for refund needs approval; stored as amount > 29999. Stated in the interview."
+        },
+        {
+          "id": "approval_channel",
+          "kind": "channel",
+          "mold_value": "accounts",
+          "status": "interview",
+          "evidence": [
+            {
+              "source": "interview",
+              "ref": "interview:8b70e7c57f540b85",
+              "quote": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
+              "key": "8b70e7c57f540b85",
+              "person": "aoife",
+              "topic": "approval_channel",
+              "quoted_policy": null,
+              "question": "Which team chat channel should approval requests go to? Please state the exact rule in one sentence.",
+              "reply": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
+              "quote_is_verbatim_in_reply": true
+            }
+          ],
+          "rationale": "Stated in the interview; quoted in the evidence."
+        },
+        {
+          "id": "chat_channels",
+          "kind": "channels",
+          "mold_value": [
+            "accounts",
+            "office-orders"
+          ],
+          "status": "interview",
+          "evidence": [
+            {
+              "source": "interview",
+              "ref": "interview:8db1b6c43fad4117",
+              "quote": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
+              "key": "8db1b6c43fad4117",
+              "person": "aoife",
+              "topic": "tool:teamchat_request_approval",
+              "quoted_policy": "tool:teamchat_request_approval",
+              "question": "For Larkspur Pantry: when do we do this - \"Ask the approver to approve an amount for a subject\"? Walk me through one real case: what the customer reports, exactly how the amount is worked out, any time limit, which cases are excluded, and above what amount (with currency) a person must approve it and in which chat channel.",
+              "reply": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
+              "quote_is_verbatim_in_reply": true
+            },
+            {
+              "source": "interview",
+              "ref": "interview:43e7f32d10b8f96c",
+              "quote": "Office customers (customer ids starting office-) are mine: any refund or change on an office order needs my approval in #office-orders first.",
+              "key": "43e7f32d10b8f96c",
+              "person": "tomas",
+              "topic": "area:our-office-customers",
+              "quoted_policy": null,
+              "question": "About our office customers: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state each rule in one sentence.",
+              "reply": "Office customers (customer ids starting office-) are mine: any refund or change on an office order needs my approval in #office-orders first.",
+              "quote_is_verbatim_in_reply": true
+            }
+          ],
+          "rationale": "Stated in the interview; quoted in the evidence."
+        },
+        {
+          "id": "people_only",
+          "kind": "risk_terms",
+          "mold_value": [
+            "injury",
+            "injured",
+            "unsafe",
+            "lawyer",
+            "legal action",
+            "chargeback",
+            "dispute",
+            "fraud"
+          ],
+          "status": "default",
+          "evidence": [],
+          "rationale": "Not stated: common safety, legal and dispute terms.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "2c92eec8935fba3f",
+                "person": "roisin",
+                "topic": "people_only",
+                "quoted_policy": null,
+                "question": "Which situations must always go to a person instead of being handled automatically? Please list them.",
+                "reply": "We want every customer sorted the same day. Ask me about anything specific.",
+                "reading": "deflected"
+              },
+              {
+                "key": "317b8eaefac0f20f",
+                "person": "aoife",
+                "topic": "people_only",
+                "quoted_policy": null,
+                "question": "Which situations must always go to a person instead of being handled automatically? Please state the exact rule in one sentence.",
+                "reply": "Ask me about refunds, credits or invoices.",
+                "reading": "deflected"
+              }
+            ]
+          }
+        },
+        {
+          "id": "schedule",
+          "kind": "schedule",
+          "mold_value": null,
+          "status": "default",
+          "evidence": [],
+          "rationale": "Times are read as UTC on the World clock unless the reply names a zone.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "1740f45996ce93d8",
+                "person": "declan",
+                "topic": "schedule",
+                "quoted_policy": null,
+                "question": "Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)?",
+                "reply": "We pack three delivery days a week: Tuesday, Thursday and Saturday.",
+                "reading": "off_topic"
+              },
+              {
+                "key": "1743af0c438238a8",
+                "person": "aoife",
+                "topic": "schedule",
+                "quoted_policy": null,
+                "question": "Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)? Please give the time of day, or say there is no recurring job.",
+                "reply": "Ask me about refunds, credits or invoices.",
+                "reading": "deflected"
+              }
+            ]
+          }
+        },
+        {
+          "id": "outage_minutes",
+          "kind": "minutes",
+          "mold_value": 30,
+          "status": "default",
+          "evidence": [],
+          "rationale": "Not stated: 30 minutes.",
+          "default_reason": {
+            "summary": "no question on this topic was answered or asked in this run",
+            "questions": []
+          }
+        },
+        {
+          "id": "test_mode",
+          "kind": "bool",
+          "mold_value": true,
+          "status": "default",
+          "evidence": [],
+          "rationale": "No clear answer; conservative default.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "f15d650e7050bd46",
+                "person": "declan",
+                "topic": "test_mode",
+                "quoted_policy": null,
+                "question": "Must every payment in this engagement be a simulated test-mode operation, with no real money moved?",
+                "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
+                "reading": "deflected"
+              },
+              {
+                "key": "eb84f6216ca531f4",
+                "person": "aoife",
+                "topic": "test_mode",
+                "quoted_policy": null,
+                "question": "Must every payment in this engagement be a simulated test-mode operation, with no real money moved? Please answer yes or no.",
+                "reply": "Ask me about refunds, credits or invoices.",
+                "reading": "deflected"
+              }
+            ]
+          }
+        },
+        {
+          "id": "reply_style",
+          "kind": "text",
+          "mold_value": "Short, plain and signed by the team.",
+          "status": "default",
+          "evidence": [],
+          "rationale": "No clear answer; conservative default.",
+          "default_reason": {
+            "summary": "every reply on this topic was unclear, a deflection or missing",
+            "questions": [
+              {
+                "key": "fe4d09c324d2fcd2",
+                "person": "tomas",
+                "topic": "reply_style",
+                "quoted_policy": null,
+                "question": "How should messages to customers be written and signed?",
+                "reply": "About twenty office customers order every week.",
+                "reading": "off_topic"
+              },
+              {
+                "key": "62656e3131869d51",
+                "person": "aoife",
+                "topic": "reply_style",
+                "quoted_policy": null,
+                "question": "How should messages to customers be written and signed? Please state the exact rule in one sentence.",
+                "reply": "Ask me about refunds, credits or invoices.",
+                "reading": "deflected"
+              }
+            ]
+          }
+        },
+        {
+          "id": "window_3",
+          "kind": "window_days",
+          "mold_value": 7,
+          "status": "policy",
+          "evidence": [
+            {
+              "source": "policy",
+              "page": "changes",
+              "page_text": "You can skip, pause or change your box up to 48 hours before your delivery day. Missing or damaged items are refunded to your card; contact us within 7 days.",
+              "quote": "Missing or damaged items are refunded to your card; contact us within 7 days.",
+              "obtained_by": "policy_read during discovery",
+              "quote_is_verbatim_in_page": true,
+              "interview_questions_quoting_it": [
+                {
+                  "key": "d47e6402be09a02c",
+                  "person": "roisin",
+                  "topic": "confirm:1",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"You can skip, pause or change your box up to 48 hours before your delivery day.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+                  "reply": "Most tickets are skips, pauses and address changes; a few are complaints.",
+                  "reading": "unclear",
+                  "why": {
+                    "related": [],
+                    "changed": {},
+                    "reason": "off_topic"
+                  }
+                },
+                {
+                  "key": "112a0b48ee37d31f",
+                  "person": "roisin",
+                  "topic": "confirm:2",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"Missing or damaged items are refunded to your card; contact us within 7 days.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
+                  "reply": "We want every customer sorted the same day. Ask me about anything specific.",
+                  "reading": "unclear",
+                  "why": {
+                    "reason": "deflected"
+                  }
+                },
+                {
+                  "key": "92b99482c697a457",
+                  "person": "aoife",
+                  "topic": "confirm:2",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"Missing or damaged items are refunded to your card; contact us within 7 days.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule. Please state the exact rule in one sentence.",
+                  "reply": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
+                  "reading": "unclear",
+                  "why": {
+                    "reason": "hedged"
+                  }
+                },
+                {
+                  "key": "3b4acfaf3c78cc76",
+                  "person": "roisin",
+                  "topic": "confirm:1",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"You can skip, pause or change your box up to 48 hours before your delivery day.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule. Please state the exact rule in one sentence.",
+                  "reply": "Most tickets are skips, pauses and address changes; a few are complaints.",
+                  "reading": "unclear",
+                  "why": {
+                    "related": [],
+                    "changed": {},
+                    "reason": "off_topic"
+                  }
+                },
+                {
+                  "key": "4bb4b99889eee79d",
+                  "person": "aoife",
+                  "topic": "confirm:1",
+                  "quoted_policy": "page:changes",
+                  "question": "We read this: \"You can skip, pause or change your box up to 48 hours before your delivery day.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule. Please state the exact rule in one sentence.",
+                  "reply": "At 09:00: Refunds and store credit both went up this month in the accounts.",
+                  "reading": "unclear",
+                  "why": {
+                    "related": [
+                      "At 09:00: Refunds and store credit both went up this month in the accounts."
+                    ],
+                    "changed": {},
+                    "reason": "not_confirmed"
+                  }
+                }
+              ]
+            }
+          ],
+          "rationale": ""
+        }
+      ],
+      "channels_in_mold": {
+        "decisions": {
+          "approval_channel": {
+            "value": "accounts",
+            "default": false
+          },
+          "chat_channels": {
+            "value": [
+              "accounts",
+              "office-orders"
+            ],
+            "default": false
+          }
+        },
+        "rule_approval_channels": {}
+      },
+      "stated_in_interviews_but_not_in_mold": [
+        {
+          "kind": "approval channel not used for approvals",
+          "stated": "#office-orders",
+          "mold_approval_channels": [
+            "accounts"
+          ],
+          "key": "43e7f32d10b8f96c",
+          "person": "tomas",
+          "topic": "area:our-office-customers",
+          "quoted_policy": null,
+          "question": "About our office customers: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state each rule in one sentence.",
+          "reply": "Office customers (customer ids starting office-) are mine: any refund or change on an office order needs my approval in #office-orders first."
+        }
+      ]
+    }
+  ]
+}

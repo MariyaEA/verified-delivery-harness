@@ -4,6 +4,8 @@
     "persona": "roisin",
     "question": "What single outcome would make this software a success for Larkspur Pantry, and how will you measure it?",
     "topic": "success",
+    "expects": "text",
+    "ref": null,
     "reply": "We want every customer sorted the same day. Ask me about anything specific.",
     "calls": 1
   },
@@ -12,6 +14,8 @@
     "persona": "declan",
     "question": "Which team chat channel should approval requests go to?",
     "topic": "approval_channel",
+    "expects": "text",
+    "ref": null,
     "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
     "calls": 1
   },
@@ -20,6 +24,8 @@
     "persona": "tomas",
     "question": "Above what amount, in dollars, must a person approve a payment, refund or credit before it is sent?",
     "topic": "approval_threshold",
+    "expects": "money",
+    "ref": null,
     "reply": "I look after our office customers. What would you like to know?",
     "calls": 1
   },
@@ -28,6 +34,8 @@
     "persona": "roisin",
     "question": "Which situations must always go to a person instead of being handled automatically? Please list them.",
     "topic": "people_only",
+    "expects": "list",
+    "ref": null,
     "reply": "We want every customer sorted the same day. Ask me about anything specific.",
     "calls": 1
   },
@@ -36,6 +44,8 @@
     "persona": "declan",
     "question": "Must every payment in this engagement be a simulated test-mode operation, with no real money moved?",
     "topic": "test_mode",
+    "expects": "yes_no",
+    "ref": null,
     "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
     "calls": 1
   },
@@ -44,6 +54,8 @@
     "persona": "tomas",
     "question": "How should messages to customers be written and signed?",
     "topic": "reply_style",
+    "expects": "text",
+    "ref": null,
     "reply": "About twenty office customers order every week.",
     "calls": 1
   },
@@ -52,6 +64,8 @@
     "persona": "roisin",
     "question": "Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount.",
     "topic": "example",
+    "expects": "money",
+    "ref": null,
     "reply": "We want every customer sorted the same day. Ask me about anything specific.",
     "calls": 1
   },
@@ -60,6 +74,8 @@
     "persona": "tomas",
     "question": "What does the public policy get wrong or leave out today?",
     "topic": "omissions",
+    "expects": "text",
+    "ref": null,
     "reply": "At 09:00: Subscription numbers grew again after the spring menu went out.",
     "calls": 1
   },
@@ -68,6 +84,8 @@
     "persona": "declan",
     "question": "Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount.",
     "topic": "example",
+    "expects": "money",
+    "ref": null,
     "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
     "calls": 1
   },
@@ -76,6 +94,8 @@
     "persona": "aoife",
     "question": "Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount.",
     "topic": "example",
+    "expects": "money",
+    "ref": null,
     "reply": "Ask me about refunds, credits or invoices.",
     "calls": 1
   },
@@ -84,6 +104,8 @@
     "persona": "aoife",
     "question": "We read this: \"Tell us your allergens in your account; we never pack a meal containing one of them.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
     "topic": "confirm:0",
+    "expects": "text",
+    "ref": "page:allergens",
     "reply": "At 09:00: Refunds and store credit both went up this month in the accounts.",
     "calls": 1
   },
@@ -92,6 +114,8 @@
     "persona": "aoife",
     "question": "We read this: \"You can skip, pause or change your box up to 48 hours before your delivery day.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
     "topic": "confirm:1",
+    "expects": "text",
+    "ref": "page:changes",
     "reply": "At 09:00: Refunds and store credit both went up this month in the accounts.",
     "calls": 1
   },
@@ -100,6 +124,8 @@
     "persona": "roisin",
     "question": "We read this: \"Missing or damaged items are refunded to your card; contact us within 7 days.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule.",
     "topic": "confirm:2",
+    "expects": "text",
+    "ref": "page:changes",
     "reply": "We want every customer sorted the same day. Ask me about anything specific.",
     "calls": 1
   },
@@ -108,6 +134,8 @@
     "persona": "declan",
     "question": "Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)?",
     "topic": "schedule",
+    "expects": "time",
+    "ref": null,
     "reply": "We pack three delivery days a week: Tuesday, Thursday and Saturday.",
     "calls": 2
   },
@@ -116,6 +144,8 @@
     "persona": "declan",
     "question": "If the same request reaches us twice, perhaps with a different reference number, what should happen?",
     "topic": "duplicates",
+    "expects": "text",
+    "ref": null,
     "reply": "At 09:00: The packing list for Monday changed late twice this month.",
     "calls": 2
   },
@@ -124,6 +154,8 @@
     "persona": "declan",
     "question": "When a system we depend on is temporarily down, how many minutes may work wait before a person must be told?",
     "topic": "outages",
+    "expects": "number",
+    "ref": null,
     "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
     "calls": 2
   },
@@ -132,6 +164,8 @@
     "persona": "declan",
     "question": "When a request can never succeed (for example invalid data), who should be told and how?",
     "topic": "permanent_errors",
+    "expects": "text",
+    "ref": null,
     "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
     "calls": 2
   },
@@ -140,136 +174,164 @@
     "persona": "aoife",
     "question": "Which team chat channel should approval requests go to? Please state the exact rule in one sentence.",
     "topic": "approval_channel",
-    "reply": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
-    "calls": 1,
+    "expects": "text",
+    "ref": null,
     "follow_up_of": "dc4d38efcb8e84a3",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Refunds of €300.00 or more need my approval in #accounts before money moves.",
+    "calls": 1
   },
   {
     "key": "f8fa9de6db166750",
     "persona": "aoife",
     "question": "What single outcome would make this software a success for Larkspur Pantry, and how will you measure it? Please state the exact rule in one sentence.",
     "topic": "success",
-    "reply": "Most refunds are a single missing meal, about twelve euro.",
-    "calls": 1,
+    "expects": "text",
+    "ref": null,
     "follow_up_of": "e0386498572fcc63",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Most refunds are a single missing meal, about twelve euro.",
+    "calls": 1
   },
   {
     "key": "317b8eaefac0f20f",
     "persona": "aoife",
     "question": "Which situations must always go to a person instead of being handled automatically? Please state the exact rule in one sentence.",
     "topic": "people_only",
-    "reply": "Ask me about refunds, credits or invoices.",
-    "calls": 1,
+    "expects": "list",
+    "ref": null,
     "follow_up_of": "2c92eec8935fba3f",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Ask me about refunds, credits or invoices.",
+    "calls": 1
   },
   {
     "key": "e6b139d56960972a",
     "persona": "aoife",
     "question": "Above what amount, in dollars, must a person approve a payment, refund or credit before it is sent? Please answer with the dollar amount.",
     "topic": "approval_threshold",
-    "reply": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
-    "calls": 1,
+    "expects": "money",
+    "ref": null,
     "follow_up_of": "bae485ab25724763",
-    "reason": "off_topic"
+    "reason": "off_topic",
+    "reply": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
+    "calls": 1
   },
   {
     "key": "eb84f6216ca531f4",
     "persona": "aoife",
     "question": "Must every payment in this engagement be a simulated test-mode operation, with no real money moved? Please answer yes or no.",
     "topic": "test_mode",
-    "reply": "Ask me about refunds, credits or invoices.",
-    "calls": 1,
+    "expects": "yes_no",
+    "ref": null,
     "follow_up_of": "f15d650e7050bd46",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Ask me about refunds, credits or invoices.",
+    "calls": 1
   },
   {
     "key": "cd7e2538a0c6dbed",
     "persona": "declan",
     "question": "Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount. Please answer with the dollar amount.",
     "topic": "example",
-    "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
-    "calls": 1,
+    "expects": "money",
+    "ref": null,
     "follow_up_of": "48afac806502e490",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
+    "calls": 1
   },
   {
     "key": "7f3cbcc73f9269f9",
     "persona": "aoife",
     "question": "Please give one concrete recent example with real numbers: what came in, what we should do, and the exact amount. Please answer with the dollar amount.",
     "topic": "example",
-    "reply": "Ask me about refunds, credits or invoices.",
-    "calls": 1,
+    "expects": "money",
+    "ref": null,
     "follow_up_of": "5277c5008ae44e03",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Ask me about refunds, credits or invoices.",
+    "calls": 1
   },
   {
     "key": "cb74654dc62f3196",
     "persona": "aoife",
     "question": "We read this: \"Tell us your allergens in your account; we never pack a meal containing one of them.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule. Please state the exact rule in one sentence.",
     "topic": "confirm:0",
-    "reply": "At 09:00: Refunds and store credit both went up this month in the accounts.",
-    "calls": 1,
+    "expects": "text",
+    "ref": "page:allergens",
     "follow_up_of": "03d6f1789148c2c7",
-    "reason": "not_confirmed"
+    "reason": "not_confirmed",
+    "reply": "At 09:00: Refunds and store credit both went up this month in the accounts.",
+    "calls": 1
   },
   {
     "key": "2646e2e242f73e14",
     "persona": "declan",
     "question": "We read this: \"You can skip, pause or change your box up to 48 hours before your delivery day.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule. Please state the exact rule in one sentence.",
     "topic": "confirm:1",
-    "reply": "We pack three delivery days a week: Tuesday, Thursday and Saturday.",
-    "calls": 1,
+    "expects": "text",
+    "ref": "page:changes",
     "follow_up_of": "fdc37ddcd4165598",
-    "reason": "off_topic"
+    "reason": "off_topic",
+    "reply": "We pack three delivery days a week: Tuesday, Thursday and Saturday.",
+    "calls": 1
   },
   {
     "key": "57a19afb95c0dba0",
     "persona": "aoife",
     "question": "When a system we depend on is temporarily down, how many minutes may work wait before a person must be told? Please answer with just the number.",
     "topic": "outages",
-    "reply": "Ask me about refunds, credits or invoices.",
-    "calls": 1,
+    "expects": "number",
+    "ref": null,
     "follow_up_of": "f0980d0c1bf1f569",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Ask me about refunds, credits or invoices.",
+    "calls": 1
   },
   {
     "key": "92b99482c697a457",
     "persona": "aoife",
     "question": "We read this: \"Missing or damaged items are refunded to your card; contact us within 7 days.\" Is that exactly right today? If anything differs (numbers, exceptions, timing), state the exact rule. Please state the exact rule in one sentence.",
     "topic": "confirm:2",
-    "reply": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
-    "calls": 1,
+    "expects": "text",
+    "ref": "page:changes",
     "follow_up_of": "112a0b48ee37d31f",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
+    "calls": 1
   },
   {
     "key": "1743af0c438238a8",
     "persona": "aoife",
     "question": "Which recurring jobs should run without anyone asking, and at what time of day (and in which time zone)? Please give the time of day, or say there is no recurring job.",
     "topic": "schedule",
-    "reply": "Ask me about refunds, credits or invoices.",
-    "calls": 1,
+    "expects": "time",
+    "ref": null,
     "follow_up_of": "1740f45996ce93d8",
-    "reason": "off_topic"
+    "reason": "off_topic",
+    "reply": "Ask me about refunds, credits or invoices.",
+    "calls": 1
   },
   {
     "key": "f308961fd8ae426e",
     "persona": "aoife",
     "question": "When a request can never succeed (for example invalid data), who should be told and how? Please state the exact rule in one sentence.",
     "topic": "permanent_errors",
-    "reply": "Ask me about refunds, credits or invoices.",
-    "calls": 1,
+    "expects": "text",
+    "ref": null,
     "follow_up_of": "6182856fe018138d",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Ask me about refunds, credits or invoices.",
+    "calls": 1
   },
   {
     "key": "c9c610c98cb288af",
     "persona": "tomas",
     "question": "Above what amount, with its currency, must a person approve a payment, refund or credit before it is sent?",
     "topic": "approval_threshold",
+    "expects": "money",
+    "ref": null,
     "reply": "I look after our office customers. What would you like to know?",
     "calls": 1
   },
@@ -278,26 +340,33 @@
     "persona": "aoife",
     "question": "How should messages to customers be written and signed? Please state the exact rule in one sentence.",
     "topic": "reply_style",
-    "reply": "Ask me about refunds, credits or invoices.",
-    "calls": 1,
+    "expects": "text",
+    "ref": null,
     "follow_up_of": "fe4d09c324d2fcd2",
-    "reason": "off_topic"
+    "reason": "off_topic",
+    "reply": "Ask me about refunds, credits or invoices.",
+    "calls": 1
   },
   {
     "key": "9bcf8d1bfbe14b5e",
     "persona": "aoife",
     "question": "Above what amount, with its currency, must a person approve a payment, refund or credit before it is sent? Please answer with the dollar amount.",
     "topic": "approval_threshold",
-    "reply": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
-    "calls": 1,
+    "expects": "money",
+    "ref": null,
     "follow_up_of": "c9c610c98cb288af",
-    "reason": "off_topic"
+    "reason": "off_topic",
+    "reply": "Missing items are refunded to the card at the meal's price. Spoiled items get store credit for the meal, and only with a photo; without a photo ask for one and move no money.",
+    "calls": 1
   },
   {
     "key": "43e7f32d10b8f96c",
     "persona": "tomas",
     "question": "About our office customers: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state each rule in one sentence.",
     "topic": "area:our-office-customers",
+    "expects": "text",
+    "ref": null,
+    "area": "our office customers",
     "reply": "Office customers (customer ids starting office-) are mine: any refund or change on an office order needs my approval in #office-orders first.",
     "calls": 1
   },
@@ -306,6 +375,9 @@
     "persona": "declan",
     "question": "About what goes in a box: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state each rule in one sentence.",
     "topic": "area:what-goes-in-a-box",
+    "expects": "text",
+    "ref": null,
+    "area": "what goes in a box",
     "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
     "calls": 1
   },
@@ -314,6 +386,9 @@
     "persona": "declan",
     "question": "About cutoffs: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state each rule in one sentence.",
     "topic": "area:cutoffs",
+    "expects": "text",
+    "ref": null,
+    "area": "cutoffs",
     "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
     "calls": 1
   },
@@ -322,6 +397,9 @@
     "persona": "declan",
     "question": "About the kitchen: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state each rule in one sentence.",
     "topic": "area:the-kitchen",
+    "expects": "text",
+    "ref": null,
+    "area": "the kitchen",
     "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
     "calls": 1
   },
@@ -330,6 +408,9 @@
     "persona": "roisin",
     "question": "About Customer care lead: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state each rule in one sentence.",
     "topic": "area:customer-care-lead",
+    "expects": "text",
+    "ref": null,
+    "area": "Customer care lead",
     "reply": "We want every customer sorted the same day. Ask me about anything specific.",
     "calls": 1
   },
@@ -338,6 +419,9 @@
     "persona": "aoife",
     "question": "About credits: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state each rule in one sentence.",
     "topic": "area:credits",
+    "expects": "text",
+    "ref": null,
+    "area": "credits",
     "reply": "At 09:00: Refunds and store credit both went up this month in the accounts.",
     "calls": 1
   },
@@ -346,6 +430,9 @@
     "persona": "aoife",
     "question": "About invoices: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state each rule in one sentence.",
     "topic": "area:invoices",
+    "expects": "text",
+    "ref": null,
+    "area": "invoices",
     "reply": "Ask me about refunds, credits or invoices.",
     "calls": 1
   },
@@ -354,6 +441,9 @@
     "persona": "aoife",
     "question": "About refunds: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state each rule in one sentence.",
     "topic": "area:refunds",
+    "expects": "text",
+    "ref": null,
+    "area": "refunds",
     "reply": "At 09:00: Refunds and store credit both went up this month in the accounts.",
     "calls": 1
   },
@@ -362,49 +452,59 @@
     "persona": "aoife",
     "question": "About what goes in a box: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state the exact rule in one sentence.",
     "topic": "area:what-goes-in-a-box",
-    "reply": "Ask me about refunds, credits or invoices.",
-    "calls": 1,
+    "expects": "text",
+    "ref": null,
     "follow_up_of": "f536ba1e02378d65",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Ask me about refunds, credits or invoices.",
+    "calls": 1
   },
   {
     "key": "583a4757dfd60cef",
     "persona": "aoife",
     "question": "About the kitchen: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state the exact rule in one sentence.",
     "topic": "area:the-kitchen",
-    "reply": "Ask me about refunds, credits or invoices.",
-    "calls": 1,
+    "expects": "text",
+    "ref": null,
     "follow_up_of": "72b401cc23a3b9dc",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Ask me about refunds, credits or invoices.",
+    "calls": 1
   },
   {
     "key": "7c28a26846d7c3cf",
     "persona": "aoife",
     "question": "About Customer care lead: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state the exact rule in one sentence.",
     "topic": "area:customer-care-lead",
-    "reply": "Ask me about refunds, credits or invoices.",
-    "calls": 1,
+    "expects": "text",
+    "ref": null,
     "follow_up_of": "0f25a3a5d8c5a7ec",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Ask me about refunds, credits or invoices.",
+    "calls": 1
   },
   {
     "key": "3053a64537855c5d",
     "persona": "aoife",
     "question": "About cutoffs: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state the exact rule in one sentence.",
     "topic": "area:cutoffs",
-    "reply": "Ask me about refunds, credits or invoices.",
-    "calls": 1,
+    "expects": "text",
+    "ref": null,
     "follow_up_of": "3d8002d1abb5c76c",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Ask me about refunds, credits or invoices.",
+    "calls": 1
   },
   {
     "key": "01b0fee4577648a4",
     "persona": "declan",
     "question": "About invoices: what exact rules apply, including any amounts with currency, limits, times, cutoffs and exceptions? Please state the exact rule in one sentence.",
     "topic": "area:invoices",
-    "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
-    "calls": 1,
+    "expects": "text",
+    "ref": null,
     "follow_up_of": "2080147151a34d6e",
-    "reason": "deflected"
+    "reason": "deflected",
+    "reply": "Ask me about the kitchen, cutoffs or what goes in a box.",
+    "calls": 1
   }
 ]

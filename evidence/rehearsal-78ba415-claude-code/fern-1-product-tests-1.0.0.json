@@ -1,0 +1,15 @@
+{
+  "passed": true,
+  "recovered": false,
+  "attempts": [
+    {
+      "number": 1,
+      "outcome": "passed",
+      "returncode": 0,
+      "passed": 13,
+      "failed": 0,
+      "failures": [],
+      "reason": ""
+    }
+  ]
+}

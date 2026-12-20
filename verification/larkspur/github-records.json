@@ -1,0 +1,310 @@
+{
+  "fetched_at": "2026-12-20T10:33:40+03:00",
+  "harness": {
+    "repo": "MariyaEA/verified-delivery-harness",
+    "default_branch": "main",
+    "head": "c7c1f67f67ea745a6d86071572ebf0de9e8eee75",
+    "head_committed_at": "2026-12-20T04:34:56Z",
+    "last_push_at": "2026-12-20T04:48:35Z"
+  },
+  "products": {
+    "larkspur-final-2b": {
+      "repo": "mariyaea-factory/trp2-product-ef0db748ec574fde",
+      "visibility": "public",
+      "pushed_at": "2026-12-19T14:50:36Z",
+      "commits": [],
+      "issues": [
+        {
+          "number": 9,
+          "title": "Rule person_only (mold 1.0.0): Cancel, address and risk go to a person",
+          "created_at": "2026-12-19T15:52:56Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 8,
+          "title": "Rule swap_meal (mold 1.0.0): Meal swap checked by a person",
+          "created_at": "2026-12-19T15:52:53Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 7,
+          "title": "Rule pause_box (mold 1.0.0): Pause a subscription",
+          "created_at": "2026-12-19T15:52:50Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 6,
+          "title": "Rule skip_box (mold 1.0.0): Skip a week's box",
+          "created_at": "2026-12-19T15:52:47Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 5,
+          "title": "Rule refund_late (mold 1.0.0): Claim outside 7 day window",
+          "created_at": "2026-12-19T15:52:44Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 4,
+          "title": "Rule refund_item (mold 1.0.0): Refund missing or damaged meal",
+          "created_at": "2026-12-19T15:52:41Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 3,
+          "title": "Rule refund_all (mold 1.0.0): Refund box not delivered",
+          "created_at": "2026-12-19T15:52:39Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 2,
+          "title": "Rule H1 (mold 1.0.0): Hand refund.settled to a person",
+          "created_at": "2026-12-19T14:50:44Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 1,
+          "title": "Build 1.0.0 for order larkspur-order-1",
+          "created_at": "2026-12-19T14:50:41Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        }
+      ]
+    },
+    "larkspur-final-3": {
+      "repo": "mariyaea-factory/trp2-product-4b4673043c7c41d9",
+      "visibility": "public",
+      "pushed_at": "2026-12-19T17:41:43Z",
+      "commits": [
+        {
+          "sha": "6e4b606d7443d3bee9ffa0e2c416cff6716494c9",
+          "committed_at": "2026-12-19T17:41:40Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "committer": "mariyaea-delivery-harness[bot]",
+          "message": "Release Larkspur Pantry 1.0.0\n\nRefs: #1, #8, #9, #10, #11, #12, #13, #14\nOrder: larkspur-order-1\nRun: 01a28f1d-c411-74b7-831d-826c7714b2f2\nMold-Version: 1.0.0\nHarness: verified-delivery-harness@229e39a"
+        },
+        {
+          "sha": "a54f62d81b0277f849607bdb17a628d61fdbde89",
+          "committed_at": "2026-12-19T17:41:36Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "committer": "mariyaea-delivery-harness[bot]",
+          "message": "Build Larkspur Pantry 1.0.0\n\nRefs: #1, #8, #9, #10, #11, #12, #13, #14\nOrder: larkspur-order-1\nRun: 01a28f1d-c411-74b7-831d-826c7714b2f2\nMold-Version: 1.0.0\nHarness: verified-delivery-harness@229e39a"
+        },
+        {
+          "sha": "7b780af4523b153d85c131accd7d0a890f8c37ae",
+          "committed_at": "2026-12-19T17:40:47Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "committer": "mariyaea-delivery-harness[bot]",
+          "message": "Build Larkspur Pantry 1.0.0\n\nRefs: #1, #8, #9, #10, #11, #12, #13, #14\nOrder: larkspur-order-1\nRun: 01a28f1d-c411-74b7-831d-826c7714b2f2\nMold-Version: 1.0.0\nHarness: verified-delivery-harness@229e39a"
+        },
+        {
+          "sha": "e6c71c9b19f8cbf2166a033a6d9b88655302d060",
+          "committed_at": "2026-12-19T17:29:08Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "committer": "mariyaea-delivery-harness[bot]",
+          "message": "Build Larkspur Pantry 1.0.0\n\nRefs: #1, #2, #3, #4, #5, #6, #7\nOrder: larkspur-order-1\nRun: 01a28f1d-c411-74b7-831d-826c7714b2f2\nMold-Version: 1.0.0\nHarness: verified-delivery-harness@999b22d"
+        },
+        {
+          "sha": "930dfd8ba4fa1b70314ee59b9e7a634a563f0f5b",
+          "committed_at": "2026-12-19T17:28:24Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "committer": "mariyaea-delivery-harness[bot]",
+          "message": "Build Larkspur Pantry 1.0.0\n\nRefs: #1, #2, #3, #4, #5, #6, #7\nOrder: larkspur-order-1\nRun: 01a28f1d-c411-74b7-831d-826c7714b2f2\nMold-Version: 1.0.0\nHarness: verified-delivery-harness@999b22d"
+        }
+      ],
+      "issues": [
+        {
+          "number": 14,
+          "title": "Rule refund_too_late (mold 1.0.0): Refund after 7 days explained",
+          "created_at": "2026-12-19T17:40:46Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 13,
+          "title": "Rule refund_in_window (mold 1.0.0): Refund within 7 days to person",
+          "created_at": "2026-12-19T17:40:44Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 12,
+          "title": "Rule skip_to_team (mold 1.0.0): Skip on unclear subscription to team",
+          "created_at": "2026-12-19T17:40:40Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 11,
+          "title": "Rule skip_too_late (mold 1.0.0): Skip under 48h explained",
+          "created_at": "2026-12-19T17:40:37Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 10,
+          "title": "Rule skip_in_time (mold 1.0.0): Skip with 48h notice",
+          "created_at": "2026-12-19T17:40:34Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 9,
+          "title": "Rule changes_to_team (mold 1.0.0): Swap, pause, cancel, address to team",
+          "created_at": "2026-12-19T17:40:30Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 8,
+          "title": "Rule risk_to_person (mold 1.0.0): Risk terms go to a person",
+          "created_at": "2026-12-19T17:40:28Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 7,
+          "title": "Rule cancel_to_person (mold 1.0.0): Cancel requests go to a person",
+          "created_at": "2026-12-19T17:28:24Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 6,
+          "title": "Rule item_issue_late (mold 1.0.0): Missing or damaged item after 7 days",
+          "created_at": "2026-12-19T17:28:21Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 5,
+          "title": "Rule item_issue_in_window (mold 1.0.0): Missing or damaged item within 7 days: person",
+          "created_at": "2026-12-19T17:28:18Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 4,
+          "title": "Rule skip_pause_late (mold 1.0.0): Skip or pause too late",
+          "created_at": "2026-12-19T17:28:15Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 3,
+          "title": "Rule skip_pause_in_time (mold 1.0.0): Skip or pause up to 48h before delivery",
+          "created_at": "2026-12-19T17:28:12Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 2,
+          "title": "Rule swap_to_person (mold 1.0.0): Swap requests go to a person",
+          "created_at": "2026-12-19T17:28:09Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 1,
+          "title": "Build 1.0.0 for order larkspur-order-1",
+          "created_at": "2026-12-19T17:28:06Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        }
+      ]
+    },
+    "larkspur-final-4": {
+      "repo": "mariyaea-factory/trp2-product-e74e8cd812824042",
+      "visibility": "public",
+      "pushed_at": "2026-12-20T04:04:34Z",
+      "commits": [],
+      "issues": [
+        {
+          "number": 11,
+          "title": "Rule H2 (mold 1.0.0): Hand ticket.created to a person",
+          "created_at": "2026-12-20T04:35:23Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 10,
+          "title": "Rule H1 (mold 1.0.0): Hand refund.settled to a person",
+          "created_at": "2026-12-20T04:22:46Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 9,
+          "title": "Rule missing-damaged-claim-handoff (mold 1.0.0): Hand off in-window missing or damaged claims",
+          "created_at": "2026-12-20T04:05:03Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 8,
+          "title": "Rule missing-damaged-late (mold 1.0.0): Decline missing or damaged claims past 7 days",
+          "created_at": "2026-12-20T04:04:59Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 7,
+          "title": "Rule subscription-change-review (mold 1.0.0): Defer pause, cancel and address change tickets",
+          "created_at": "2026-12-20T04:04:56Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 6,
+          "title": "Rule subscription-skip (mold 1.0.0): Skip subscription box using packing cutoff",
+          "created_at": "2026-12-20T04:04:53Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 5,
+          "title": "Rule swap-manual-review (mold 1.0.0): Defer meal swaps without allergen lookup",
+          "created_at": "2026-12-20T04:04:50Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 4,
+          "title": "Rule allergen-swap-guard (mold 1.0.0): Block unsafe meal swaps for allergen accounts",
+          "created_at": "2026-12-20T04:04:47Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 3,
+          "title": "Rule office-customer-handoff (mold 1.0.0): Route office orders to #office-orders",
+          "created_at": "2026-12-20T04:04:44Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 2,
+          "title": "Rule ticket-risk-handoff (mold 1.0.0): Defer safety, legal and dispute tickets",
+          "created_at": "2026-12-20T04:04:41Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        },
+        {
+          "number": 1,
+          "title": "Build 1.0.0 for order larkspur-order-1",
+          "created_at": "2026-12-20T04:04:39Z",
+          "author": "mariyaea-delivery-harness[bot]",
+          "state": "open"
+        }
+      ]
+    }
+  }
+}

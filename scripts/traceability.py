@@ -153,7 +153,7 @@ def main():
         if p["issues"]:
             out.append("Issues: " + "; ".join(f"#{i['number']} {i['title']} ({i['created_at']})" for i in p["issues"]))
             out.append("")
-    (ROOT / "docs" / "TRACEABILITY.md").write_text("\n".join(out) + "\n")
+    (ROOT / "docs" / "TRACEABILITY.md").write_text("\n".join(out).rstrip() + "\n")
     print("wrote docs/TRACEABILITY.md")
 
 

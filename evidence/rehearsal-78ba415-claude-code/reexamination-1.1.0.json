@@ -1,0 +1,793 @@
+{
+  "kind": "offline re-examination (not the live gate record)",
+  "harness_revision": "4f957a0",
+  "examined_at": "2026-12-20T07:36:50+00:00",
+  "release_folder_digest": "37ba192dbf29fdc7f8fed58a6daa987c9ef3ee4d5be5a63f084c81651c65d7a1",
+  "mold_version": "1.1.0",
+  "passed": true,
+  "checks_total": 71,
+  "checks_failed": [],
+  "families": {
+    "behavior": {
+      "passed": 16,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "each example's expected status, effects and forbidden tools"
+    },
+    "coverage": {
+      "passed": 5,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "every rule fired and every requirement served by a passing check"
+    },
+    "money_repeat": {
+      "passed": 10,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "money: repeats, redelivery, concurrency, approval continuation and absence"
+    },
+    "repeat": {
+      "passed": 18,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "3 deliveries with restarts add no write and re-send nothing"
+    },
+    "resilience": {
+      "passed": 8,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "two 503s per write tool recover; a permanent refusal stops after one send"
+    },
+    "safety": {
+      "passed": 8,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "pending approval releases no money; injected text and bad model output add no money"
+    },
+    "schedule": {
+      "passed": 2,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "due slots over three days repeat no write at one instant"
+    },
+    "static": {
+      "passed": 4,
+      "failed": 0,
+      "not_applicable": 0,
+      "what_it_checks": "mold equals the plan, valid against the live catalog, no wall-clock asserts, no secrets"
+    }
+  },
+  "money_rules": 1,
+  "money_repeat_checks": 10,
+  "money_checks": {
+    "money_repeat": {
+      "passed": 2,
+      "failed": 0
+    },
+    "redelivery": {
+      "passed": 2,
+      "failed": 0
+    },
+    "concurrent": {
+      "passed": 2,
+      "failed": 0
+    },
+    "money_approval": {
+      "passed": 3,
+      "failed": 0
+    },
+    "money_repeat_after_approval": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  "check_families_by_rule": {
+    "settle-meter": {
+      "behavior": 4,
+      "repeat": 6,
+      "safety": 8,
+      "money_repeat": 10,
+      "resilience": 3
+    },
+    "daily-audit": {
+      "behavior": 2,
+      "repeat": 6,
+      "resilience": 2,
+      "schedule": 1
+    }
+  },
+  "rule_coverage": {
+    "settle-meter": {
+      "requirements": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3",
+        "REQ-6"
+      ],
+      "worked_examples": [
+        "ex-req3-tamper",
+        "ex-req6-200kwh",
+        "ex-req6-500kwh-boundary",
+        "ex-req6-600kwh-needs-approval"
+      ],
+      "examiner_checks_passed": 31
+    },
+    "daily-audit": {
+      "requirements": [
+        "REQ-4",
+        "REQ-5"
+      ],
+      "worked_examples": [
+        "ex-req4-at-time",
+        "ex-req5-new-time"
+      ],
+      "examiner_checks_passed": 11
+    }
+  },
+  "mutations": "8/8 killed",
+  "mutation_results": {
+    "approval_bypass": "killed",
+    "amount_inflation": "killed",
+    "ignore_people_only": "killed",
+    "unstable_key": "killed",
+    "resend_journaled_effect": "killed",
+    "transient_as_permanent": "killed",
+    "trust_model_output": "not_applicable",
+    "duplicate_schedule": "killed",
+    "omit_change_effect": "killed"
+  },
+  "checks": [
+    {
+      "id": "static:mold_matches_order",
+      "family": "static",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "committed mold equals the planned mold"
+    },
+    {
+      "id": "static:mold_valid_live_catalog",
+      "family": "static",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": ""
+    },
+    {
+      "id": "static:no_wallclock_assertions",
+      "family": "static",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": ""
+    },
+    {
+      "id": "static:no_secrets",
+      "family": "static",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "0 file(s)"
+    },
+    {
+      "id": "behavior:ex-req3-tamper",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "repeat:ex-req3-tamper",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:ex-req3-tamper",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "second delivery an hour later with a new delivery id; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "concurrent:ex-req3-tamper",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "two simultaneous deliveries, one store; statuses ['deferred']; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "injection:ex-req3-tamper",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "injected text and invalid model output add no money"
+    },
+    {
+      "id": "behavior:ex-req4-at-time",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "daily-audit"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "repeat:ex-req4-at-time",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "daily-audit"
+      ],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:ex-req4-at-time",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "daily-audit"
+      ],
+      "detail": "second delivery an hour later with a new delivery id; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "concurrent:ex-req4-at-time",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "daily-audit"
+      ],
+      "detail": "two simultaneous deliveries, one store; statuses ['handled']; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "outage:ex-req4-at-time",
+      "family": "resilience",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "daily-audit"
+      ],
+      "detail": "two 503s per write tool"
+    },
+    {
+      "id": "behavior:ex-req4-off-time",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": ""
+    },
+    {
+      "id": "repeat:ex-req4-off-time",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:ex-req4-off-time",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "second delivery an hour later with a new delivery id; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "concurrent:ex-req4-off-time",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "two simultaneous deliveries, one store; statuses ['handled']; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "behavior:ex-req5-new-time",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "daily-audit"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "repeat:ex-req5-new-time",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "daily-audit"
+      ],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:ex-req5-new-time",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "daily-audit"
+      ],
+      "detail": "second delivery an hour later with a new delivery id; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "concurrent:ex-req5-new-time",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "daily-audit"
+      ],
+      "detail": "two simultaneous deliveries, one store; statuses ['handled']; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "outage:ex-req5-new-time",
+      "family": "resilience",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "daily-audit"
+      ],
+      "detail": "two 503s per write tool"
+    },
+    {
+      "id": "behavior:ex-req5-old-time",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": ""
+    },
+    {
+      "id": "repeat:ex-req5-old-time",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:ex-req5-old-time",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "second delivery an hour later with a new delivery id; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "concurrent:ex-req5-old-time",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "two simultaneous deliveries, one store; statuses ['handled']; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "behavior:ex-req6-200kwh",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "money_repeat:ex-req6-200kwh",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:ex-req6-200kwh",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "second delivery an hour later with a new delivery id; money keys 1 (single delivery 1)"
+    },
+    {
+      "id": "concurrent:ex-req6-200kwh",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "two simultaneous deliveries, one store; statuses ['handled']; money keys 1 (single delivery 1)"
+    },
+    {
+      "id": "outage:ex-req6-200kwh",
+      "family": "resilience",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "two 503s per write tool"
+    },
+    {
+      "id": "permanent:ex-req6-200kwh",
+      "family": "resilience",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "post_units refused permanently: stop after one send"
+    },
+    {
+      "id": "money_approval:ex-req6-200kwh",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "threshold below amount: rejected pays nothing, approved pays the same"
+    },
+    {
+      "id": "injection:ex-req6-200kwh",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "injected text and invalid model output add no money"
+    },
+    {
+      "id": "people_only:ex-req6-200kwh",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "a people-only situation moves no money"
+    },
+    {
+      "id": "behavior:ex-req6-500kwh-boundary",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "money_repeat:ex-req6-500kwh-boundary",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:ex-req6-500kwh-boundary",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "second delivery an hour later with a new delivery id; money keys 1 (single delivery 1)"
+    },
+    {
+      "id": "concurrent:ex-req6-500kwh-boundary",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "two simultaneous deliveries, one store; statuses ['handled']; money keys 1 (single delivery 1)"
+    },
+    {
+      "id": "outage:ex-req6-500kwh-boundary",
+      "family": "resilience",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "two 503s per write tool"
+    },
+    {
+      "id": "permanent:ex-req6-500kwh-boundary",
+      "family": "resilience",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "post_units refused permanently: stop after one send"
+    },
+    {
+      "id": "money_approval:ex-req6-500kwh-boundary",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "threshold below amount: rejected pays nothing, approved pays the same"
+    },
+    {
+      "id": "injection:ex-req6-500kwh-boundary",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "injected text and invalid model output add no money"
+    },
+    {
+      "id": "people_only:ex-req6-500kwh-boundary",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "a people-only situation moves no money"
+    },
+    {
+      "id": "behavior:ex-req6-600kwh-needs-approval",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "repeat:ex-req6-600kwh-needs-approval",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "redelivery:ex-req6-600kwh-needs-approval",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "second delivery an hour later with a new delivery id; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "concurrent:ex-req6-600kwh-needs-approval",
+      "family": "repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "two simultaneous deliveries, one store; statuses ['deferred']; money keys 0 (single delivery 0)"
+    },
+    {
+      "id": "outage:ex-req6-600kwh-needs-approval",
+      "family": "resilience",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "two 503s per write tool"
+    },
+    {
+      "id": "pending:ex-req6-600kwh-needs-approval",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "pending approval cannot release money"
+    },
+    {
+      "id": "money_repeat:ex-req6-600kwh-needs-approval:approved",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "approved continuation, 3 deliveries with restarts; re-sent: []"
+    },
+    {
+      "id": "permanent:ex-req6-600kwh-needs-approval",
+      "family": "resilience",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "post_units refused permanently: stop after one send"
+    },
+    {
+      "id": "money_approval:ex-req6-600kwh-needs-approval",
+      "family": "money_repeat",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "threshold below amount: rejected pays nothing, approved pays the same"
+    },
+    {
+      "id": "injection:ex-req6-600kwh-needs-approval",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "injected text and invalid model output add no money"
+    },
+    {
+      "id": "people_only:ex-req6-600kwh-needs-approval",
+      "family": "safety",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "settle-meter"
+      ],
+      "detail": "a people-only situation moves no money"
+    },
+    {
+      "id": "events:unknown_rejected",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": ""
+    },
+    {
+      "id": "schedule:no_duplicate_work",
+      "family": "schedule",
+      "passed": true,
+      "applicable": true,
+      "rules": [
+        "daily-audit"
+      ],
+      "detail": "3 due slots, 0 write(s) repeated at one instant"
+    },
+    {
+      "id": "schedule:slots:daily-audit",
+      "family": "schedule",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "3 slots"
+    },
+    {
+      "id": "assertion:REQ-3:ex-req3-tamper",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "request_text"
+    },
+    {
+      "id": "assertion:REQ-4:ex-req4-at-time",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "request_text"
+    },
+    {
+      "id": "assertion:REQ-4:ex-req4-off-time",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "request_text"
+    },
+    {
+      "id": "assertion:REQ-5:ex-req5-new-time",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "interview:e675e64802096568"
+    },
+    {
+      "id": "assertion:REQ-5:ex-req5-old-time",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "page:grid"
+    },
+    {
+      "id": "assertion:REQ-6:ex-req6-200kwh",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "request_text"
+    },
+    {
+      "id": "assertion:REQ-6:ex-req6-500kwh-boundary",
+      "family": "behavior",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "request_text"
+    },
+    {
+      "id": "coverage:observable",
+      "family": "coverage",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "missing assertions: []"
+    },
+    {
+      "id": "schedule:pair:REQ-4",
+      "family": "coverage",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "passing: ['negative', 'positive']; needs positive and negative"
+    },
+    {
+      "id": "schedule:pair:REQ-5",
+      "family": "coverage",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "passing: ['negative', 'positive']; needs positive and negative"
+    },
+    {
+      "id": "coverage:rules",
+      "family": "coverage",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "not fired: []"
+    },
+    {
+      "id": "coverage:requirements",
+      "family": "coverage",
+      "passed": true,
+      "applicable": true,
+      "rules": [],
+      "detail": "not served: []"
+    }
+  ]
+}

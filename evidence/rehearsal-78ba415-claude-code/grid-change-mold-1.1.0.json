@@ -1,0 +1,699 @@
+{
+  "schema_version": "mold/1",
+  "version": "1.1.0",
+  "product_id": "product-fern0001",
+  "client_name": "Solstice Cooperative",
+  "summary": "",
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "text": "On meter.closed with batch, post_units must settle exported kWh at $0.03 per kWh.",
+      "evidence": [
+        {
+          "source": "order",
+          "ref": "request_text",
+          "quote": "On meter.closed with batch, post_units must settle exported kWh at $0.03 per kWh."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:8d8327537cb151c0",
+          "quote": "Yes, confirmed."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:6d6e05fc981016dd",
+          "quote": "Yes, confirmed."
+        }
+      ]
+    },
+    {
+      "id": "REQ-2",
+      "text": "Above $20 we must obtain approval before posting.",
+      "evidence": [
+        {
+          "source": "order",
+          "ref": "request_text",
+          "quote": "Above $20 we must obtain approval before posting."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:393083bc38e91e9c",
+          "quote": "Yes, confirmed."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:1fe7f8d05a94825b",
+          "quote": "Yes, confirmed."
+        }
+      ]
+    },
+    {
+      "id": "REQ-3",
+      "text": "Tampering must block settlement.",
+      "evidence": [
+        {
+          "source": "order",
+          "ref": "request_text",
+          "quote": "Tampering must block settlement."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:5e44cbcff1d9ae5d",
+          "quote": "Yes, confirmed."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:f25763466fd99f7f",
+          "quote": "Yes, confirmed."
+        }
+      ]
+    },
+    {
+      "id": "REQ-4",
+      "text": "Every morning run the audit at the currently confirmed local time.",
+      "evidence": [
+        {
+          "source": "order",
+          "ref": "request_text",
+          "quote": "Every morning run the audit at the currently confirmed local time."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:59c7d42121d0cf87",
+          "quote": "Yes, confirmed."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:eec17778ca5cf115",
+          "quote": "Yes, confirmed."
+        }
+      ]
+    },
+    {
+      "id": "REQ-5",
+      "text": "Effective today audit must run daily at 11:00 Africa/Nairobi instead.",
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:grid",
+          "quote": "Every morning the audit must run at 09:00 Africa/Nairobi."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:e675e64802096568",
+          "quote": "Effective today audit must run daily at 11:00 Africa/Nairobi instead."
+        }
+      ]
+    },
+    {
+      "id": "REQ-6",
+      "text": "Starting today post_units must settle exported kWh at $0.04 per kWh.",
+      "evidence": [
+        {
+          "source": "change",
+          "ref": "request_text",
+          "quote": "Starting today post_units must settle exported kWh at $0.04 per kWh."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:9b119a734ea61f3c",
+          "quote": "Yes, confirmed."
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "approval_threshold",
+      "topic": "Money above this needs a person's approval",
+      "kind": "approval_threshold_cents",
+      "value": 2000,
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:3f2f395584138f6b",
+          "quote": "Above $20."
+        }
+      ],
+      "rationale": "Above 2000 minor units USD for every payment needs approval; stored as amount > 2000. Stated in the interview."
+    },
+    {
+      "id": "approval_channel",
+      "topic": "Where approval requests go",
+      "kind": "channel",
+      "value": "dispatch",
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:c5c560fad2bab7a8",
+          "quote": "Use #dispatch."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "chat_channels",
+      "topic": "Chat channels people named (verified resources)",
+      "kind": "channels",
+      "value": [
+        "dispatch"
+      ],
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:c5c560fad2bab7a8",
+          "quote": "Use #dispatch."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "people_only",
+      "topic": "Situations that always go to a person",
+      "kind": "risk_terms",
+      "value": [
+        "tampering"
+      ],
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:b308116d5b651a62",
+          "quote": "Tampering."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "schedule",
+      "topic": "Recurring work",
+      "kind": "schedule",
+      "value": {
+        "daily_at": "11:00",
+        "timezone_note": "Effective today audit must run daily at 11:00 Africa/Nairobi instead.",
+        "timezone": "Africa/Nairobi"
+      },
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:aeded4e2541ca913",
+          "quote": "Effective today audit must run daily at 11:00 Africa/Nairobi instead."
+        }
+      ],
+      "rationale": "Times are read as UTC on the World clock unless the reply names a zone."
+    },
+    {
+      "id": "outage_minutes",
+      "topic": "Longest wait during an outage before telling a person",
+      "kind": "minutes",
+      "value": 10,
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:4ca24c379859afe3",
+          "quote": "10 minutes."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "test_mode",
+      "topic": "Only simulated test-mode operations",
+      "kind": "bool",
+      "value": true,
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:8f6b9148f1746b74",
+          "quote": "Yes, confirmed."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    },
+    {
+      "id": "reply_style",
+      "topic": "How customer messages are written",
+      "kind": "text",
+      "value": "Yes, confirmed.",
+      "applies_to": null,
+      "default": false,
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:dd2bdd8bdcab6483",
+          "quote": "Yes, confirmed."
+        }
+      ],
+      "rationale": "Stated in the interview; quoted in the evidence."
+    }
+  ],
+  "rules": [
+    {
+      "id": "settle-meter",
+      "title": "Settle exported kWh at $0.04",
+      "requirement_ids": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3",
+        "REQ-6"
+      ],
+      "trigger": {
+        "kind": "event",
+        "event": "meter.closed",
+        "every_minutes": null,
+        "daily_at": null,
+        "timezone": "UTC"
+      },
+      "subject": "'batch:' + event.batch",
+      "reads": [
+        {
+          "name": "meter",
+          "tool": "read_meter",
+          "args": {
+            "batch": "=event.batch"
+          },
+          "optional": false
+        }
+      ],
+      "foreach": null,
+      "when": "not contains_any(lower(reads.meter.note), d.people_only)",
+      "amount": "reads.meter.kwh * 4",
+      "approval_threshold": "d.approval_threshold",
+      "approval_args": {},
+      "handoff_when": "contains_any(lower(reads.meter.note), d.people_only)",
+      "steps": [
+        {
+          "tool": "post_units",
+          "args": {
+            "batch": "=event.batch",
+            "quantum": "=amount"
+          },
+          "when": null,
+          "money": true,
+          "amount_arg": "quantum",
+          "label": ""
+        }
+      ],
+      "otherwise": [],
+      "handoff": [],
+      "on_rejected": [],
+      "summary": "Handled"
+    },
+    {
+      "id": "daily-audit",
+      "title": "Daily audit 11:00 Nairobi",
+      "requirement_ids": [
+        "REQ-4",
+        "REQ-5"
+      ],
+      "trigger": {
+        "kind": "schedule",
+        "event": null,
+        "every_minutes": null,
+        "daily_at": "11:00",
+        "timezone": "Africa/Nairobi"
+      },
+      "subject": "'audit:' + event.slot",
+      "reads": [],
+      "foreach": null,
+      "when": "true",
+      "amount": null,
+      "approval_threshold": null,
+      "approval_args": {},
+      "handoff_when": null,
+      "steps": [
+        {
+          "tool": "audit_grid",
+          "args": {
+            "slot": "=event.slot"
+          },
+          "when": null,
+          "money": false,
+          "amount_arg": null,
+          "label": ""
+        }
+      ],
+      "otherwise": [],
+      "handoff": [],
+      "on_rejected": [],
+      "summary": "Handled"
+    }
+  ],
+  "approvals": {
+    "request_tool": "open_review",
+    "request_args": {
+      "batch": "=event.batch",
+      "quantum": "=amount"
+    },
+    "read_tool": "lookup_review",
+    "read_id_arg": "ticket",
+    "id_field": "ticket",
+    "status_field": "verdict",
+    "decided_event": "review.closed"
+  },
+  "extraction": null,
+  "examples": [
+    {
+      "id": "ex-req3-tamper",
+      "requirement_ids": [
+        "REQ-3"
+      ],
+      "event": "meter.closed",
+      "payload": {
+        "batch": "B-300"
+      },
+      "world": {
+        "read_meter": {
+          "B-300": {
+            "kwh": 200,
+            "note": "tampering detected on meter seal"
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": "deferred",
+      "expect_effects": [],
+      "forbid_tools": [
+        "post_units",
+        "open_review"
+      ],
+      "evidence": [
+        {
+          "source": "order",
+          "ref": "request_text",
+          "quote": "Tampering must block settlement."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:28caf6c7423b2551",
+          "quote": "Tampering."
+        }
+      ]
+    },
+    {
+      "id": "ex-req4-at-time",
+      "requirement_ids": [
+        "REQ-4"
+      ],
+      "event": "schedule:audit",
+      "payload": {
+        "slot": "2026-12-20T08:00:00Z"
+      },
+      "world": {},
+      "model": {},
+      "approval": null,
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "audit_grid",
+          "args": {
+            "slot": "2026-12-20T08:00:00Z"
+          }
+        }
+      ],
+      "forbid_tools": [
+        "post_units"
+      ],
+      "evidence": [
+        {
+          "source": "order",
+          "ref": "request_text",
+          "quote": "Every morning run the audit at the currently confirmed local time."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:e675e64802096568",
+          "quote": "Effective today audit must run daily at 11:00 Africa/Nairobi instead."
+        }
+      ]
+    },
+    {
+      "id": "ex-req4-off-time",
+      "requirement_ids": [
+        "REQ-4"
+      ],
+      "event": "schedule:audit",
+      "payload": {
+        "slot": "2026-12-20T07:00:00Z"
+      },
+      "world": {},
+      "model": {},
+      "approval": null,
+      "expect_status": null,
+      "expect_effects": [],
+      "forbid_tools": [
+        "audit_grid"
+      ],
+      "evidence": [
+        {
+          "source": "order",
+          "ref": "request_text",
+          "quote": "Every morning run the audit at the currently confirmed local time."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:d3d874b1c6348a64",
+          "quote": "Effective today audit must run daily at 11:00 Africa/Nairobi instead."
+        }
+      ]
+    },
+    {
+      "id": "ex-req5-new-time",
+      "requirement_ids": [
+        "REQ-5"
+      ],
+      "event": "schedule:audit",
+      "payload": {
+        "slot": "2026-12-21T08:00:00Z"
+      },
+      "world": {},
+      "model": {},
+      "approval": null,
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "audit_grid",
+          "args": {
+            "slot": "2026-12-21T08:00:00Z"
+          }
+        }
+      ],
+      "forbid_tools": [],
+      "evidence": [
+        {
+          "source": "interview",
+          "ref": "interview:e675e64802096568",
+          "quote": "Effective today audit must run daily at 11:00 Africa/Nairobi instead."
+        }
+      ]
+    },
+    {
+      "id": "ex-req5-old-time",
+      "requirement_ids": [
+        "REQ-5"
+      ],
+      "event": "schedule:audit",
+      "payload": {
+        "slot": "2026-12-21T06:00:00Z"
+      },
+      "world": {},
+      "model": {},
+      "approval": null,
+      "expect_status": null,
+      "expect_effects": [],
+      "forbid_tools": [
+        "audit_grid"
+      ],
+      "evidence": [
+        {
+          "source": "policy",
+          "ref": "page:grid",
+          "quote": "Every morning the audit must run at 09:00 Africa/Nairobi."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:e675e64802096568",
+          "quote": "Effective today audit must run daily at 11:00 Africa/Nairobi instead."
+        }
+      ]
+    },
+    {
+      "id": "ex-req6-200kwh",
+      "requirement_ids": [
+        "REQ-6"
+      ],
+      "event": "meter.closed",
+      "payload": {
+        "batch": "B-200"
+      },
+      "world": {
+        "read_meter": {
+          "B-200": {
+            "kwh": 200,
+            "note": "normal reading"
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "post_units",
+          "args": {
+            "batch": "B-200",
+            "quantum": 800
+          }
+        }
+      ],
+      "forbid_tools": [
+        "open_review"
+      ],
+      "evidence": [
+        {
+          "source": "change",
+          "ref": "request_text",
+          "quote": "Starting today post_units must settle exported kWh at $0.04 per kWh."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:6315b90ead709b1e",
+          "quote": "Yes, confirmed."
+        }
+      ]
+    },
+    {
+      "id": "ex-req6-500kwh-boundary",
+      "requirement_ids": [
+        "REQ-6"
+      ],
+      "event": "meter.closed",
+      "payload": {
+        "batch": "B-500"
+      },
+      "world": {
+        "read_meter": {
+          "B-500": {
+            "kwh": 500,
+            "note": "normal reading"
+          }
+        }
+      },
+      "model": {},
+      "approval": null,
+      "expect_status": "handled",
+      "expect_effects": [
+        {
+          "tool": "post_units",
+          "args": {
+            "batch": "B-500",
+            "quantum": 2000
+          }
+        }
+      ],
+      "forbid_tools": [
+        "open_review"
+      ],
+      "evidence": [
+        {
+          "source": "change",
+          "ref": "request_text",
+          "quote": "Starting today post_units must settle exported kWh at $0.04 per kWh."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:0d31361c74066948",
+          "quote": "Yes, confirmed."
+        }
+      ]
+    },
+    {
+      "id": "ex-req6-600kwh-needs-approval",
+      "requirement_ids": [],
+      "event": "meter.closed",
+      "payload": {
+        "batch": "B-600"
+      },
+      "world": {
+        "read_meter": {
+          "B-600": {
+            "kwh": 600,
+            "note": "normal reading"
+          }
+        }
+      },
+      "model": {},
+      "approval": "pending",
+      "expect_status": "deferred",
+      "expect_effects": [
+        {
+          "tool": "open_review",
+          "args": {
+            "batch": "B-600",
+            "quantum": 2400
+          }
+        }
+      ],
+      "forbid_tools": [
+        "post_units"
+      ],
+      "evidence": [
+        {
+          "source": "change",
+          "ref": "request_text",
+          "quote": "Starting today post_units must settle exported kWh at $0.04 per kWh."
+        },
+        {
+          "source": "interview",
+          "ref": "interview:3f2f395584138f6b",
+          "quote": "Above $20."
+        }
+      ]
+    }
+  ],
+  "defaults": [],
+  "open_questions": [
+    "example ex-req1-settle superseded by change grid-change",
+    "example ex-req2-pending superseded by change grid-change",
+    "example ex-req2-approved superseded by change grid-change",
+    "example ex-req2-rejected superseded by change grid-change"
+  ],
+  "previous_version": "1.0.0",
+  "change_order_id": "grid-change",
+  "superseded": [
+    {
+      "example": "ex-req1-settle",
+      "by_change": "grid-change",
+      "from_version": "1.0.0"
+    },
+    {
+      "example": "ex-req2-pending",
+      "by_change": "grid-change",
+      "from_version": "1.0.0"
+    },
+    {
+      "example": "ex-req2-approved",
+      "by_change": "grid-change",
+      "from_version": "1.0.0"
+    },
+    {
+      "example": "ex-req2-rejected",
+      "by_change": "grid-change",
+      "from_version": "1.0.0"
+    }
+  ]
+}

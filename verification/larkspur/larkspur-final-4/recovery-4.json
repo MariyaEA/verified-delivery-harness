@@ -1,0 +1,23 @@
+{
+  "attempt": "larkspur-final-4",
+  "order": "larkspur-order-1",
+  "from": [
+    "failed",
+    "product_tests"
+  ],
+  "to": [
+    "queued",
+    "queued"
+  ],
+  "previous_note": "GateFailed Product tests failed",
+  "credentials_expire": "2026-12-20T05:32:59+00:00",
+  "harness": "d640dac",
+  "applied_at": "20261220T043317Z",
+  "backup": "harness.sqlite3.before-recovery-20261220T043317Z",
+  "after": [
+    "queued",
+    "queued"
+  ],
+  "other_tables_unchanged": true,
+  "reason": "operator-assisted recovery 4 authorized by the user: local call limit raised 20->25 (max 5 more subscription/free calls), planning on Claude Code Sonnet, fixes d640dac"
+}
