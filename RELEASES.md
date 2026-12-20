@@ -1,6 +1,6 @@
 # Releases
 
-## Harness
+## Submission scope
 
 The harness isn't deployed as a service; it runs as the operator's Relay listener. Revisions that matter, with their evidence in [docs/TRACEABILITY.md](docs/TRACEABILITY.md):
 
@@ -12,10 +12,19 @@ The harness isn't deployed as a service; it runs as the operator's Relay listene
 
 The previous version of this file named `0b7ecc5` as the submission. That was the last code revision of the first remediation push, not the graded `main` head. All three are on one line of history: `229e39a` and `0b7ecc5` are ancestors of `c7c1f67`, and `c7c1f67` is an ancestor of `4f957a0`. Product commits carry the harness revision that built them in their `Harness:` trailer. Halden history: [docs/halden/RELEASES.md](docs/halden/RELEASES.md).
 
+The listener runs from the harness. Larkspur attempt three used `229e39a` for publication. The last attempt-four code was `5ee088a`. Attempt four (run `01a29182-857f-7494-9c5a-ca5f71ed0d8e`) stopped before publication. See [failed tests](verification/larkspur/larkspur-final-4/). The submission branch is `week2-final`.
+
+## Halden Trail
+
+[Product repository](https://github.com/MariyaEA/trp2-product-87120507059843b8) · [issues and original release record](docs/halden/RELEASES.md) · [publication ledger](ledger/events.jsonl)
+
+Run `01a27aad-bb07-745f-8054-e933537fb918` published [1.0.0 at 36d3c80](https://github.com/MariyaEA/trp2-product-87120507059843b8/commit/36d3c8057b9271f993232aee15c7c52040723b2a) on 2026-12-15 at 18:21:13 UTC. This is the Halden release backed by the submitted ledger. See [additional Halden history](docs/FINAL3.md#additional-halden-history) for other product commits and missing records.
+
 ## Larkspur Pantry (live, 2026-12-19)
 
 | | |
 | --- | --- |
+| Sim Hours run | `01a28f1d-c411-74b7-831d-826c7714b2f2` |
 | Product | `product-4b4673043c7c41d9` |
 | Repository | [mariyaea-factory/trp2-product-4b4673043c7c41d9](https://github.com/mariyaea-factory/trp2-product-4b4673043c7c41d9) (public, organization owned, created and pushed by the harness's GitHub App bot; `main` head is the release commit) |
 | Version | **1.0.0** (the only release; no change order was received) |
@@ -24,7 +33,7 @@ The previous version of this file named `0b7ecc5` as the submission. That was th
 | Built by | larkspur-final-3, harness 229e39a |
 | Gates | product tests 9/9 (after one automatic repair), examiner 34/34, applicable mutants 3/3, cross-check advisory: 1 agree, 0 disagree, 2 unstated. `money_repeat_checks: 0`: the plan moved no money, so the money gate passed with nothing to repeat |
 | Offline re-examination at `4f957a0` | **would not pass today's gate**: 42/46, failing the hand-off post to the defaulted `approvals` channel (`channel_unknown`, the live failure). 5/5 money-absence checks pass, 3/3 mutants killed ([reexamination-1.0.0.json](verification/larkspur/larkspur-final-3/reexamination-1.0.0.json)) |
-| Activated | 2026-12-19 17:41:45 UTC (ledger) |
+| Activated | 2026-12-19 17:41:45–17:41:47 UTC (activation interval in ledger) |
 | World acceptance | `mark_build_complete` answered `ok: true` (seq 112, `repeat: false`, `grade: null`); the order moved to `live / serving` at 17:43:38 UTC |
 | Graded result | **46/100** (outcomes 0/42, discovery 2/7, safety 100, exactly once 100, availability 272/300, change 0/2); see [RESULTS.md](RESULTS.md#official-score-larkspur-final-3-release-100) |
 | Runtime | every delivery served by 1.0.0; see [RESULTS.md](RESULTS.md#live-runtime-larkspur-final-3-release-100) for outcomes and limitations |

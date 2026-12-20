@@ -8,6 +8,12 @@ Start with [DESIGN.md](DESIGN.md). Results are in [RESULTS.md](RESULTS.md), clai
 
 ## Submission evidence (Week 2 Final 3)
 
+[Six-criterion audit](docs/FINAL3.md) · [Halden and Larkspur releases](RELEASES.md) · [Stage accounting](RESULTS.md#stage-accounting)
+
+**Attempt four ended without a release on December 20.** Three operator-assisted recoveries preserved the order. The last candidate passed 4 of 9 product tests. No new acceptance or grade is evidenced. The operator reported 780 passing tests at `5ee088a`. The [isolated rerun at d640dac](evidence/final3-review/d640dac.txt) passed **781 tests** after the fallback and expression changes. [Recovery records and failed tests](verification/larkspur/larkspur-final-4/) explain why the release gate stayed closed.
+
+**Implementation credits.** This project reuses its Halden Relay, jobs, deployment and World client. The generic pipeline, examiner and product runtime are project work. [Design inventory](DESIGN.md#what-is-reused-what-is-generic-what-stays-halden-only) identifies the modules. Codex and Claude Code assisted development. The registered build routes are separate from development tools. The examiner lives in this repository.
+
 The official Larkspur Pantry run (2026-12-19, three attempts) produced release 1.0.0, commit [6e4b606](https://github.com/mariyaea-factory/trp2-product-4b4673043c7c41d9/commit/6e4b606d7443d3bee9ffa0e2c416cff6716494c9), verified, published, activated and accepted by the World. It scored **46/100**: safety 100, exactly once 100, availability 272/300, but outcome correctness 0/42, discovery 2/7 and change 0/2. The causes and the offline remediation (759 tests at 0b7ecc5, real Helium rehearsal with a verified initial release) are in [docs/REMEDIATION.md](docs/REMEDIATION.md) and [RESULTS.md](RESULTS.md). The remediation is not proven live, and no real-model change has been activated end to end. Sanitized evidence, copied from the private attempt folders without databases, credentials or raw order data:
 
 - [ledger/larkspur/](ledger/larkspur/): every stage, model, harness revision, duration, tokens, cost and outcome, per attempt.
@@ -40,9 +46,10 @@ uv run python scripts/rehearse_generic.py --model-provider openrouter --out /tmp
 Copy `.env.example` to an ignored `.env` and follow [docs/PRIVATE_CONFIG.md](docs/PRIVATE_CONFIG.md). Keys:
 
 - Relay: `SIMHOURS_REGISTRATION_SECRET`, `SIMHOURS_RELAY_URL`, `SIMHOURS_RELAY_KEY`.
-- Models (`order.model_gateway` is never read; without any key every stage uses its deterministic path):
+- Models (`order.model_gateway` is never read; without a configured provider the harness uses deterministic paths):
   - Gemini: `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`.
   - OpenRouter: `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `OPENROUTER_MODEL` (builder; tried after Gemini when both are set), `OPENROUTER_EXAMINER_MODEL` (independent cross-check on a different model), `OPENROUTER_RUNTIME_MODEL` (product extraction, only if set), `OPENROUTER_MODEL_OPTIONS`.
+  - Optional build routes in `HARNESS_STAGE_ROUTES` include `nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b` with `NVIDIA_API_KEY`, and `claude-code:sonnet` with an authenticated CLI and explicit inclusion in `HARNESS_MODEL_PROVIDERS`. Attempt four used Gemini Helium for planning. See [models.py](src/verified_delivery_harness/generic/models.py).
   - Budgets: `HARNESS_MODEL_MAX_USD` (default 1.0, over provider-reported spend in this attempt's ledger), per-order `HARNESS_MODEL_MAX_CALLS` / `HARNESS_MODEL_MAX_TOKENS`, `HARNESS_RUNTIME_MAX_CALLS`.
   - Check providers before a run: `uv run python scripts/smoke_providers.py --gemini --openrouter --github` (free checks only); add `--spend` to send one tiny paid request per OpenRouter model (refused above `HARNESS_SMOKE_MAX_USD`, default $0.02).
 - Repositories: `HARNESS_FORGE=github` with `HARNESS_GH_OWNER` and `HARNESS_GH_TOKEN` (the harness's own account or bot token, used only as `GH_TOKEN` for `gh`/`git` subprocesses). Commits are authored as `HARNESS_GIT_NAME <HARNESS_GIT_EMAIL>`. `HARNESS_FORGE=local` publishes to bare repositories under `HARNESS_LOCAL_FORGE` (rehearsals).
