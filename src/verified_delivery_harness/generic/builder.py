@@ -42,7 +42,8 @@ def secret_values(order=None):
     if order:
         world = order.get("world") or {}
         values += [world.get("factory_token"), world.get("app_token")]
-    for name in ("GEMINI_API_KEY", "SIMHOURS_RELAY_KEY", "SIMHOURS_REGISTRATION_SECRET", "HARNESS_GH_TOKEN"):
+    for name in ("GEMINI_API_KEY", "OPENROUTER_API_KEY", "NVIDIA_API_KEY", "SIMHOURS_RELAY_KEY",
+                 "SIMHOURS_REGISTRATION_SECRET", "HARNESS_GH_TOKEN"):
         values.append(os.getenv(name))
     values += issued_tokens()
     return [v for v in values if isinstance(v, str) and len(v) >= 8]

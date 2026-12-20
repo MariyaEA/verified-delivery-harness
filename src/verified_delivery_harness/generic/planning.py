@@ -58,6 +58,16 @@ Compact output: omit every field equal to its default (null, [], "true", "Handle
 class PlanEnvelope(BaseModel):
     plan_json: str
 
+    @classmethod
+    def native_schemas(cls):
+        """JSON schema of plan_json for providers that request it natively,
+        so constrained decoding enforces the mold's rule and approval shapes.
+        The plan is still validated in full (build_mold, spec.validate)."""
+        from pydantic import create_model
+
+        shape = create_model("Plan", rules=(list[Rule], ...), approvals=(spec.Approvals | None, None))
+        return {"plan_json": shape.model_json_schema()}
+
 
 def _notify_tool(tools):
     info = classify(tools)

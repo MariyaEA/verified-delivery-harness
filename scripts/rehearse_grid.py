@@ -93,6 +93,35 @@ async def main(options):
         live = StageRouter(h.ledger, routes={"analysis": builder, "planning": builder, "evaluation": examiner},
                            budget=budget)
         h.router = live
+    if options.nvidia:
+        # Free NVIDIA API Catalog builder and a different NVIDIA model for the
+        # advisory cross-check. An optional fallback (e.g. gemini:gemini-helium)
+        # is tried only after the builder fails. No paid provider can be built.
+        from dotenv import dotenv_values
+
+        key = os.getenv("NVIDIA_API_KEY") or dotenv_values(ROOT / ".env").get("NVIDIA_API_KEY")
+        if not key:
+            raise SystemExit("Missing NVIDIA_API_KEY")
+        allowed = {"nvidia"} | {part.split(":", 1)[0] for part in (options.builder_fallback + "," + options.planner).split(",")
+                                if ":" in part}
+        os.environ.update(NVIDIA_API_KEY=key, HARNESS_MODEL_PROVIDERS=",".join(sorted(allowed)),
+                          HARNESS_EXAMINER_CROSSCHECK="advisory", HARNESS_MODEL_TIMEOUT="240",
+                          GEMINI_FALLBACK_MODEL="")
+        if "gemini" in allowed:
+            gkey = os.getenv("GEMINI_API_KEY") or dotenv_values(ROOT / ".env").get("GEMINI_API_KEY")
+            os.environ["GEMINI_API_KEY"] = gkey or ""
+        for name in ("OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENROUTER_EXAMINER_MODEL"):
+            os.environ.pop(name, None)
+        builder = ",".join(["nvidia:" + options.nvidia_builder] + ([options.builder_fallback] if options.builder_fallback else []))
+        examiner = "nvidia:" + options.nvidia_examiner
+        if options.nvidia_builder == options.nvidia_examiner:
+            raise SystemExit("Use distinct builder and examiner models")
+        budget = Budget.from_env()
+        budget.max_calls = options.max_calls
+        planner = options.planner or builder
+        live = StageRouter(h.ledger, routes={"analysis": builder, "planning": planner, "evaluation": examiner},
+                           budget=budget)
+        h.router = live
     h.pipeline = h.make_pipeline()
     order = h.order(client_name="Solstice Cooperative", request_text=ORDER, virtual_now="2026-03-13T07:55:00Z")
     await h.build(order)
@@ -121,7 +150,7 @@ async def main(options):
             h.heartbeat()
             await asyncio.sleep(3)
 
-    if (options.live or options.gemini) and options.reuse_base:
+    if (options.live or options.gemini or options.nvidia) and options.reuse_base:
         h.pipeline.router = live  # the change is analysed and planned by the real builder model
     beat = asyncio.create_task(heartbeat())
     try:
@@ -163,6 +192,11 @@ if __name__ == "__main__":
     parser.add_argument("--gemini-examiner", default="gemini-3.5-flash")
     parser.add_argument("--gemini-fallback", default="gemini-3.5-flash")
     parser.add_argument("--max-calls", type=int, default=16)
+    parser.add_argument("--nvidia", action="store_true", help="free NVIDIA API Catalog builder (no paid provider)")
+    parser.add_argument("--nvidia-builder", default="nvidia/nemotron-3.5-super-vl-120b-a12b")
+    parser.add_argument("--nvidia-examiner", default="qwen/qwen4-35b-a3b")
+    parser.add_argument("--builder-fallback", default="", help="optional, tried after the builder, e.g. gemini:gemini-helium")
+    parser.add_argument("--planner", default="", help="optional planning route, e.g. gemini:gemini-helium (default: builder)")
     parser.add_argument("--i-authorize-spend", action="store_true")
     parser.add_argument("--max-usd", type=float)
     parser.add_argument("--reuse-base", help="captured real-model base answers (change-focused live run)")
@@ -171,7 +205,7 @@ if __name__ == "__main__":
         parser.error("Live mode requires --i-authorize-spend and --max-usd")
     if opts.live and opts.gemini:
         parser.error("Choose --live (OpenRouter, paid) or --gemini (free)")
-    if opts.reuse_base and not (opts.live or opts.gemini):
+    if opts.reuse_base and not (opts.live or opts.gemini or opts.nvidia):
         parser.error("--reuse-base is for live mode")
     if opts.reuse_base:
         opts.reuse_base = str(Path(opts.reuse_base).resolve())  # main() changes directory

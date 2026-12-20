@@ -389,6 +389,12 @@ class QuestionsEnvelope(BaseModel):
 
     questions_json: str
 
+    @classmethod
+    def native_schemas(cls):
+        from pydantic import TypeAdapter
+
+        return {"questions_json": TypeAdapter(list[_Question]).json_schema()}
+
 
 class AnalysisEnvelope(BaseModel):
     """The model returns JSON text; the harness parses and checks it."""
@@ -396,6 +402,12 @@ class AnalysisEnvelope(BaseModel):
     requirements_json: str = "[]"
     decisions_json: str = "[]"
     examples_json: str = "[]"
+
+
+class _Question(BaseModel):
+    persona: str
+    question: str
+    topic: str = ""
 
 
 def evidence_index(order, discovery):

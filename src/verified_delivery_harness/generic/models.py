@@ -4,6 +4,8 @@ The latest brief supplies no model_gateway, so the harness uses its own
 configured providers and never reads order.model_gateway:
 
 * Gemini (google-genai): GEMINI_API_KEY, GEMINI_MODEL, GEMINI_FALLBACK_MODEL.
+* NVIDIA API Catalog (OpenAI-compatible): NVIDIA_API_KEY, NVIDIA_BASE_URL,
+  NVIDIA_MODEL_OPTIONS; routed only by name (e.g. "nvidia:<model>").
 * OpenRouter (OpenAI-compatible HTTP): OPENROUTER_API_KEY,
   OPENROUTER_BASE_URL, OPENROUTER_MODEL, OPENROUTER_EXAMINER_MODEL and
   per-model options in OPENROUTER_MODEL_OPTIONS.
@@ -168,7 +170,7 @@ class Truncated(Exception):
     """The provider stopped at the output limit: the answer is incomplete."""
 
 
-SECRET_PATTERN = re.compile(r"(sk-or-[\w-]{8,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AIza[\w-]{20,}|"
+SECRET_PATTERN = re.compile(r"(sk-or-[\w-]{8,}|nvapi-[\w-]{20,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AIza[\w-]{20,}|"
                             r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----)", re.DOTALL)
 
 
@@ -523,6 +525,113 @@ class OpenRouterProvider:
         await self.client.aclose()
 
 
+# Native JSON shape of envelope fields that carry JSON text; the rest are arrays.
+NATIVE_SHAPES = {"plan_json": "object"}
+
+
+class NvidiaProvider(OpenRouterProvider):
+    """NVIDIA API Catalog (integrate.api.nvidia.com), OpenAI-compatible chat
+    completions with strict structured output. Its own key (NVIDIA_API_KEY,
+    bearer header only, never logged), base URL and per-model options
+    (NVIDIA_MODEL_OPTIONS); ledger rows say provider "nvidia". Free-tier
+    responses report no cost, so cost is recorded as unavailable, not zero."""
+
+    name = "nvidia"
+
+    def __init__(self, transport=None, max_tokens=None):
+        import httpx
+
+        self.max_tokens = max_tokens
+        self.boost: dict[str, int] = {}
+        key = os.environ["NVIDIA_API_KEY"]
+        self.base = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1").rstrip("/")
+        self.client = httpx.AsyncClient(
+            timeout=httpx.Timeout(http_timeout_s(), connect=10.0),
+            transport=transport,
+            headers={"Authorization": f"Bearer {key}"},
+        )
+
+    @staticmethod
+    def options(model):
+        try:
+            table = json.loads(os.getenv("NVIDIA_MODEL_OPTIONS", "") or "{}")
+        except json.JSONDecodeError:
+            return {}
+        value = table.get(model) if isinstance(table, dict) else None
+        return value if isinstance(value, dict) else {}
+
+    def max_output(self, model):
+        return int(self.boost.get(model) or self.max_tokens or self.options(model).get("max_tokens", 16000))
+
+    def native(self, model, schema):
+        """Envelope fields that carry JSON text (``*_json: str``) are requested
+        as native JSON when the model option ``native_json`` is on (default),
+        because mid-size models mis-escape long double-encoded strings. The
+        answer is re-encoded into the same envelope before any validation."""
+        if self.options(model).get("native_json", True) is False:
+            return {}
+        return {name: NATIVE_SHAPES.get(name, "array") for name, field in schema.model_fields.items()
+                if name.endswith("_json") and field.annotation is str}
+
+    def body(self, model, system, data, schema):
+        native = self.native(model, schema)
+        if native:
+            declared = schema.native_schemas() if hasattr(schema, "native_schemas") else {}
+            properties, defs = {}, {}
+            for name, shape in native.items():
+                given = json.loads(json.dumps(declared.get(name) or {}))
+                defs.update(given.pop("$defs", {}))
+                properties[name[:-5]] = given or ({"type": "object"} if shape == "object"
+                                                  else {"type": "array", "items": {"type": "object"}})
+            out = {"type": "object", "properties": properties, "required": sorted(properties),
+                   "additionalProperties": False}
+            if defs:
+                out["$defs"] = defs
+            response_format = {"type": "json_schema", "json_schema": {"name": schema.__name__, "schema": out}}
+            system = (system + " Return each field as native JSON (arrays and objects), not as encoded strings.")
+        else:
+            response_format = {"type": "json_schema",
+                               "json_schema": {"name": schema.__name__, "strict": True, "schema": strict_schema(schema)}}
+        body = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
+            ],
+            "response_format": response_format,
+            "max_tokens": self.max_output(model),
+        }
+        # Reasoning models spend the output limit on hidden reasoning and can
+        # leak it into the JSON answer; e.g. {"chat_template_kwargs":
+        # {"enable_thinking": false}} turns it off. Only this field is passed.
+        kwargs = self.options(model).get("chat_template_kwargs")
+        if isinstance(kwargs, dict):
+            body["chat_template_kwargs"] = kwargs
+        return body
+
+    async def generate(self, model, system, data, schema):
+        text, usage = await super().generate(model, system, data, schema)
+        native = self.native(model, schema)
+        if not native or usage.get("truncated"):
+            return text, usage
+        try:
+            answer = json.loads(text)
+        except ValueError:
+            return text, usage  # invalid output: the envelope check rejects it
+        if not isinstance(answer, dict):
+            return text, usage
+        expected = {"object": dict, "array": list}
+        envelope = {}
+        for name, shape in native.items():
+            value = answer.get(name[:-5])
+            if not isinstance(value, expected[shape]):
+                # Never fall back to envelope defaults ("[]"): a missing or
+                # mis-shaped field is invalid output, kept for diagnosis.
+                return f"native field {name[:-5]!r} is not a JSON {shape}: " + text[:200_000], usage
+            envelope[name] = json.dumps(value, ensure_ascii=False)
+        return json.dumps(envelope, ensure_ascii=False), usage
+
+
 def allowed_providers():
     """HARNESS_MODEL_PROVIDERS (e.g. "gemini") restricts every route, the
     runtime chain and provider construction to these providers, so a paid
@@ -569,14 +678,15 @@ TRANSIENT_CODES = (408, 429, 500, 502, 503, 504)
 
 def make_provider(name, max_tokens=None):
     factory = {"gemini": ("GEMINI_API_KEY", GeminiProvider),
-               "openrouter": ("OPENROUTER_API_KEY", OpenRouterProvider)}.get(name)
+               "openrouter": ("OPENROUTER_API_KEY", OpenRouterProvider),
+               "nvidia": ("NVIDIA_API_KEY", NvidiaProvider)}.get(name)
     allowed = allowed_providers()
     if allowed is not None and name not in allowed:
         return None
     if factory and os.getenv(factory[0]):
         try:
-            if name == "openrouter" and max_tokens:
-                return OpenRouterProvider(max_tokens=max_tokens)
+            if name in ("openrouter", "nvidia") and max_tokens:
+                return factory[1](max_tokens=max_tokens)
             return factory[1]()
         except Exception:  # noqa: BLE001 - unavailable provider means fallback
             return None
