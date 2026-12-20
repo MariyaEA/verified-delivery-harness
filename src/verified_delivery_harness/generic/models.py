@@ -930,7 +930,8 @@ def runtime_route():
             chain.append(("openrouter", os.environ["OPENROUTER_RUNTIME_MODEL"]))
     builder = os.getenv("OPENROUTER_MODEL")
     allowed = allowed_providers()
-    return [(p, m) for p, m in chain if not (p == "openrouter" and builder and m == builder)
+    return [(p, m) for p, m in chain if p != "claude-code"
+            and not (p == "openrouter" and builder and m == builder)
             and (allowed is None or p in allowed)]
 
 
@@ -947,7 +948,8 @@ class RuntimeInterpreter:
     """
 
     def __init__(self, chain, providers=None, timeout=15.0, max_calls=None, ledger=None, max_usd=None):
-        self.chain = list(chain)
+        # Direct construction must respect the same build-only boundary as environment routing.
+        self.chain = [(p, m) for p, m in chain if p != "claude-code"]
         self.providers = dict(providers or {})
         self.timeout = timeout
         self.max_calls = max_calls if max_calls is not None else int(os.getenv("HARNESS_RUNTIME_MAX_CALLS", "300"))

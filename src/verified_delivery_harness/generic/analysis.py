@@ -557,7 +557,7 @@ def drop_unrealistic(result, observed_fields=()):
                                           "examples": []})
     kept, notes = [], []
     for ex in result["examples"]:
-        why = realism.example_findings(ex, verified, set(observed_fields))
+        why = realism.example_findings(ex, verified, observed_fields)
         if why:
             result.setdefault("rejected_examples", []).append({"example": ex.id, "reasons": why})
             notes.append(f"example {ex.id} removed: {why[0]}")

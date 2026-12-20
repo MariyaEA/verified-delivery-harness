@@ -23,7 +23,7 @@ import json
 import re
 
 CHANNEL_TOKEN = re.compile(r"(?<![\w#])#([a-z0-9][a-z0-9_\-]{1,40})", re.IGNORECASE)
-EVENT_FIELD = re.compile(r"\bevent\.([A-Za-z_][A-Za-z0-9_]*)")
+EVENT_FIELD = re.compile(r"""\bevent\s*(?:\.\s*|\[\s*['"])([A-Za-z_][A-Za-z0-9_]*)""")
 SCHEDULE_FIELDS = frozenset({"slot", "rule"})
 STEP_GROUPS = ("steps", "otherwise", "handoff", "on_rejected")
 
@@ -88,7 +88,7 @@ def _strings(value):
             yield from _strings(v)
 
 
-def plan_findings(mold, observed_fields=frozenset()) -> list[str]:
+def plan_findings(mold, observed_fields=None) -> list[str]:
     """Errors for rules that depend on resources or event data the World does
     not provide. Fed back to planning and repair like validation errors."""
     errors = []
@@ -106,18 +106,19 @@ def plan_findings(mold, observed_fields=frozenset()) -> list[str]:
         rid = _get(rule, "id")
         trigger = _get(rule, "trigger")
         schedule = _get(trigger, "kind") == "schedule"
+        event = _get(trigger, "event")
+        fields = (observed_fields or {}).get(event, ())
         dumped = rule.model_dump() if hasattr(rule, "model_dump") else rule
         for text in _strings({k: v for k, v in dumped.items() if k not in ("title", "summary", "requirement_ids")}):
             for field in EVENT_FIELD.findall(text):
                 if schedule and field in SCHEDULE_FIELDS:
                     continue
-                event = _get(trigger, "event")
-                if not schedule and event in carried and field not in carried[event] and field not in observed_fields:
+                if not schedule and event in carried and field not in carried[event] and field not in fields:
                     errors.append(
                         f"rule {rid}: event.{field} is not carried by live deliveries ({event} examples carry "
                         f"only {sorted(carried[event])}); read it from a documented tool via the record those identify")
                     continue
-                if not schedule and (identifier(field) or field in observed_fields):
+                if not schedule and (identifier(field) or field in fields):
                     continue
                 errors.append(
                     f"rule {rid}: event.{field} is not carried by live deliveries (they carry identifiers only); "
@@ -137,13 +138,14 @@ def plan_findings(mold, observed_fields=frozenset()) -> list[str]:
     return sorted(set(errors))
 
 
-def example_findings(example, verified, observed_fields=frozenset()) -> list[str]:
+def example_findings(example, verified, observed_fields=None) -> list[str]:
     """Why an example could never happen live, or [] when it could."""
     out = []
     event = _get(example, "event") or ""
     payload = _get(example, "payload") or {}
     if not event.startswith("schedule:") and isinstance(payload, dict):
-        extra = sorted(k for k in payload if not identifier(k) and k not in observed_fields)
+        fields = (observed_fields or {}).get(event, ())
+        extra = sorted(k for k in payload if not identifier(k) and k not in fields)
         if extra:
             out.append(f"payload fields {extra} are not carried by live deliveries (identifiers only)")
     for exp in _get(example, "expect_effects", []) or []:
@@ -154,31 +156,35 @@ def example_findings(example, verified, observed_fields=frozenset()) -> list[str
     return out
 
 
-def observed_event_fields(inbox_bodies) -> set[str]:
+def observed_event_fields(inbox_bodies) -> dict[str, set[str]]:
     """Payload keys seen on live deliveries ([type, time, payload] bodies)."""
-    seen = set()
+    seen = {}
     for raw in inbox_bodies:
         try:
             body = json.loads(raw) if isinstance(raw, str) else raw
         except (TypeError, ValueError):
             continue
-        if isinstance(body, list) and len(body) == 3 and isinstance(body[2], dict) and body[0] != "slot":
-            seen |= set(body[2])
+        if not isinstance(body, list) or len(body) != 3:
+            continue
+        event, _, payload = body
+        if isinstance(event, str) and event and event != "slot" and isinstance(payload, dict):
+            seen.setdefault(event, set()).update(payload)
     return seen
 
 
 DOCUMENTED = re.compile(
-    r"\b[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\b(?:\s+webhook|\s+event)?\s+(?:supplies|carries|includes|contains|with)\s+"
+    r"\b(?P<event>[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)\b(?:\s+webhook|\s+event)?\s+(?:supplies|carries|includes|contains|with)\s+"
     r"(?P<fields>[a-z][a-z0-9_]*(?:\s*(?:,|and)\s*[a-z][a-z0-9_]*)*)", re.IGNORECASE)
 
 
-def documented_event_fields(tools, *texts) -> set[str]:
+def documented_event_fields(tools, *texts) -> dict[str, set[str]]:
     """Payload fields the World's documentation says an event carries
     ("meter.closed webhook supplies batch")."""
-    found = set()
+    found = {}
     for text in [t.get("description") or "" for t in tools or []] + [x or "" for x in texts]:
         for m in DOCUMENTED.finditer(text):
-            found |= {f.casefold() for f in re.split(r"\s*(?:,|and)\s*", m.group("fields")) if f}
+            fields = re.split(r"\s*,\s*|\s+and\s+", m.group("fields"), flags=re.IGNORECASE)
+            found.setdefault(m.group("event"), set()).update(fields)
     return found
 
 

@@ -44,10 +44,10 @@ def test_event_fields_identifiers_documented_or_observed_only():
 
     assert realism.plan_findings(rule("event.ticket_id != ''")) == []
     assert realism.plan_findings(rule("event.created_at > now"))
-    assert realism.plan_findings(rule("event.batch != ''"), {"batch"}) == []
-    assert realism.documented_event_fields([{"description": "meter.closed webhook supplies batch."}]) == {"batch"}
+    assert realism.plan_findings(rule("event.batch != ''"), {"x.y": {"batch"}}) == []
+    assert realism.documented_event_fields([{"description": "meter.closed webhook supplies batch."}]) == {"meter.closed": {"batch"}}
     assert realism.observed_event_fields(['["ticket.created", "t", {"order_id": "O", "ticket_id": "T"}]']) == {
-        "order_id", "ticket_id"}
+        "ticket.created": {"order_id", "ticket_id"}}
 
 
 def test_channel_is_verified_only_by_named_evidence():

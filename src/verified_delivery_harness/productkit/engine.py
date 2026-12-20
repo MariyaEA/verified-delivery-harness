@@ -30,7 +30,7 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 from . import expr
-from .spec import Mold, Rule, Step
+from .spec import Mold, Rule, Step, _expressions
 
 TRANSIENT_CODES = {
     "429",
@@ -362,48 +362,39 @@ class Engine:
             raw = {}
         return validate_model(self.mold, raw)
 
-    @staticmethod
-    def condition_reads(rule: Rule):
-        """Reads the rule's decision needs (subject, conditions, foreach,
-        amount, threshold), plus the reads their arguments depend on. Other
-        reads feed only step arguments and are fetched when a branch that uses
-        them runs, so a lookup unrelated to this event cannot fail it."""
-        text = json.dumps([rule.subject, rule.when, rule.handoff_when, rule.foreach, rule.amount,
-                           getattr(rule, "approval_threshold", None)], default=str)
-        names = set(re.findall(r"reads\.(\w+)", text))
-        by_name = {r.name: r for r in rule.reads}
-        changed = True
-        while changed:
-            changed = False
-            for n in list(names):
-                for dep in re.findall(r"reads\.(\w+)", json.dumps(by_name[n].args) if n in by_name else ""):
-                    if dep not in names:
-                        names.add(dep)
-                        changed = True
-        return names
+    async def _resolve_reads(self, rule: Rule, env, expressions):
+        """Resolve only reachable reads, dependencies first, once per decision."""
+        by_name = {read.name: read for read in rule.reads}
+        visiting = set()
 
-    async def complete(self, rule: Rule, env, steps):
-        """Fetch deferred reads that these steps (or their reads) use."""
-        deferred = env.get("_deferred") or []
-        if not deferred:
-            return
-        used = set(re.findall(r"reads\.(\w+)", json.dumps([s.model_dump() for s in steps], default=str)))
-        by_name = {r.name: r for r in rule.reads}
-        for n in list(used):
-            used |= set(re.findall(r"reads\.(\w+)", json.dumps(by_name[n].args))) if n in by_name else set()
-        for read in rule.reads:
-            if read.name in deferred and read.name in used:
-                await self._read_one(read, env)
-                deferred.remove(read.name)
+        def references(texts):
+            for text in texts:
+                if text and "reads" in text:
+                    for path in expr.access_paths(text, "reads"):
+                        yield path[0]
+
+        async def resolve(name):
+            if name in env["reads"] or name not in by_name:
+                return
+            if name in visiting:
+                raise PermanentError("cyclic_read_dependency")
+            visiting.add(name)
+            read = by_name[name]
+            for dep in references(_expressions(read.args)):
+                await resolve(dep)
+            visiting.remove(name)
+            await self._read_one(read, env)
+
+        needed = set(references(expressions))
+        for name in by_name:
+            if name in needed:
+                await resolve(name)
 
     async def gather(self, rule: Rule, payload, now):
         env = {"event": payload, "now": now, "d": self.decisions, "reads": {}, "model": {}}
-        needed = self.condition_reads(rule)
-        env["_deferred"] = [r.name for r in rule.reads if r.name not in needed]
-        for read in rule.reads:
-            if read.name in env["_deferred"]:
-                continue
-            await self._read_one(read, env)
+        await self._resolve_reads(rule, env, [
+            rule.subject, rule.when, rule.handoff_when, rule.foreach, rule.amount, rule.approval_threshold,
+        ])
         env["model"] = await self.model_fields(env)
         return env
 
@@ -411,7 +402,7 @@ class Engine:
         try:
             args = render(read.args, env)
         except expr.ExprError as exc:
-            if read.optional:
+            if read.optional and str(exc).startswith(("missing field", "missing item")):
                 # An optional read that does not apply to this event (e.g. no
                 # subscription on an order complaint) is absent, not an error.
                 env["reads"][read.name] = None
@@ -419,16 +410,15 @@ class Engine:
             raise PermanentError("missing_event_field") from exc
         try:
             env["reads"][read.name] = unwrap(await self.world.read(read.tool, args))
-        except (TransientError, PermanentError):
-            if read.optional:
-                env["reads"][read.name] = None
-                return
-            raise
         except Exception as exc:
             err = classify(exc)
-            if read.optional and isinstance(err, PermanentError):
+            # Only explicit record absence may select an absence branch.
+            # Outages must reach the retry loop, and refusals must stay failures.
+            if read.optional and isinstance(err, PermanentError) and err.code == "not_found":
                 env["reads"][read.name] = None
                 return
+            if err is exc:
+                raise
             raise err from exc
 
     def value(self, text, env, what):
@@ -452,7 +442,7 @@ class Engine:
                 raise PermanentError("foreach_not_list")
         outcomes = []
         for item in items:
-            local = dict(env, item=item)
+            local = dict(env, item=item, reads=env["reads"].copy())
             subject = self.subject(rule, local)
             if approved is not None and subject != approved["subject"]:
                 continue
@@ -502,11 +492,13 @@ class Engine:
         return await self.pin(rule, env, "done", "steps", rule.steps)
 
     async def pin(self, rule, env, outcome, group, steps: list[Step], branch=None):
-        await self.complete(rule, env, steps)
         planned = []
         for index, step in enumerate(steps):
-            if step.when and not self.value(step.when, env, "step_when"):
-                continue
+            if step.when:
+                await self._resolve_reads(rule, env, [step.when])
+                if not self.value(step.when, env, "step_when"):
+                    continue
+            await self._resolve_reads(rule, env, _expressions(step.args))
             try:
                 args = render(step.args, env)
             except expr.ExprError as exc:
@@ -535,6 +527,7 @@ class Engine:
 
     async def request_approval(self, rule, env, payload, now):
         a = self.mold.approvals
+        await self._resolve_reads(rule, env, _expressions(a.request_args))
         args = render(a.request_args, env)
         key = effect_key(self.mold.product_id, rule.id, env["subject"], "approval", 0, a.request_tool)
         result = await self.effect(rule, env["subject"], a.request_tool, args, key, money=False)

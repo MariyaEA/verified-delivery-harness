@@ -231,6 +231,10 @@ def parse(text: str) -> ast.Expression:
 
 
 def event_paths(text):
+    yield from access_paths(text, "event")
+
+
+def access_paths(text, root):
     """Include bracket access, which dotted expression references omit."""
     for node in ast.walk(parse(text)):
         if not isinstance(node, (ast.Attribute, ast.Subscript)):
@@ -244,7 +248,7 @@ def event_paths(text):
             else:
                 path.append(None)
             node = node.value
-        if isinstance(node, ast.Name) and node.id == "event":
+        if isinstance(node, ast.Name) and node.id == root:
             yield tuple(reversed(path))
 
 

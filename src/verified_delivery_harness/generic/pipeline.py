@@ -136,7 +136,7 @@ class GenericPipeline:
             with self.storage.connection() as conn:
                 rows = conn.execute("SELECT body FROM inbox WHERE product=? LIMIT 500", (product_id,)).fetchall()
         except Exception:  # noqa: BLE001 - no inbox yet (new product): identifiers only
-            return set()
+            return {}
         return realism.observed_event_fields(r[0] for r in rows)
 
     def status(self, order_id, state, stage, note="", release=None):
@@ -246,9 +246,11 @@ class GenericPipeline:
         index = analysis_mod.evidence_index(order, discovery)
         notes = analysis_mod.merge_model(result, envelope, index, set(catalog))
         notes += analysis_mod.drop_untrusted_money(result, catalog)
-        result["observed_fields"] = sorted(
-            self.observed_fields(pid)
-            | realism.documented_event_fields(app_tools, order["request_text"], *discovery["pages"].values()))
+        fields = self.observed_fields(pid)
+        documented = realism.documented_event_fields(app_tools, order["request_text"], *discovery["pages"].values())
+        for event, names in documented.items():
+            fields.setdefault(event, set()).update(names)
+        result["observed_fields"] = {event: sorted(names) for event, names in fields.items()}
         notes += analysis_mod.drop_unrealistic(result, result["observed_fields"])
         notes += analysis_mod.drop_undocumented_args(result, catalog)
         for d in result["decisions"]:
