@@ -308,6 +308,60 @@ class GenericPipeline:
             raise GateFailed("Approval amendment unresolved. See analysis.json")
         if not result["requirements"]:
             raise GateFailed("No evidenced requirement to verify")
+
+        # ---- interview rules, before coverage ---------------------------------
+        # Every clear rule a person stated must be some requirement's evidence.
+        # A bounded analysis round adds the missing ones under the same
+        # grounding checks; any still missing stop the build here.
+        with self.ledger.stage("analysis", step="interview_rules", **ctx) as entry:
+            rules = analysis_mod.interview_rules(discovery["records"], set(catalog))
+            carriers = list(result["requirements"]) + (list(previous.requirements) if previous else [])
+            deciding = list(result["decisions"]) + (list(previous.decisions) if previous else [])
+            pending = analysis_mod.uncarried_rules(rules, carriers, deciding)
+            asked_rules = 0
+            for _round in range(max(0, int(os.getenv("HARNESS_RULE_ROUNDS", "2")))):
+                if not (pending and self.router.uses_model("analysis")):
+                    break
+                asked_rules += 1
+                nxt = max((analysis_mod.req_number(r.id) for r in result["requirements"]), default=0) + 1
+                reply = await self.router.call("analysis", "rules", {
+                    **refine,
+                    "task": "Each interview_rule_to_carry is a business rule a person stated that no requirement "
+                            "carries yet. Return requirements_json with one requirement per rule (or one per "
+                            "material obligation of a compound rule), numbered from next_requirement_id upward in "
+                            "order, whose evidence quotes the rule sentence verbatim with source 'interview' and "
+                            "its ref. Also return examples_json with at least one grounded executable example per "
+                            "new requirement, naming that requirement id. Do not restate existing_requirements. "
+                            "JSON encode each array. Expected money must come from World read fixtures or quoted "
+                            "figures, never from customer text; when no trusted amount exists, hand off to a person.",
+                    "interview_rules_to_carry": pending,
+                    "next_requirement_id": f"REQ-{nxt}",
+                    "existing_requirements": [r.model_dump() for r in result["requirements"]],
+                    "existing_examples": [e.model_dump() for e in result["examples"]],
+                }, analysis_mod.AnalysisEnvelope, ctx)
+                if reply is not None:
+                    notes += analysis_mod.merge_model(result, analysis_mod.AnalysisEnvelope(
+                        requirements_json=reply.requirements_json, examples_json=reply.examples_json),
+                        index, set(catalog))
+                    notes += analysis_mod.drop_untrusted_money(result, catalog)
+                    notes += analysis_mod.drop_unrealistic(result, result["observed_fields"])
+                    notes += analysis_mod.drop_undocumented_args(result, catalog)
+                carriers = list(result["requirements"]) + (list(previous.requirements) if previous else [])
+                deciding = list(result["decisions"]) + (list(previous.decisions) if previous else [])
+                still = analysis_mod.uncarried_rules(rules, carriers, deciding)
+                progressed = len(still) < len(pending)
+                pending = still
+                if not progressed:
+                    break  # a round that carries nothing new stops the loop
+            entry["note"] = (f"{len(rules)} interview rule(s); asked {asked_rules} round(s); "
+                             f"uncarried: {len(pending)}")[:300]
+            entry["outcome"] = "carried" if not pending else "uncarried"
+        if pending and os.getenv("HARNESS_INTERVIEW_RULES", "gate") == "gate":
+            write_analysis(uncarried_interview_rules=pending)
+            raise GateFailed("Interview rules not carried by any requirement. See analysis.json")
+        if pending:
+            notes.append(f"{len(pending)} interview rule(s) not carried (recorded, HARNESS_INTERVIEW_RULES=record)")
+        write_analysis(uncarried_interview_rules=pending)
         ids = {r.id: r.id for r in result["requirements"]}  # stable, final ids
 
         # ---- requirement coverage, before any product is generated ------------
