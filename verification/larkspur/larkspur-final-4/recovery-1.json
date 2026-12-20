@@ -1,0 +1,23 @@
+{
+  "attempt": "larkspur-final-4",
+  "order": "larkspur-order-1",
+  "from": [
+    "failed",
+    "analysis"
+  ],
+  "to": [
+    "queued",
+    "queued"
+  ],
+  "previous_note": "GateFailed Requirement without an executable example",
+  "credentials_expire": "2026-12-20T05:32:59+00:00",
+  "harness": "e7a90e5",
+  "applied_at": "20261220T034728Z",
+  "backup": "harness.sqlite3.before-recovery-20261220T034728Z",
+  "after": [
+    "queued",
+    "queued"
+  ],
+  "other_tables_unchanged": true,
+  "reason": "operator-assisted recovery authorized by the user: coverage gate failed on paraphrased evidence (fix d527fe2)"
+}

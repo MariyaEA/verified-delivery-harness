@@ -1,0 +1,23 @@
+{
+  "attempt": "larkspur-final-4",
+  "order": "larkspur-order-1",
+  "from": [
+    "failed",
+    "analysis"
+  ],
+  "to": [
+    "queued",
+    "queued"
+  ],
+  "previous_note": "GateFailed Requirement without an executable example",
+  "credentials_expire": "2026-12-20T05:32:59+00:00",
+  "harness": "7b91e96",
+  "applied_at": "20261220T040053Z",
+  "backup": "harness.sqlite3.before-recovery-20261220T040053Z",
+  "after": [
+    "queued",
+    "queued"
+  ],
+  "other_tables_unchanged": true,
+  "reason": "operator-assisted recovery 2 authorized by the user: analysis rerouted to Claude Code Sonnet (7b91e96) after Nemotron coverage failures"
+}

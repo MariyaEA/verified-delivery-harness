@@ -1,0 +1,23 @@
+{
+  "attempt": "larkspur-final-4",
+  "order": "larkspur-order-1",
+  "from": [
+    "failed",
+    "product_tests"
+  ],
+  "to": [
+    "queued",
+    "queued"
+  ],
+  "previous_note": "GateFailed Product tests failed",
+  "credentials_expire": "2026-12-20T05:32:59+00:00",
+  "harness": "5ee088a",
+  "applied_at": "20261220T041853Z",
+  "backup": "harness.sqlite3.before-recovery-20261220T041853Z",
+  "after": [
+    "queued",
+    "queued"
+  ],
+  "other_tables_unchanged": true,
+  "reason": "operator-assisted recovery 3 (final) authorized by the user: product-test World and oracle fixes (5ee088a)"
+}

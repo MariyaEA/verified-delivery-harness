@@ -1,0 +1,41 @@
+{
+  "passed": false,
+  "recovered": false,
+  "attempts": [
+    {
+      "number": 1,
+      "outcome": "failed",
+      "returncode": 1,
+      "passed": 4,
+      "failed": 5,
+      "failures": [
+        {
+          "test": "tests.test_product::test_example[EX-1a]",
+          "type": "Unknown",
+          "message": "AssertionError: assert 'rejected' == 'deferred'"
+        },
+        {
+          "test": "tests.test_product::test_example[EX-2a]",
+          "type": "Unknown",
+          "message": "AssertionError: assert 'rejected' == 'handled'"
+        },
+        {
+          "test": "tests.test_product::test_example[EX-2b]",
+          "type": "Unknown",
+          "message": "AssertionError: assert 'rejected' == 'handled'"
+        },
+        {
+          "test": "tests.test_product::test_example[EX-3b]",
+          "type": "Unknown",
+          "message": "AssertionError: assert 'rejected' == 'deferred'"
+        },
+        {
+          "test": "tests.test_product::test_example[EX-3c]",
+          "type": "Unknown",
+          "message": "AssertionError: assert 'rejected' == 'deferred'"
+        }
+      ],
+      "reason": "assertion or product error"
+    }
+  ]
+}

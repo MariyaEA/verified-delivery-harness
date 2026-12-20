@@ -16,6 +16,19 @@ Live results (the official Larkspur Pantry run on Sim Hours, 2026-12-19) are mar
 
 The product passed its own tests (9/9) and the examiner (34/34) but failed live business outcomes: hand-offs posted to an unverified default channel, rules read event fields live deliveries do not carry, discovery got 4 answers during a World outage, and no change was activated. Safety and exactly-once held. The root-cause matrix is in [docs/REMEDIATION.md](docs/REMEDIATION.md).
 
+## Attempt four (larkspur-final-4, live, 2026-12-20): no release
+
+Run `01a29182-857f-7494-9c5a-ca5f71ed0d8e`. No release was published, no delivery was served, and no money moved; every gate held. Attempt three (46/100) remains the best completed run. Evidence: `ledger/larkspur/larkspur-final-4-stages.jsonl`, `conversations/larkspur/larkspur-final-4*`, `verification/larkspur/larkspur-final-4/`.
+
+| Try | Harness | Analysis / planning | Stopped at | Cause |
+| --- | --- | --- | --- | --- |
+| 1 | 6f3e568 | Nemotron (NVIDIA) / not reached | analysis coverage | 4 requirements without a valid example; 13 examples quoted paraphrased evidence |
+| 2 (operator recovery 1) | e7a90e5 | Nemotron / not reached | analysis coverage | 2 requirements uncovered; examples expected nothing observable (correctly refused) |
+| 3 (operator recovery 2) | 7b91e96 | Claude Code Sonnet (Pro subscription, CLI) / Helium | product tests 4/9; repair found no valid replacement | harness test-World defect for argument-less reads; oracle used an undocumented argument (`note` instead of `text`) |
+| 4 (operator recovery 3, final) | 5ee088a | Claude Code Sonnet / Helium | product tests 4/9; repair found no valid replacement | plan and its repair failed validation; 5 examples got `rejected` (no rule handled the event) instead of `handled`/`deferred` |
+
+Each recovery was authorized by the operator and made with `scripts/recover_order.py`: a database backup, one transition (failed to queued) for the one order, every other table verified unchanged, a `recovery` ledger row (not a model call) and `recovery-N.json`. Discovery answers and model-call accounting were preserved (20 of 20 calls used by the end). Model cost: NVIDIA and Gemini free tiers (cost unavailable, not zero); Claude Code calls were covered by the Pro subscription with extra usage disabled (cost recorded as unavailable). Harness fixes made during the attempt (all with offline tests, full suite 780 passed at 5ee088a): incremental coverage rounds with rejection feedback (6f3e568), verbatim-evidence snapping (d527fe2), the recovery command (e7a90e5), the Claude Code CLI provider (7b91e96), argument-less fixture reads and explicit null tests (3fa3bd3), deferred step-only reads and removal of undocumented oracle arguments (5ee088a).
+
 ## Remediation after the score (offline; b4d3b9a, 0b7ecc5)
 
 Generic fixes for each failure class, with regression tests (CLAIMS G19, G20): channels verified by evidence only, event fields limited to identifiers and documented or observed fields, an examiner mock World that refuses invalid arguments and unknown channels, adaptive role-specific discovery with honest question accounting under outages, durable bounded retries for orders and changes, a failed change keeps the verified release serving with money writes held, and scheduled requirements need a passing positive and negative example.

@@ -1,0 +1,30 @@
+{
+  "complete": false,
+  "transient_failures": 0,
+  "unsent_not_counted": 0,
+  "outage_wait_s": 0.0,
+  "questions_asked": 60,
+  "question_limit": 60,
+  "answered": 60,
+  "follow_ups": 22,
+  "unanswered": [],
+  "area_questions": 9,
+  "stated_areas": {
+    "tomas": [
+      "our office customers"
+    ],
+    "declan": [
+      "the kitchen",
+      "cutoffs",
+      "what goes in a box"
+    ],
+    "aoife": [
+      "refunds",
+      "credits",
+      "invoices"
+    ],
+    "roisin": [
+      "Customer care lead"
+    ]
+  }
+}
