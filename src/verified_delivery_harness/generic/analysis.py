@@ -1004,3 +1004,22 @@ def uncovered_obligations(obls, oracles):
             if not any(executable(x) and quotes(x, o) and shows(x, o) for x in oracles):
                 missing.append({"requirement": rid, "quote": o["quote"]})
     return missing
+
+
+def drop_undocumented_args(result, catalog):
+    """An expected effect argument the tool does not document can never be
+    observed (attempt four expected helpdesk_reply.note; the tool takes text).
+    Remove such keys from the oracle, keeping its documented arguments, and
+    record each removal. Returns notes."""
+    notes = []
+    for ex in result["examples"]:
+        for eff in ex.expect_effects:
+            props = ((catalog.get(eff.get("tool")) or {}).get("inputSchema") or {}).get("properties")
+            if not isinstance(props, dict) or not isinstance(eff.get("args"), dict):
+                continue
+            extra = sorted(k for k in eff["args"] if k not in props)
+            for k in extra:
+                eff["args"].pop(k)
+            if extra:
+                notes.append(f"example {ex.id}: undocumented {eff['tool']} argument(s) {extra} removed from the oracle")
+    return notes

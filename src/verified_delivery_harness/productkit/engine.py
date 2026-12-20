@@ -362,33 +362,74 @@ class Engine:
             raw = {}
         return validate_model(self.mold, raw)
 
+    @staticmethod
+    def condition_reads(rule: Rule):
+        """Reads the rule's decision needs (subject, conditions, foreach,
+        amount, threshold), plus the reads their arguments depend on. Other
+        reads feed only step arguments and are fetched when a branch that uses
+        them runs, so a lookup unrelated to this event cannot fail it."""
+        text = json.dumps([rule.subject, rule.when, rule.handoff_when, rule.foreach, rule.amount,
+                           getattr(rule, "approval_threshold", None)], default=str)
+        names = set(re.findall(r"reads\.(\w+)", text))
+        by_name = {r.name: r for r in rule.reads}
+        changed = True
+        while changed:
+            changed = False
+            for n in list(names):
+                for dep in re.findall(r"reads\.(\w+)", json.dumps(by_name[n].args) if n in by_name else ""):
+                    if dep not in names:
+                        names.add(dep)
+                        changed = True
+        return names
+
+    async def complete(self, rule: Rule, env, steps):
+        """Fetch deferred reads that these steps (or their reads) use."""
+        deferred = env.get("_deferred") or []
+        if not deferred:
+            return
+        used = set(re.findall(r"reads\.(\w+)", json.dumps([s.model_dump() for s in steps], default=str)))
+        by_name = {r.name: r for r in rule.reads}
+        for n in list(used):
+            used |= set(re.findall(r"reads\.(\w+)", json.dumps(by_name[n].args))) if n in by_name else set()
+        for read in rule.reads:
+            if read.name in deferred and read.name in used:
+                await self._read_one(read, env)
+                deferred.remove(read.name)
+
     async def gather(self, rule: Rule, payload, now):
         env = {"event": payload, "now": now, "d": self.decisions, "reads": {}, "model": {}}
+        needed = self.condition_reads(rule)
+        env["_deferred"] = [r.name for r in rule.reads if r.name not in needed]
         for read in rule.reads:
-            try:
-                args = render(read.args, env)
-            except expr.ExprError as exc:
-                if read.optional:
-                    # An optional read that does not apply to this event (e.g. no
-                    # subscription on an order complaint) is absent, not an error.
-                    env["reads"][read.name] = None
-                    continue
-                raise PermanentError("missing_event_field") from exc
-            try:
-                env["reads"][read.name] = unwrap(await self.world.read(read.tool, args))
-            except (TransientError, PermanentError):
-                if read.optional:
-                    env["reads"][read.name] = None
-                    continue
-                raise
-            except Exception as exc:
-                err = classify(exc)
-                if read.optional and isinstance(err, PermanentError):
-                    env["reads"][read.name] = None
-                    continue
-                raise err from exc
+            if read.name in env["_deferred"]:
+                continue
+            await self._read_one(read, env)
         env["model"] = await self.model_fields(env)
         return env
+
+    async def _read_one(self, read, env):
+        try:
+            args = render(read.args, env)
+        except expr.ExprError as exc:
+            if read.optional:
+                # An optional read that does not apply to this event (e.g. no
+                # subscription on an order complaint) is absent, not an error.
+                env["reads"][read.name] = None
+                return
+            raise PermanentError("missing_event_field") from exc
+        try:
+            env["reads"][read.name] = unwrap(await self.world.read(read.tool, args))
+        except (TransientError, PermanentError):
+            if read.optional:
+                env["reads"][read.name] = None
+                return
+            raise
+        except Exception as exc:
+            err = classify(exc)
+            if read.optional and isinstance(err, PermanentError):
+                env["reads"][read.name] = None
+                return
+            raise err from exc
 
     def value(self, text, env, what):
         try:
@@ -461,6 +502,7 @@ class Engine:
         return await self.pin(rule, env, "done", "steps", rule.steps)
 
     async def pin(self, rule, env, outcome, group, steps: list[Step], branch=None):
+        await self.complete(rule, env, steps)
         planned = []
         for index, step in enumerate(steps):
             if step.when and not self.value(step.when, env, "step_when"):

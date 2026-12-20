@@ -250,6 +250,7 @@ class GenericPipeline:
             self.observed_fields(pid)
             | realism.documented_event_fields(app_tools, order["request_text"], *discovery["pages"].values()))
         notes += analysis_mod.drop_unrealistic(result, result["observed_fields"])
+        notes += analysis_mod.drop_undocumented_args(result, catalog)
         for d in result["decisions"]:
             if previous and any(p.id == d.id and p.value != d.value for p in previous.decisions):
                 notes.append(f"decision {d.id} updated by this change")
@@ -322,6 +323,7 @@ class GenericPipeline:
                         result, analysis_mod.AnalysisEnvelope(examples_json=json.dumps(offered)), index, set(catalog))
                     round_notes += analysis_mod.drop_untrusted_money(result, catalog)
                     round_notes += analysis_mod.drop_unrealistic(result, result["observed_fields"])
+                    round_notes += analysis_mod.drop_undocumented_args(result, catalog)
                 notes += round_notes
                 feedback = [n for n in round_notes if "rejected" in n or "dropped" in n or "removed" in n]
                 found = self.coverage(result, previous, set(catalog), worked)
