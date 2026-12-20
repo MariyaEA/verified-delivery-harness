@@ -863,6 +863,29 @@ class GenericDiscovery:
             records = await self.interview(plan)
         return records
 
+    async def clarify_conflicts(self, records, people, pages, prefix=""):
+        """One clarification question per lead-time conflict (a policy window
+        against a cutoff table), to the person who stated a side, while the
+        question budget lasts. Analysis decides from the reply."""
+        from . import conflicts
+
+        found = conflicts.lead_time_conflicts(pages, records, lambda r: not unclear(r["reply"], "text"))
+        self.conflicts = found
+        if not found or not people:
+            return records
+        by_key = {r["key"]: r for r in records}
+        ids = {p["id"] for p in people}
+        plan = []
+        for c in found:
+            side = next((x["ref"].split(":", 1)[1] for x in (c["table"], c["window"])
+                         if x["ref"].startswith("interview:")), None)
+            persona = by_key[side]["persona"] if side in by_key else None
+            if persona not in ids:
+                persona = people[0]["id"]
+            plan.append({"persona": persona, "question": prefix + conflicts.clarification_question(c),
+                         "topic": conflicts.CLARIFY_TOPIC + c["id"], "expects": "text", "ref": c["window"]["ref"]})
+        return await self.interview(plan)
+
     async def run(self, order_text, reserve=8, prefix="", topics=None, read_pages=True):
         tools = await self.catalog()
         self.tools = tools
@@ -878,6 +901,7 @@ class GenericDiscovery:
         if areas:
             records = await self.interview(areas)
         records = await self.adaptive(records, people, order_text, pages, tools, prefix)
+        records = await self.clarify_conflicts(records, people, pages, prefix)
         critical = [r for r in records if r.get("topic") in ("approval_threshold", "approval_channel", "schedule")
                     or r.get("topic", "").startswith("tool:")]
         summary = {
@@ -893,6 +917,7 @@ class GenericDiscovery:
             "unanswered": [r["key"] for r in records if not r.get("reply")],
             "area_questions": sum(1 for r in records if r.get("topic", "").startswith("area:")),
             "stated_areas": getattr(self, "areas", {}),
+            "conflicts": [c["id"] for c in getattr(self, "conflicts", [])],
         }
         (self.folder / "summary.json").write_text(json.dumps(summary, indent=2))
         return {"tools": tools, "pages": pages, "people": people, "records": records, "summary": summary}

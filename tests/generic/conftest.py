@@ -32,7 +32,7 @@ PRODUCT = "product-fern0001"
 
 
 class Harness:
-    def __init__(self, tmp: Path, provider=None, runner=None):
+    def __init__(self, tmp: Path, provider=None, runner=None, harness=None):
         self.tmp = tmp
         self.world = FernhollowWorld()
         self.db = Storage(str(tmp / "harness.sqlite3"))
@@ -41,7 +41,8 @@ class Harness:
         self.app_roles = []
         self.traffic = self.make_traffic()
         self.root = tmp / "attempt"
-        self.ledger = Ledger(self.root / "ledger", harness="verified-delivery-harness@test")
+        # Unit tests use a fixed label; rehearsals pass the real git identity.
+        self.ledger = Ledger(self.root / "ledger", harness=harness or "verified-delivery-harness@test")
         self.router = StageRouter(
             self.ledger, providers={"recorded": self.provider},
             routes={"analysis": "recorded:fixture-v1", "planning": "recorded:fixture-v1"},

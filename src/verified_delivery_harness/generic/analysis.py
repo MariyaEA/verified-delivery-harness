@@ -379,8 +379,26 @@ def deterministic(order, discovery, change=False, first_id=1):
     for r in records:
         if not r.get("reply") and not any(x.get("follow_up_of") == r["key"] and x.get("reply") for x in records):
             open_questions.append(f"unanswered: {r['topic']} ({r['persona']})")
+    # Lead-time conflicts (a policy window against a cutoff table): an action
+    # between the two limits is ambiguous until a person says which applies.
+    from .conflicts import CLARIFY_TOPIC, lead_time_conflicts, resolution
+
+    conflicts = []
+    for c in lead_time_conflicts(pages, records, lambda r: not unclear(r["reply"], "text")):
+        answer = next((r for r in records if r.get("topic") == CLARIFY_TOPIC + c["id"]), None)
+        reply = answer.get("reply") if answer else None
+        side = resolution(c, reply) if reply and not unclear(reply, "text") else None
+        conflicts.append({**c, "clarification": answer and f"interview:{answer['key']}", "resolved": side})
+        if side is None:
+            open_questions.append(
+                f"unresolved: conflicting lead times {c['id']}: {c['window']['ref']} says {c['window']['hours']}h, "
+                f"{c['table']['ref']} implies {sorted(set(c['table']['hours_by_day'].values()))}h; "
+                + ("the clarification did not choose one" if answer else "no clarification was obtained"))
+        else:
+            open_questions.append(f"clarified: conflicting lead times {c['id']} resolved for the {side} by "
+                                  f"interview:{answer['key']}")
     return {"requirements": requirements, "decisions": decisions, "defaults": defaults,
-            "open_questions": open_questions, "examples": [], "amendments": amendments}
+            "open_questions": open_questions, "examples": [], "amendments": amendments, "conflicts": conflicts}
 
 
 class QuestionsEnvelope(BaseModel):
@@ -1056,6 +1074,30 @@ def schedule_pairs(oracles):
         kinds.setdefault(rid, set()).add("positive" if x["expect_effects"] else "negative")
     return [{"requirement": rid, "quote": None, "need": SCHEDULE_PAIR_NEED}
             for rid, seen in sorted(kinds.items()) if seen != {"positive", "negative"}]
+
+
+EVIDENCE_PAIR_NEED = ("an example where the required evidence is present and money moves, and one where it is "
+                      "absent in the World read fixtures and no money moves (money tool forbidden or the case is "
+                      "handed off)")
+
+
+def evidence_pairs(oracles, requirements):
+    """Requirements whose evidence makes a photo or receipt a precondition for
+    money, without both a paying example and a no-evidence example in which
+    no money moves. One example alone cannot show the gate."""
+    from .conflicts import evidence_gates
+
+    missing = []
+    for req in requirements:
+        if not evidence_gates(req):
+            continue
+        own = [x for x in oracles if executable(x) and x["requirement_ids"] == [req.id]]
+        pays = any(any(_numeric_args(e) for e in x["expect_effects"]) for x in own)
+        withholds = any(not any(_numeric_args(e) for e in x["expect_effects"])
+                        and (x["forbid_tools"] or x.get("expect_status") == "deferred") for x in own)
+        if not (pays and withholds):
+            missing.append({"requirement": req.id, "quote": None, "need": EVIDENCE_PAIR_NEED})
+    return missing
 
 
 def uncovered_obligations(obls, oracles):

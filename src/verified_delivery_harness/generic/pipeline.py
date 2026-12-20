@@ -50,6 +50,27 @@ CHANGE_PREFIX = "About the change just requested: "
 CHANGE_TOPICS = ("approval_threshold", "people_only", "schedule", "example")
 
 
+def summarize_order(entries, order_id):
+    """Totals for one order from its own ledger rows: model calls sent,
+    reported cost, calls whose cost is unavailable (never counted as zero),
+    tokens, model seconds and elapsed wall time from the first row."""
+    rows = [e for e in entries if e.get("order_id") == order_id]
+    calls = [e for e in rows if e.get("model") and e.get("provider") not in (None, "harness")
+             and not str(e.get("outcome", "")).startswith(("refused", "budget"))]
+    priced = [e["cost_usd"] for e in calls if isinstance(e.get("cost_usd"), (int, float))]
+    unavailable = sum(1 for e in calls if not isinstance(e.get("cost_usd"), (int, float)))
+    tokens_in = sum(e.get("input_tokens") or 0 for e in calls)
+    tokens_out = sum(e.get("output_tokens") or 0 for e in calls)
+    model_s = sum((e.get("duration_ms") or 0) for e in calls) / 1000
+    starts = sorted(e["started_at"] for e in rows if e.get("started_at"))
+    elapsed = None
+    if starts:
+        elapsed = (datetime.now(UTC) - datetime.fromisoformat(starts[0])).total_seconds()
+    cost = f"${sum(priced):.6f} reported" if priced else "no reported cost"
+    return (f"calls {len(calls)}; {cost}; cost unavailable for {unavailable}; tokens {tokens_in}/{tokens_out}; "
+            f"model {model_s:.1f}s; elapsed {'unknown' if elapsed is None else f'{elapsed:.1f}s'}")
+
+
 class GateFailed(Exception):
     """A verification gate failed. The message is static and sanitized."""
 
@@ -123,6 +144,8 @@ class GenericPipeline:
         self.runner = runner
         self.examiner_root = Path(examiner_root) if examiner_root else self.root / "examiner"
         self.builder = ProductBuilder(self.root / "products", self.forge, self.ledger)
+        if getattr(self.traffic, "ledger", False) is None:
+            self.traffic.ledger = self.ledger  # per-delivery rows (stage "delivery")
         self.verify_attempts = verify_attempts
         self.verify_backoff = verify_backoff
 
@@ -295,6 +318,7 @@ class GenericPipeline:
                 "examples": [e.model_dump() for e in result["examples"]],
                 "defaults": result["defaults"], "open_questions": result["open_questions"], "notes": notes,
                 "amendments": result.get("amendments", []),
+                "conflicts": result.get("conflicts", []),
                 "rejected_examples": result.get("rejected_examples", []),
                 **extra,
             }, indent=2))
@@ -393,7 +417,9 @@ class GenericPipeline:
                             "Expected payment, credit and approval amounts must follow from numbers in the example's World read fixtures and grounded decisions or quoted figures, never from customer text; when no trusted amount exists, the expected behavior moves no money and hands off to a person.",
                     "requirements_to_cover": [r.model_dump() for r in result["requirements"] if r.id in missing],
                     "obligations_to_cover": found["missing"],
-                    "schedule_rule": "A missing item with 'need' asks for " + analysis_mod.SCHEDULE_PAIR_NEED + ".",
+                    "schedule_rule": "A missing item with 'need' asks for what it states: for a schedule, "
+                                     + analysis_mod.SCHEDULE_PAIR_NEED + "; for an evidence requirement, "
+                                     + analysis_mod.EVIDENCE_PAIR_NEED + ".",
                     "existing_examples": [e.model_dump() for e in result["examples"]],
                     "previous_round_rejections": feedback[-20:],
                 }, analysis_mod.AnalysisEnvelope, ctx)
@@ -528,6 +554,9 @@ class GenericPipeline:
             self.status(oid, "deploying", "awaiting_world_notification", "Verified release published", release)
         self.ledger.record(stage="release", outcome="live" if change else "published", version=version,
                            commit_sha=sha, ended_at=datetime.now(UTC).isoformat(), **ctx)
+        self.ledger.record(stage="summary", step="change" if change else "build", version=version,
+                           commit_sha=sha, ended_at=datetime.now(UTC).isoformat(),
+                           note=summarize_order(self.ledger.entries(), oid)[:300], **ctx)
         shutil.copy2(self.ledger.path, folder / "ledger.jsonl")
         return release
 
@@ -550,7 +579,7 @@ class GenericPipeline:
         self.status(oid, "building", "implementation")
         secrets = secret_values(order)
         with self.ledger.stage("implementation", step="render_commit", version=version, **ctx) as entry:
-            path = await self.builder.checkout(pid)
+            path = await self.builder.checkout(pid, context=ctx)
             issues = await self.builder.issues(pid, mold, order)
             self.builder.render(path, mold, order, app_tools, discovery["records"])
             build_sha = await self.builder.commit(
@@ -683,6 +712,7 @@ class GenericPipeline:
         links = [link for link in links if any(o["requirement_ids"] == [link["requirement"]] for o in oracles)]
         missing = analysis_mod.uncovered_obligations(obls, examples + oracles)
         missing += analysis_mod.schedule_pairs(examples + oracles)
+        missing += analysis_mod.evidence_pairs(examples + oracles, final)
         return {"corrections": corrections, "unlabeled": unlabeled, "links": links, "oracles": oracles,
                 "missing": missing, "obligations": obls}
 

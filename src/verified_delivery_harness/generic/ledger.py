@@ -1,7 +1,8 @@
 """Stage ledger. Records what was measured and marks what was not.
 
-Each entry: order, stage, provider, model, harness identity, start and end
-(UTC), duration, input and output tokens, cost, outcome and commit. Tokens
+Each entry: order, stage, provider, model, harness identity (git SHA, marked
++dirty when source, tests or scripts differ), configuration fingerprint, start
+and end (UTC), duration, input and output tokens, cost, outcome and commit. Tokens
 come only from provider usage metadata. Cost is computed only when a price
 table is configured (HARNESS_MODEL_PRICES); otherwise it is null with
 cost_source "unavailable". Nothing is estimated.
@@ -40,7 +41,24 @@ FIELDS = (
     "commit_sha",
     "version",
     "note",
+    "config",
 )
+
+# Settings that decide routing, limits and behavior. Values whose name marks
+# them as credentials are never read into the fingerprint.
+CONFIG_PREFIXES = ("HARNESS_", "GEMINI_", "OPENROUTER_", "NVIDIA_", "CLAUDE_CODE_")
+SECRET_PARTS = ("KEY", "TOKEN", "SECRET", "PASS", "PRIVATE", "CREDENTIAL")
+
+
+def config_fingerprint(environ=None) -> str:
+    """A short digest of the non-secret configuration in force, so two ledger
+    rows can be compared for "same settings" without storing any value."""
+    import hashlib
+
+    env = os.environ if environ is None else environ
+    items = sorted((k, v) for k, v in env.items()
+                   if k.startswith(CONFIG_PREFIXES) and not any(part in k.upper() for part in SECRET_PARTS))
+    return "cfg-" + hashlib.sha256(json.dumps(items).encode()).hexdigest()[:12]
 
 
 def harness_identity() -> str:
@@ -55,7 +73,7 @@ def harness_identity() -> str:
             check=True,
         ).stdout.strip()
         dirty = subprocess.run(
-            ["git", "status", "--porcelain", "--", "src"],
+            ["git", "status", "--porcelain", "--", "src", "tests", "scripts"],
             cwd=root,
             capture_output=True,
             text=True,
@@ -98,6 +116,7 @@ class Ledger:
 
     def record(self, **entry):
         entry.setdefault("harness", self.harness)
+        entry.setdefault("config", config_fingerprint())
         if "cost_usd" not in entry:
             entry["cost_usd"], entry["cost_source"] = cost(
                 entry.get("model"), entry.get("input_tokens"), entry.get("output_tokens")

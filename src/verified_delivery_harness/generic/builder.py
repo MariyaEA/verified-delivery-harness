@@ -121,9 +121,10 @@ class ProductBuilder:
     def path(self, product_id):
         return self.root / repo_name(product_id)
 
-    async def checkout(self, product_id):
+    async def checkout(self, product_id, context=None):
         name = repo_name(product_id)
         url = await self.forge.ensure_repo(name)
+        self.keep_receipt(getattr(self.forge, "last_receipt", None), context or {"product_id": product_id})
         path = self.path(product_id)
         if not (path / ".git").exists():
             if path.exists():
@@ -131,6 +132,22 @@ class ProductBuilder:
             await run("git", "clone", "-q", url, str(path), env=self.forge.git_env())
             await run("git", "checkout", "-q", "-B", "main", cwd=path)
         return path
+
+    def keep_receipt(self, receipt, ctx):
+        """Durable, append-only record of each repository creation or reuse,
+        with the order and run that caused it and the harness revision."""
+        if not receipt:
+            return
+        record = {**receipt, "order_id": ctx.get("order_id"), "run_id": ctx.get("run_id"),
+                  "product_id": ctx.get("product_id"), "harness": self.ledger.harness}
+        folder = self.root.parent / "receipts"
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / "repositories.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record, sort_keys=True) + "\n")
+        self.ledger.record(stage="implementation", step="repository_receipt", provider="harness",
+                           outcome="created" if record["created"] else "existing",
+                           note=f"{record['repository']} by {record['actor']} via {record['auth']}"[:300],
+                           **{k: ctx.get(k) for k in ("order_id", "run_id", "product_id")})
 
     async def issues(self, product_id, mold: Mold, order):
         name = repo_name(product_id)

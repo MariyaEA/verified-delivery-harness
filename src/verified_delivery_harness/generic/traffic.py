@@ -121,6 +121,7 @@ class GenericTraffic(DurableJobs):
         self.deployment = DeploymentManager(db)
         self.connect = connect or self.application
         self.interpreter = interpreter
+        self.ledger = None  # set by the pipeline: one "delivery" ledger row per finished request
         self.tasks = {}
         self.limit = asyncio.Semaphore(6)
         self.early_defer = early_defer_seconds()
@@ -331,10 +332,33 @@ class GenericTraffic(DurableJobs):
     async def run(self, p, r):
         # Attribute runtime model calls to this delivery (product, request id).
         token = delivery_context.set((p, r, None))
+        started, t0 = datetime.now(UTC), time.perf_counter()
         try:
-            return await super().run(p, r)
+            result = await super().run(p, r)
         finally:
+            served = delivery_context.get()
             delivery_context.reset(token)
+        self.record_delivery(p, r, result, started, t0, served[2] if served else None)
+        return result
+
+    def record_delivery(self, p, r, result, started, t0, version):
+        """Processing latency and outcome for one request. Model cost for the
+        request is in the runtime rows noted ``delivery:<id>``; none is
+        estimated here."""
+        if self.ledger is None:
+            return
+        try:
+            response = result if isinstance(result, dict) else json.loads(result or "{}")
+        except (TypeError, ValueError):
+            response = {}
+        with self.db.connection() as c:
+            job = c.execute("SELECT attempts FROM inbox WHERE product=? AND rid=?", (p, r)).fetchone()
+        self.ledger.record(
+            stage="delivery", provider="harness", product_id=p, started_at=started.isoformat(),
+            ended_at=datetime.now(UTC).isoformat(), duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+            outcome=response.get("status"), version=response.get("served_by_version") or version,
+            note=f"delivery:{r}; attempts {job['attempts'] if job else 'unknown'}"[:300],
+        )
 
     async def process(self, p, world, kind, now, data, version=None):
         store = None

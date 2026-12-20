@@ -142,7 +142,36 @@ def plan_findings(mold, observed_fields=None) -> list[str]:
                         f"rule {rid}: {_get(step, 'tool')} channel is unverified ({reason}); verified channels: "
                         f"{sorted(verified) or 'none'}. Without a verified channel, hand off with no post "
                         "(the delivery is deferred for review)")
+    errors += evidence_gate_findings(mold)
     return sorted(set(errors))
+
+
+def evidence_gate_findings(mold) -> list[str]:
+    """A rule that moves money for a requirement whose evidence makes a photo
+    (or receipt) a precondition must check for it in its own condition, read
+    from data, and must never default it to present. Handing off when it is
+    absent (handoff_when) also satisfies the gate."""
+    from .conflicts import EVIDENCE_NOUNS, evidence_gates, requires_evidence
+
+    gated = {_get(r, "id"): evidence_gates(r) for r in _get(mold, "requirements", []) or []}
+    errors = []
+    for rule in _get(mold, "rules", []) or []:
+        kinds = set().union(*(gated.get(rid, set()) for rid in _get(rule, "requirement_ids", []) or []))
+        pays = any(_get(st, "money") for g in ("steps", "otherwise") for st in _get(rule, g, []) or [])
+        if not kinds or not pays:
+            continue
+        when, handoff = _get(rule, "when") or "", _get(rule, "handoff_when") or ""
+        for kind in sorted(kinds):
+            ok, why = requires_evidence(when, kind)
+            words = EVIDENCE_NOUNS.get(kind, (kind,))
+            hands_off = (any(w in handoff.casefold() for w in words)
+                         and bool(re.search(r"(?i)\bnot\b|==\s*false|!=\s*true", handoff))
+                         and not re.search(rf"(?i)coalesce\([^()]*({'|'.join(words)})[^()]*,\s*(true|1)\s*\)", handoff))
+            if not ok and not hands_off:
+                errors.append(f"rule {_get(rule, 'id')}: moves money for a requirement that needs a {kind}, but "
+                              f"{why}; require the {kind} from a tool read in when, or hand off when it is absent, "
+                              f"and never assume it exists")
+    return errors
 
 
 def example_findings(example, verified, observed_fields=None) -> list[str]:

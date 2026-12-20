@@ -18,6 +18,7 @@ import asyncio
 import json
 import os
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 NAME = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$")
@@ -88,6 +89,20 @@ def token_git_env(token_var="HARNESS_GH_TOKEN", token=None):
     return env
 
 
+def receipt(kind, repo, created, *, actor, auth="local", response=None):
+    """What the forge did for a product repository, kept durably by the
+    builder. Only fields the forge's own response states are copied; nothing
+    is inferred. ``created`` is False when the repository already existed."""
+    response = response or {}
+    return {
+        "forge": kind, "repository": repo, "created": bool(created),
+        "observed_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "actor": actor, "auth": auth,
+        "repository_id": response.get("id"), "created_at": response.get("created_at"),
+        "visibility": response.get("visibility"), "owner": response.get("owner"),
+    }
+
+
 class LocalForge:
     kind = "local"
 
@@ -106,8 +121,11 @@ class LocalForge:
         if not NAME.match(name):
             raise ForgeError("invalid repository name")
         bare = self.root / f"{name}.git"
-        if not bare.exists():
+        created = not bare.exists()
+        if created:
             await run("git", "init", "--bare", "-b", "main", str(bare))
+        self.last_receipt = receipt(self.kind, f"{self.owner}/{name}", created,
+                                    actor=identity_env()["GIT_AUTHOR_NAME"])
         return self.url(name)
 
     def _issues_path(self, name):
@@ -210,11 +228,20 @@ class GitHubForge:
             if http_status(out) != "404":  # auth, rate limit or network: never mistaken for "missing"
                 raise ForgeError(f"repository lookup failed (exit {code}) HTTP {http_status(out) or 'unknown'}")
             path = f"orgs/{self.owner}/repos" if await self._is_org(env) else "user/repos"
-            await run("gh", "api", "-X", "POST", path, "-f", f"name={name}",
-                      "-F", f"private={'true' if self.visibility == 'private' else 'false'}",
-                      "--jq", ".full_name", env=env)
+            made = await run("gh", "api", "-X", "POST", path, "-f", f"name={name}",
+                             "-F", f"private={'true' if self.visibility == 'private' else 'false'}",
+                             "--jq", "{full_name, id, created_at, visibility, owner: .owner.login}", env=env)
             if self.app is not None:
                 self.app.invalidate()  # the next token certainly covers the new repository
+            try:
+                created = json.loads(made)
+            except json.JSONDecodeError:
+                created = {}
+            self.last_receipt = receipt(self.kind, repo, True, actor=identity_env()["GIT_AUTHOR_NAME"],
+                                        auth="github_app" if self.app is not None else "token", response=created)
+        else:
+            self.last_receipt = receipt(self.kind, repo, False, actor=identity_env()["GIT_AUTHOR_NAME"],
+                                        auth="github_app" if self.app is not None else "token")
         return self.url(name) + ".git"
 
     async def ensure_issue(self, name, title, body):

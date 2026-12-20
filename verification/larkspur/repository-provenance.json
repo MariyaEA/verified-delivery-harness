@@ -1,0 +1,98 @@
+{
+  "checks": {
+    "larkspur-final-2b": {
+      "created_at": "2026-12-19T14:50:34Z",
+      "created_during_render_commit": true,
+      "creator_recorded": false,
+      "first_issue_by_bot": true,
+      "ledger_render_commit": {
+        "ended_at": "2026-12-19T14:50:44.566016+00:00",
+        "harness": "verified-delivery-harness@b0ebd40",
+        "run_id": "01a28ec3-1739-760a-a065-1e9afddf92d2",
+        "started_at": "2026-12-19T14:50:29.430148+00:00"
+      },
+      "owner_is_harness_org": true,
+      "repository": "mariyaea-factory/trp2-product-ef0db748ec574fde"
+    },
+    "larkspur-final-3": {
+      "created_at": "2026-12-19T17:27:59Z",
+      "created_during_render_commit": true,
+      "creator_recorded": false,
+      "first_issue_by_bot": true,
+      "ledger_render_commit": {
+        "ended_at": "2026-12-19T17:28:24.755945+00:00",
+        "harness": "verified-delivery-harness@999b22d",
+        "run_id": "01a28f1d-c411-74b7-831d-826c7714b2f2",
+        "started_at": "2026-12-19T17:27:50.959532+00:00"
+      },
+      "owner_is_harness_org": true,
+      "repository": "mariyaea-factory/trp2-product-4b4673043c7c41d9"
+    },
+    "larkspur-final-4": {
+      "created_at": "2026-12-20T04:04:32Z",
+      "created_during_render_commit": true,
+      "creator_recorded": false,
+      "first_issue_by_bot": true,
+      "ledger_render_commit": {
+        "ended_at": "2026-12-20T04:05:03.458513+00:00",
+        "harness": "verified-delivery-harness@7b91e96",
+        "run_id": "01a29182-857f-7494-9c5a-ca5f71ed0d8e",
+        "started_at": "2026-12-20T04:04:28.704730+00:00"
+      },
+      "owner_is_harness_org": true,
+      "repository": "mariyaea-factory/trp2-product-e74e8cd812824042"
+    }
+  },
+  "repositories": {
+    "larkspur-final-2b": {
+      "first_issue": {
+        "created_at": "2026-12-19T14:50:41Z",
+        "number": 1,
+        "user": "mariyaea-delivery-harness[bot]"
+      },
+      "github": {
+        "created_at": "2026-12-19T14:50:34Z",
+        "full_name": "mariyaea-factory/trp2-product-ef0db748ec574fde",
+        "id": 1503360891,
+        "owner": "mariyaea-factory",
+        "owner_type": "Organization",
+        "visibility": "public"
+      },
+      "repository": "mariyaea-factory/trp2-product-ef0db748ec574fde"
+    },
+    "larkspur-final-3": {
+      "first_issue": {
+        "created_at": "2026-12-19T17:28:06Z",
+        "number": 1,
+        "user": "mariyaea-delivery-harness[bot]"
+      },
+      "github": {
+        "created_at": "2026-12-19T17:27:59Z",
+        "full_name": "mariyaea-factory/trp2-product-4b4673043c7c41d9",
+        "id": 1503514888,
+        "owner": "mariyaea-factory",
+        "owner_type": "Organization",
+        "visibility": "public"
+      },
+      "repository": "mariyaea-factory/trp2-product-4b4673043c7c41d9"
+    },
+    "larkspur-final-4": {
+      "first_issue": {
+        "created_at": "2026-12-20T04:04:39Z",
+        "number": 1,
+        "user": "mariyaea-delivery-harness[bot]"
+      },
+      "github": {
+        "created_at": "2026-12-20T04:04:32Z",
+        "full_name": "mariyaea-factory/trp2-product-e74e8cd812824042",
+        "id": 1503960076,
+        "owner": "mariyaea-factory",
+        "owner_type": "Organization",
+        "visibility": "public"
+      },
+      "repository": "mariyaea-factory/trp2-product-e74e8cd812824042"
+    }
+  },
+  "retrieved_at": "2026-12-20T08:33:15+00:00",
+  "source": "GitHub REST API (read-only), retrieved after the runs; not a harness receipt"
+}

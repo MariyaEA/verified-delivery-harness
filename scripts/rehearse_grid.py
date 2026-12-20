@@ -44,7 +44,11 @@ async def main(options):
     os.chdir(work)
     os.environ.update(HARNESS_ATTEMPT="solar", HARNESS_PROFILE="generic", HARNESS_FORGE="local",
                       HARNESS_MODEL_CAPPED_PROVIDERS="openrouter", HARNESS_EXAMINER_CROSSCHECK="off")
-    h = Harness(work, provider=Offline())
+    from verified_delivery_harness.generic.ledger import harness_identity
+
+    # Rehearsal rows carry the real git SHA (+dirty when source, tests or
+    # scripts differ) and a configuration fingerprint, not a test label.
+    h = Harness(work, provider=Offline(), harness=harness_identity())
     h.world = world = Grid()
     h.traffic = h.make_traffic()
     if options.live:
